@@ -1,0 +1,139 @@
+# morganfield: CONTINUOUS action track (v18_c4).
+#
+# Trains on the 12-actuator design (5 pumps + 7 valves, 2 of them
+# held-closed isolators, so 10 commandable) verified inside [25, 55] at 289/289
+# over the settled cycle. The band is [25, 55] throughout.
+#
+# The pump curves carry a real droop, H(Q) = H0 (1 - (Q/Qr)^2) with the runout
+# fixed from NOMINAL duty, so the design can deliver to a fire but cannot hold
+# the rest of the network up while doing it.
+#
+# THE PRIZE IS SPATIAL AND TEMPORAL, WHICH IS WHY NO POSTURE CLAIMS IT. A deep
+# CONSTANT PRV drop buys survival by destroying band compliance; gating the same
+# drop on fire recovers most of the band at almost the same return, so the
+# winning policy is TIMED rather than static. A controller can also be spatially
+# selective, which no static posture can be.
+#
+# WARM START at PRV -15 m. It starts the policy above do-nothing on return and
+# below it on band, so the improvement PPO is asked to find is to restore
+# pressure when the fire is out and drop only where it is burning.
+#
+# WARM-START DEPTH IS -15, NOT -20. Every PRV here has scale = 20 m, so
+# warm_start divides by 20 and -20 m maps to a mean bias of -0.99, hard against
+# the action bound: with init_log_std -1.2 (sigma 0.30) that saturates 48.7 % of
+# sampled actions and leaves the policy able to explore in one direction only.
+# -20 is not even a uniform posture, since PRV_P-127_B and PRV_P-39 clip at their
+# own floors and sit at -15 regardless. -15 gives bias -0.75, 20.2 % saturation
+# and a uniform -15 m posture.
+
+seed: 42
+
+run:
+  name: morganfield_v18_c4_s42
+  output_dir: runs/morganfield
+
+env: !include env.yaml
+
+# The per-scenario DO-NOTHING return, appended to the observation as
+# conditioning information. The scenario lottery dwarfs every treatment effect,
+# so a critic that cannot tell an easy fire from a fatal one spends its capacity
+# on the draw rather than on the policy. The feature is independent of the
+# policy, so it is unbiased. Produced by compute_scenario_baselines.py.
+env_scenario_baseline:
+  path: data/networks/morganfield/scenarios/train/scenario_baselines.json
+  scale: 300.0
+scenarios: !include scenarios.yaml
+
+algorithm: ppo
+
+action_space:
+  type: continuous
+  # the AUGMENTED observation map (base + actuator_delta + fire_active) and the
+  # per-actuator ranges both live here; overrides env.spec_dir at load time
+  spec_dir: data/networks/morganfield/specs/continuous_sb
+  continuous_spec: data/networks/morganfield/specs/continuous/action_spec_cont.json
+  # the SCREENED v11 catalog the continuous ranges were derived from; the inner
+  # factored env still loads it to discover its actuators
+  catalog_path: data/networks/morganfield/specs/multi_discrete_v11/action_catalog_md.json
+
+# Winnable-distribution sampling, merged into `scenarios` at load time.
+# Do-nothing deaths -- the scenarios where acting can change the outcome -- are
+# oversampled. No tier is excluded.
+scenario_sampling:
+  labels_path: data/networks/morganfield/scenarios/train/scenario_labels.json
+  tier_exclude: []
+  # 'deaths', not 'rescuable': for a policy that is not cloning a static
+  # posture, the death set is the learning-rich mass
+  oversample: deaths
+  oversample_weight: 2
+
+ppo:
+  clip_epsilon: 0.2
+  vf_coef: 0.5
+  # A Gaussian's differential entropy is UNBOUNDED above and scales with
+  # log_std, so a categorical-sized entropy bonus would inflate the exploration
+  # scale without limit. Exploration comes from init_log_std instead, and the
+  # policy is free to anneal it.
+  entropy_coef: 0.0
+  gae_lambda: 0.95
+  n_epochs: 2
+  minibatch_size: 768
+  rollout_steps: 512
+  target_kl: 0.03
+  normalize_advantage: true
+  normalize_returns: true
+  per_head_clipping: false
+  # exp(-1.2) ~ 0.30 of one rate-limit step per actuator per control interval:
+  # enough to random-walk a PRV ~5 m inside a fire window, small enough that
+  # the initial policy IS the design posture.
+  # WARM START at a static PRV posture. It needs no behaviour-cloning pipeline:
+  # the reference posture is a CONSTANT in the policy's own coordinates, so
+  # "initialise at the known-good policy" is one vector added to the mean
+  # head's bias.
+  warm_start:
+    prv_delta_m: -15.0
+    pump_speed: 1.0
+  init_log_std: -1.2
+  # FLOOR on the exploration scale (~15 % of a rate-limit step). A common
+  # failure is a policy that converges to HOLD and stops acting; with
+  # entropy_coef 0 a Gaussian can otherwise drive log_std to -inf and freeze.
+  # This keeps it sampling around whatever it has settled on.
+  min_log_std: -1.9
+
+learner:
+  # lr 1e-4 keeps the trust region healthy (clip_fraction median <= 0.20);
+  # lr 3e-4 overshoots it. minibatch 768 at num_envs 12 keeps 8 gradient steps
+  # per epoch.
+  lr: 1.0e-4
+  lr_schedule: constant
+  gamma: 0.997
+  max_grad_norm: 0.5
+
+checkpoint:
+  every_env_steps: 50000
+  # the training curve MIS-RANKS checkpoints on this benchmark, so every
+  # checkpoint is scored by a GREEDY paired probe on a fixed rescue-heavy
+  # subset (`probe_delta_vs_dn`)
+  probe_scenarios: 12
+
+network:
+  type: mlp
+  trunk_hidden: [256, 256]
+  actor_hidden: [128]
+  critic_hidden: [128]
+  activation: relu
+  layer_norm: false
+
+collection:
+  num_envs: 12
+  max_env_steps: 500000
+  base_seed: 295
+
+# The rate limit is the continuous track's HARD action bound (applied to the
+# action itself), not an advisory mask: one 2.5 m PRV step / one 0.05 pump-speed
+# step per control interval -- the same actuation realism the MD mask enforces.
+masking:
+  rate_limits:
+    enabled: true
+    pump_max_delta: 0.06
+    valve_max_delta: 2.6

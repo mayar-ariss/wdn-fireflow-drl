@@ -1,0 +1,132 @@
+network: morganfield
+floor_m: 25.0
+cap_m: 55.0
+generator: netplace.multicut (exact) + targeted boosters, minimised to irredundancy
+  and specified to catalogue sizes
+n_actuators: 12
+verified:
+  min_m: 25.089
+  max_m: 53.64
+  steps_in_band: 289
+  n_steps: 289
+minimality: every device individually indispensable; no pair jointly removable (all
+  91 pairs tested)
+actuators:
+- id: PU_P-151
+  type: pump
+  role: source
+  shutoff_head_m: 35.35
+  curve_span_lps: 54.2
+  catalogue: end-suction booster
+  design_flow_lps: 27.08
+  rated_duty_lps: 27.08
+  measured_peak_flow_lps: 18.581188
+  duty_note: design_flow_lps is the RATED duty, frozen when the pump was specified;
+    the curve runout is 2.0x it. measured_peak_flow_lps is what this pump achieves
+    on the settled design day and is DIAGNOSTIC ONLY -- re-deriving a curve from it
+    weakens the pump, which lowers the achieved flow, which weakens it again.
+- id: PU_P-173
+  type: pump
+  role: low_node_boost
+  shutoff_head_m: 10.0
+  curve_span_lps: 71.1
+  catalogue: in-line booster
+  design_flow_lps: 35.54
+  rated_duty_lps: 35.54
+  measured_peak_flow_lps: 32.075071
+  duty_note: design_flow_lps is the RATED duty, frozen when the pump was specified;
+    the curve runout is 2.0x it. measured_peak_flow_lps is what this pump achieves
+    on the settled design day and is DIAGNOSTIC ONLY -- re-deriving a curve from it
+    weakens the pump, which lowers the achieved flow, which weakens it again.
+- id: PU_P-290
+  type: pump
+  role: source
+  shutoff_head_m: 35.35
+  curve_span_lps: 45.6
+  catalogue: end-suction booster
+  design_flow_lps: 22.79
+  rated_duty_lps: 22.79
+  measured_peak_flow_lps: 14.168407
+  duty_note: design_flow_lps is the RATED duty, frozen when the pump was specified;
+    the curve runout is 2.0x it. measured_peak_flow_lps is what this pump achieves
+    on the settled design day and is DIAGNOSTIC ONLY -- re-deriving a curve from it
+    weakens the pump, which lowers the achieved flow, which weakens it again.
+- id: PU_P-346
+  type: pump
+  role: source
+  shutoff_head_m: 35.35
+  curve_span_lps: 13.2
+  catalogue: end-suction booster
+  design_flow_lps: 6.58
+  rated_duty_lps: 6.58
+  measured_peak_flow_lps: 3.617095
+  duty_note: design_flow_lps is the RATED duty, frozen when the pump was specified;
+    the curve runout is 2.0x it. measured_peak_flow_lps is what this pump achieves
+    on the settled design day and is DIAGNOSTIC ONLY -- re-deriving a curve from it
+    weakens the pump, which lowers the achieved flow, which weakens it again.
+- id: PU_P-359
+  type: pump
+  role: source
+  shutoff_head_m: 35.35
+  curve_span_lps: 64.5
+  catalogue: end-suction booster
+  design_flow_lps: 32.23
+  rated_duty_lps: 32.23
+  measured_peak_flow_lps: 21.510671
+  duty_note: design_flow_lps is the RATED duty, frozen when the pump was specified;
+    the curve runout is 2.0x it. measured_peak_flow_lps is what this pump achieves
+    on the settled design day and is DIAGNOSTIC ONLY -- re-deriving a curve from it
+    weakens the pump, which lowers the achieved flow, which weakens it again.
+- id: PRV_P-127_B
+  type: prv
+  role: band_multicut
+  diameter_mm: 200
+  initial_setting_m: 32.0
+  catalogue: DN200 pressure-reducing valve
+  max_safe_pressure_m: 55.0
+- id: PRV_P-22
+  type: prv
+  role: band_multicut
+  diameter_mm: 200
+  initial_setting_m: 45.0
+  catalogue: DN200 pressure-reducing valve
+  max_safe_pressure_m: 55.0
+- id: PRV_P-231
+  type: prv
+  role: band_multicut
+  diameter_mm: 250
+  initial_setting_m: 30.0
+  catalogue: DN250 pressure-reducing valve
+  max_safe_pressure_m: 55.0
+- id: PRV_P-341
+  type: prv
+  role: isolator
+  diameter_mm: 457
+  initial_setting_m: 500.0
+  catalogue: DN457 gate/check valve, held closed
+  max_safe_pressure_m: 500.0
+- id: PRV_P-342
+  type: prv
+  role: isolator
+  diameter_mm: 254
+  initial_setting_m: 500.0
+  catalogue: DN254 gate/check valve, held closed
+  max_safe_pressure_m: 500.0
+- id: PRV_P-39
+  type: prv
+  role: band_multicut
+  diameter_mm: 80
+  initial_setting_m: 25.0
+  catalogue: DN80 pressure-reducing valve
+  max_safe_pressure_m: 55.0
+- id: PRV_P-86
+  type: prv
+  role: band_multicut
+  diameter_mm: 200
+  initial_setting_m: 42.5
+  catalogue: DN200 pressure-reducing valve
+  max_safe_pressure_m: 55.0
+pump_curve_basis: quadratic droop H(Q) = H0 (1 - (Q/Qr)^2), shutoff H0 preserved from
+  the as-designed model, runout Qr = 2.0 x RATED duty. The runout is set from nominal
+  demand only -- no fire scenario informs it -- so the passive design is not fire-hardened
+  by construction.

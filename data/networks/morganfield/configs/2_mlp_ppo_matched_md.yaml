@@ -1,0 +1,64 @@
+# morganfield: MLP 96x96 (GNN-matched param count)
+#
+# Usage:
+#   JAX_PLATFORM_NAME=gpu python scripts/train_ppo.py \
+#       --config data/networks/morganfield/configs/2_mlp_ppo_matched_md.yaml
+
+seed: 42
+
+run:
+  name: morganfield_mlp_matched
+  output_dir: runs/morganfield
+
+env: !include env.yaml
+scenarios: !include scenarios.yaml
+
+algorithm: ppo
+
+ppo:
+  clip_epsilon: 0.2
+  vf_coef: 0.5
+  entropy_coef: 0.01
+  gae_lambda: 0.95
+  n_epochs: 2
+  minibatch_size: 256
+  rollout_steps: 512
+  target_kl: 0.03
+  normalize_advantage: true
+
+learner:
+  lr: 5.0e-4
+  lr_schedule: constant
+  gamma: 0.997
+  max_grad_norm: 0.5
+
+monitoring:
+  entropy_min_fail: 0.1
+  approx_kl_max_fail: 0.1
+  grad_norm_fail: 500
+  fail_windows: 3
+
+checkpoint:
+  every_env_steps: 50000
+
+network:
+  type: mlp
+  trunk_hidden: [96, 96]
+  actor_hidden: []
+  critic_hidden: []
+  activation: relu
+  layer_norm: false
+
+collection:
+  num_envs: 16
+  max_env_steps: 500000
+
+masking:
+  rate_limits:
+    enabled: true
+    pump_max_delta: 0.06  # one 0.05 grid step + eps (pump grid [0.85..1.0])
+    valve_max_delta: 2.6   # one 2.5 m fine step + eps (design-centred grids)
+    pump_dwell_steps: 3
+    valve_dwell_steps: 3
+    emergency_bypass_head_m: 14.0
+    emergency_delta_multiplier: 1.0

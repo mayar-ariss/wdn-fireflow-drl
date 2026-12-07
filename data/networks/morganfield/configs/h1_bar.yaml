@@ -1,0 +1,51 @@
+# morganfield: DO-NOTHING BAR config for the demand-weighted hinge reward.
+# eval_baselines.py builds a multi-discrete WDSEnv and runs its hold-only
+# policies; the reward it measures comes from env_hinge.yaml, so a bar written
+# from this file carries the hinge reward_fingerprint and pairs with any policy
+# trained under h1_prv_hinge.yaml. Nothing under `ppo:` is used by the bar.
+#   python scripts/eval_baselines.py --config data/networks/morganfield/configs/h1_bar.yaml --output-dir runs/morganfield/baselines_hinge --force
+seed: 42
+run:
+  name: morganfield_h1_bar
+  output_dir: runs/morganfield
+env: !include env_hinge.yaml
+scenarios: !include scenarios.yaml
+algorithm: ppo
+action_space:
+  type: multi_discrete
+  catalog_path: data/networks/morganfield/specs/multi_discrete_v11/action_catalog_md.json
+ppo:
+  clip_epsilon: 0.2
+  vf_coef: 0.5
+  entropy_coef: 0.0
+  gae_lambda: 0.95
+  n_epochs: 2
+  minibatch_size: 256
+  rollout_steps: 512
+  normalize_advantage: true
+learner:
+  lr: 1.0e-4
+  lr_schedule: constant
+  gamma: 0.997
+  max_grad_norm: 0.5
+checkpoint:
+  every_env_steps: 50000
+network:
+  type: mlp
+  trunk_hidden: [256, 256]
+  actor_hidden: []
+  critic_hidden: []
+  activation: relu
+  layer_norm: false
+collection:
+  num_envs: 12
+  max_env_steps: 500000
+masking:
+  rate_limits:
+    enabled: true
+    pump_max_delta: 0.06
+    valve_max_delta: 2.6
+    pump_dwell_steps: 3
+    valve_dwell_steps: 3
+    emergency_bypass_head_m: 25.0   # the contract floor
+    emergency_delta_multiplier: 1.0

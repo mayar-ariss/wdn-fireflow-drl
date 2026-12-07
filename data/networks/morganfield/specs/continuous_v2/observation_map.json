@@ -1,0 +1,8222 @@
+{
+ "contract_hash": "sha256:14f30c4de802d87adfc34692adb83a605d5cb074e70115351b1f9e23db786d76",
+ "features": [
+  {
+   "asset_id": "J-1",
+   "asset_type": "junction",
+   "i": 0,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-10",
+   "asset_type": "junction",
+   "i": 1,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-100",
+   "asset_type": "junction",
+   "i": 2,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-102",
+   "asset_type": "junction",
+   "i": 3,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-103",
+   "asset_type": "junction",
+   "i": 4,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-104",
+   "asset_type": "junction",
+   "i": 5,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-105",
+   "asset_type": "junction",
+   "i": 6,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-106",
+   "asset_type": "junction",
+   "i": 7,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-107",
+   "asset_type": "junction",
+   "i": 8,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-108",
+   "asset_type": "junction",
+   "i": 9,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-11",
+   "asset_type": "junction",
+   "i": 10,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-110",
+   "asset_type": "junction",
+   "i": 11,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-111",
+   "asset_type": "junction",
+   "i": 12,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-112",
+   "asset_type": "junction",
+   "i": 13,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-113",
+   "asset_type": "junction",
+   "i": 14,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-114",
+   "asset_type": "junction",
+   "i": 15,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-115",
+   "asset_type": "junction",
+   "i": 16,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-116",
+   "asset_type": "junction",
+   "i": 17,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-117",
+   "asset_type": "junction",
+   "i": 18,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-118",
+   "asset_type": "junction",
+   "i": 19,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-119",
+   "asset_type": "junction",
+   "i": 20,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-12",
+   "asset_type": "junction",
+   "i": 21,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-120",
+   "asset_type": "junction",
+   "i": 22,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-121",
+   "asset_type": "junction",
+   "i": 23,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-122",
+   "asset_type": "junction",
+   "i": 24,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-123",
+   "asset_type": "junction",
+   "i": 25,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-124",
+   "asset_type": "junction",
+   "i": 26,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-125",
+   "asset_type": "junction",
+   "i": 27,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-126",
+   "asset_type": "junction",
+   "i": 28,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-127",
+   "asset_type": "junction",
+   "i": 29,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-128",
+   "asset_type": "junction",
+   "i": 30,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-129",
+   "asset_type": "junction",
+   "i": 31,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-13",
+   "asset_type": "junction",
+   "i": 32,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-130",
+   "asset_type": "junction",
+   "i": 33,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-131",
+   "asset_type": "junction",
+   "i": 34,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-132",
+   "asset_type": "junction",
+   "i": 35,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-133",
+   "asset_type": "junction",
+   "i": 36,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-134",
+   "asset_type": "junction",
+   "i": 37,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-135",
+   "asset_type": "junction",
+   "i": 38,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-136",
+   "asset_type": "junction",
+   "i": 39,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-137",
+   "asset_type": "junction",
+   "i": 40,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-138",
+   "asset_type": "junction",
+   "i": 41,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-139",
+   "asset_type": "junction",
+   "i": 42,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-14",
+   "asset_type": "junction",
+   "i": 43,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-140",
+   "asset_type": "junction",
+   "i": 44,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-141",
+   "asset_type": "junction",
+   "i": 45,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-142",
+   "asset_type": "junction",
+   "i": 46,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-143",
+   "asset_type": "junction",
+   "i": 47,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-144",
+   "asset_type": "junction",
+   "i": 48,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-145",
+   "asset_type": "junction",
+   "i": 49,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-146",
+   "asset_type": "junction",
+   "i": 50,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-147",
+   "asset_type": "junction",
+   "i": 51,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-148",
+   "asset_type": "junction",
+   "i": 52,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-149",
+   "asset_type": "junction",
+   "i": 53,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-15",
+   "asset_type": "junction",
+   "i": 54,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-150",
+   "asset_type": "junction",
+   "i": 55,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-151",
+   "asset_type": "junction",
+   "i": 56,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-152",
+   "asset_type": "junction",
+   "i": 57,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-153",
+   "asset_type": "junction",
+   "i": 58,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-154",
+   "asset_type": "junction",
+   "i": 59,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-155",
+   "asset_type": "junction",
+   "i": 60,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-156",
+   "asset_type": "junction",
+   "i": 61,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-157",
+   "asset_type": "junction",
+   "i": 62,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-158",
+   "asset_type": "junction",
+   "i": 63,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-159",
+   "asset_type": "junction",
+   "i": 64,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-16",
+   "asset_type": "junction",
+   "i": 65,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-160",
+   "asset_type": "junction",
+   "i": 66,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-162",
+   "asset_type": "junction",
+   "i": 67,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-163",
+   "asset_type": "junction",
+   "i": 68,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-164",
+   "asset_type": "junction",
+   "i": 69,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-165",
+   "asset_type": "junction",
+   "i": 70,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-166",
+   "asset_type": "junction",
+   "i": 71,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-167",
+   "asset_type": "junction",
+   "i": 72,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-168",
+   "asset_type": "junction",
+   "i": 73,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-17",
+   "asset_type": "junction",
+   "i": 74,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-170",
+   "asset_type": "junction",
+   "i": 75,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-171",
+   "asset_type": "junction",
+   "i": 76,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-172",
+   "asset_type": "junction",
+   "i": 77,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-173",
+   "asset_type": "junction",
+   "i": 78,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-174",
+   "asset_type": "junction",
+   "i": 79,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-175",
+   "asset_type": "junction",
+   "i": 80,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-176",
+   "asset_type": "junction",
+   "i": 81,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-177",
+   "asset_type": "junction",
+   "i": 82,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-178",
+   "asset_type": "junction",
+   "i": 83,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-179",
+   "asset_type": "junction",
+   "i": 84,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-18",
+   "asset_type": "junction",
+   "i": 85,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-180",
+   "asset_type": "junction",
+   "i": 86,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-181",
+   "asset_type": "junction",
+   "i": 87,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-182",
+   "asset_type": "junction",
+   "i": 88,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-183",
+   "asset_type": "junction",
+   "i": 89,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-184",
+   "asset_type": "junction",
+   "i": 90,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-185",
+   "asset_type": "junction",
+   "i": 91,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-186",
+   "asset_type": "junction",
+   "i": 92,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-187",
+   "asset_type": "junction",
+   "i": 93,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-188",
+   "asset_type": "junction",
+   "i": 94,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-189",
+   "asset_type": "junction",
+   "i": 95,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-19",
+   "asset_type": "junction",
+   "i": 96,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-190",
+   "asset_type": "junction",
+   "i": 97,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-191",
+   "asset_type": "junction",
+   "i": 98,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-192",
+   "asset_type": "junction",
+   "i": 99,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-193",
+   "asset_type": "junction",
+   "i": 100,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-194",
+   "asset_type": "junction",
+   "i": 101,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-195",
+   "asset_type": "junction",
+   "i": 102,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-196",
+   "asset_type": "junction",
+   "i": 103,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-197",
+   "asset_type": "junction",
+   "i": 104,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-198",
+   "asset_type": "junction",
+   "i": 105,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-199",
+   "asset_type": "junction",
+   "i": 106,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-2",
+   "asset_type": "junction",
+   "i": 107,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-20",
+   "asset_type": "junction",
+   "i": 108,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-200",
+   "asset_type": "junction",
+   "i": 109,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-201",
+   "asset_type": "junction",
+   "i": 110,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-202",
+   "asset_type": "junction",
+   "i": 111,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-203",
+   "asset_type": "junction",
+   "i": 112,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-204",
+   "asset_type": "junction",
+   "i": 113,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-206",
+   "asset_type": "junction",
+   "i": 114,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-207",
+   "asset_type": "junction",
+   "i": 115,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-208",
+   "asset_type": "junction",
+   "i": 116,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-209",
+   "asset_type": "junction",
+   "i": 117,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-21",
+   "asset_type": "junction",
+   "i": 118,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-210",
+   "asset_type": "junction",
+   "i": 119,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-211",
+   "asset_type": "junction",
+   "i": 120,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-212",
+   "asset_type": "junction",
+   "i": 121,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-213",
+   "asset_type": "junction",
+   "i": 122,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-214",
+   "asset_type": "junction",
+   "i": 123,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-215",
+   "asset_type": "junction",
+   "i": 124,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-216",
+   "asset_type": "junction",
+   "i": 125,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-217",
+   "asset_type": "junction",
+   "i": 126,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-218",
+   "asset_type": "junction",
+   "i": 127,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-219",
+   "asset_type": "junction",
+   "i": 128,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-22",
+   "asset_type": "junction",
+   "i": 129,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-220",
+   "asset_type": "junction",
+   "i": 130,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-221",
+   "asset_type": "junction",
+   "i": 131,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-222",
+   "asset_type": "junction",
+   "i": 132,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-223",
+   "asset_type": "junction",
+   "i": 133,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-225",
+   "asset_type": "junction",
+   "i": 134,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-226",
+   "asset_type": "junction",
+   "i": 135,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-227",
+   "asset_type": "junction",
+   "i": 136,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-228",
+   "asset_type": "junction",
+   "i": 137,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-229",
+   "asset_type": "junction",
+   "i": 138,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-23",
+   "asset_type": "junction",
+   "i": 139,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-230",
+   "asset_type": "junction",
+   "i": 140,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-231",
+   "asset_type": "junction",
+   "i": 141,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-232",
+   "asset_type": "junction",
+   "i": 142,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-233",
+   "asset_type": "junction",
+   "i": 143,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-235",
+   "asset_type": "junction",
+   "i": 144,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-236",
+   "asset_type": "junction",
+   "i": 145,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-237",
+   "asset_type": "junction",
+   "i": 146,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-238",
+   "asset_type": "junction",
+   "i": 147,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-239",
+   "asset_type": "junction",
+   "i": 148,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-24",
+   "asset_type": "junction",
+   "i": 149,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-240",
+   "asset_type": "junction",
+   "i": 150,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-241",
+   "asset_type": "junction",
+   "i": 151,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-242",
+   "asset_type": "junction",
+   "i": 152,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-243",
+   "asset_type": "junction",
+   "i": 153,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-244",
+   "asset_type": "junction",
+   "i": 154,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-245",
+   "asset_type": "junction",
+   "i": 155,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-246",
+   "asset_type": "junction",
+   "i": 156,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-249",
+   "asset_type": "junction",
+   "i": 157,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-25",
+   "asset_type": "junction",
+   "i": 158,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-250",
+   "asset_type": "junction",
+   "i": 159,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-251",
+   "asset_type": "junction",
+   "i": 160,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-252",
+   "asset_type": "junction",
+   "i": 161,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-253",
+   "asset_type": "junction",
+   "i": 162,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-255",
+   "asset_type": "junction",
+   "i": 163,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-256",
+   "asset_type": "junction",
+   "i": 164,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-257",
+   "asset_type": "junction",
+   "i": 165,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-258",
+   "asset_type": "junction",
+   "i": 166,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-259",
+   "asset_type": "junction",
+   "i": 167,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-26",
+   "asset_type": "junction",
+   "i": 168,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-260",
+   "asset_type": "junction",
+   "i": 169,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-261",
+   "asset_type": "junction",
+   "i": 170,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-262",
+   "asset_type": "junction",
+   "i": 171,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-263",
+   "asset_type": "junction",
+   "i": 172,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-265",
+   "asset_type": "junction",
+   "i": 173,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-266",
+   "asset_type": "junction",
+   "i": 174,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-267",
+   "asset_type": "junction",
+   "i": 175,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-268",
+   "asset_type": "junction",
+   "i": 176,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-269",
+   "asset_type": "junction",
+   "i": 177,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-27",
+   "asset_type": "junction",
+   "i": 178,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-270",
+   "asset_type": "junction",
+   "i": 179,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-271",
+   "asset_type": "junction",
+   "i": 180,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-272",
+   "asset_type": "junction",
+   "i": 181,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-273",
+   "asset_type": "junction",
+   "i": 182,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-274",
+   "asset_type": "junction",
+   "i": 183,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-275",
+   "asset_type": "junction",
+   "i": 184,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-276",
+   "asset_type": "junction",
+   "i": 185,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-277",
+   "asset_type": "junction",
+   "i": 186,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-28",
+   "asset_type": "junction",
+   "i": 187,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-29",
+   "asset_type": "junction",
+   "i": 188,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-3",
+   "asset_type": "junction",
+   "i": 189,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-30",
+   "asset_type": "junction",
+   "i": 190,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-31",
+   "asset_type": "junction",
+   "i": 191,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-32",
+   "asset_type": "junction",
+   "i": 192,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-33",
+   "asset_type": "junction",
+   "i": 193,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-34",
+   "asset_type": "junction",
+   "i": 194,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-35",
+   "asset_type": "junction",
+   "i": 195,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-36",
+   "asset_type": "junction",
+   "i": 196,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-37",
+   "asset_type": "junction",
+   "i": 197,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-38",
+   "asset_type": "junction",
+   "i": 198,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-39",
+   "asset_type": "junction",
+   "i": 199,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-4",
+   "asset_type": "junction",
+   "i": 200,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-40",
+   "asset_type": "junction",
+   "i": 201,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-41",
+   "asset_type": "junction",
+   "i": 202,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-42",
+   "asset_type": "junction",
+   "i": 203,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-43",
+   "asset_type": "junction",
+   "i": 204,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-44",
+   "asset_type": "junction",
+   "i": 205,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-45",
+   "asset_type": "junction",
+   "i": 206,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-46",
+   "asset_type": "junction",
+   "i": 207,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-47",
+   "asset_type": "junction",
+   "i": 208,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-48",
+   "asset_type": "junction",
+   "i": 209,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-49",
+   "asset_type": "junction",
+   "i": 210,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-5",
+   "asset_type": "junction",
+   "i": 211,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-52",
+   "asset_type": "junction",
+   "i": 212,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-53",
+   "asset_type": "junction",
+   "i": 213,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-54",
+   "asset_type": "junction",
+   "i": 214,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-55",
+   "asset_type": "junction",
+   "i": 215,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-56",
+   "asset_type": "junction",
+   "i": 216,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-57",
+   "asset_type": "junction",
+   "i": 217,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-58",
+   "asset_type": "junction",
+   "i": 218,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-59",
+   "asset_type": "junction",
+   "i": 219,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-6",
+   "asset_type": "junction",
+   "i": 220,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-60",
+   "asset_type": "junction",
+   "i": 221,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-61",
+   "asset_type": "junction",
+   "i": 222,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-62",
+   "asset_type": "junction",
+   "i": 223,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-63",
+   "asset_type": "junction",
+   "i": 224,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-64",
+   "asset_type": "junction",
+   "i": 225,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-65",
+   "asset_type": "junction",
+   "i": 226,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-66",
+   "asset_type": "junction",
+   "i": 227,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-67",
+   "asset_type": "junction",
+   "i": 228,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-68",
+   "asset_type": "junction",
+   "i": 229,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-69",
+   "asset_type": "junction",
+   "i": 230,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-7",
+   "asset_type": "junction",
+   "i": 231,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-71",
+   "asset_type": "junction",
+   "i": 232,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-72",
+   "asset_type": "junction",
+   "i": 233,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-73",
+   "asset_type": "junction",
+   "i": 234,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-74",
+   "asset_type": "junction",
+   "i": 235,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-75",
+   "asset_type": "junction",
+   "i": 236,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-76",
+   "asset_type": "junction",
+   "i": 237,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-77",
+   "asset_type": "junction",
+   "i": 238,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-78",
+   "asset_type": "junction",
+   "i": 239,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-79",
+   "asset_type": "junction",
+   "i": 240,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-8",
+   "asset_type": "junction",
+   "i": 241,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-80",
+   "asset_type": "junction",
+   "i": 242,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-81",
+   "asset_type": "junction",
+   "i": 243,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-83",
+   "asset_type": "junction",
+   "i": 244,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-84",
+   "asset_type": "junction",
+   "i": 245,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-85",
+   "asset_type": "junction",
+   "i": 246,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-87",
+   "asset_type": "junction",
+   "i": 247,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-88",
+   "asset_type": "junction",
+   "i": 248,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-89",
+   "asset_type": "junction",
+   "i": 249,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-9",
+   "asset_type": "junction",
+   "i": 250,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-91",
+   "asset_type": "junction",
+   "i": 251,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-92",
+   "asset_type": "junction",
+   "i": 252,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-93",
+   "asset_type": "junction",
+   "i": 253,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-94",
+   "asset_type": "junction",
+   "i": 254,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-95",
+   "asset_type": "junction",
+   "i": 255,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-96",
+   "asset_type": "junction",
+   "i": 256,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-97",
+   "asset_type": "junction",
+   "i": 257,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "J-99",
+   "asset_type": "junction",
+   "i": 258,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "I-Pump-1",
+   "asset_type": "junction",
+   "i": 259,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "I-Pump-2",
+   "asset_type": "junction",
+   "i": 260,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "I-Pump-4",
+   "asset_type": "junction",
+   "i": 261,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "I-Pump-5",
+   "asset_type": "junction",
+   "i": 262,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "I-Pump-3",
+   "asset_type": "junction",
+   "i": 263,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-341",
+   "asset_type": "junction",
+   "i": 264,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-341",
+   "asset_type": "junction",
+   "i": 265,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-342",
+   "asset_type": "junction",
+   "i": 266,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-342",
+   "asset_type": "junction",
+   "i": 267,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-151",
+   "asset_type": "junction",
+   "i": 268,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-151",
+   "asset_type": "junction",
+   "i": 269,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-290",
+   "asset_type": "junction",
+   "i": 270,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-290",
+   "asset_type": "junction",
+   "i": 271,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-346",
+   "asset_type": "junction",
+   "i": 272,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-346",
+   "asset_type": "junction",
+   "i": 273,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-359",
+   "asset_type": "junction",
+   "i": 274,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-359",
+   "asset_type": "junction",
+   "i": 275,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-22",
+   "asset_type": "junction",
+   "i": 276,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-22",
+   "asset_type": "junction",
+   "i": 277,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-86",
+   "asset_type": "junction",
+   "i": 278,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-86",
+   "asset_type": "junction",
+   "i": 279,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-231",
+   "asset_type": "junction",
+   "i": 280,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-231",
+   "asset_type": "junction",
+   "i": 281,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-127",
+   "asset_type": "junction",
+   "i": 282,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-127",
+   "asset_type": "junction",
+   "i": 283,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-285",
+   "asset_type": "junction",
+   "i": 284,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-285",
+   "asset_type": "junction",
+   "i": 285,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-173",
+   "asset_type": "junction",
+   "i": 286,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-173",
+   "asset_type": "junction",
+   "i": 287,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-100",
+   "asset_type": "junction",
+   "i": 288,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-100",
+   "asset_type": "junction",
+   "i": 289,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-127_B",
+   "asset_type": "junction",
+   "i": 290,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-127_B",
+   "asset_type": "junction",
+   "i": 291,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-24",
+   "asset_type": "junction",
+   "i": 292,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-24",
+   "asset_type": "junction",
+   "i": 293,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-39",
+   "asset_type": "junction",
+   "i": 294,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-39",
+   "asset_type": "junction",
+   "i": 295,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MA_P-40",
+   "asset_type": "junction",
+   "i": 296,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "MB_P-40",
+   "asset_type": "junction",
+   "i": 297,
+   "meta": {
+    "segment": "junction_service"
+   },
+   "name": "pressure",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "T-1",
+   "asset_type": "tank",
+   "i": 298,
+   "meta": {
+    "segment": "tank_levels"
+   },
+   "name": "tank_level",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "T-2",
+   "asset_type": "tank",
+   "i": 299,
+   "meta": {
+    "segment": "tank_levels"
+   },
+   "name": "tank_level",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "T-3",
+   "asset_type": "tank",
+   "i": 300,
+   "meta": {
+    "segment": "tank_levels"
+   },
+   "name": "tank_level",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "T-1",
+   "asset_type": "tank",
+   "i": 301,
+   "meta": {
+    "segment": "tank_level_deltas"
+   },
+   "name": "tank_delta",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "T-2",
+   "asset_type": "tank",
+   "i": 302,
+   "meta": {
+    "segment": "tank_level_deltas"
+   },
+   "name": "tank_delta",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": "T-3",
+   "asset_type": "tank",
+   "i": 303,
+   "meta": {
+    "segment": "tank_level_deltas"
+   },
+   "name": "tank_delta",
+   "scale": "raw",
+   "units": "m"
+  },
+  {
+   "asset_id": null,
+   "asset_type": "time",
+   "i": 304,
+   "meta": {
+    "segment": "time_features"
+   },
+   "name": "time_sin",
+   "scale": "sin",
+   "units": ""
+  },
+  {
+   "asset_id": null,
+   "asset_type": "time",
+   "i": 305,
+   "meta": {
+    "segment": "time_features"
+   },
+   "name": "time_cos",
+   "scale": "cos",
+   "units": ""
+  },
+  {
+   "asset_id": "PU_P-151",
+   "asset_type": "pump",
+   "i": 306,
+   "meta": {
+    "segment": "pump_speeds"
+   },
+   "name": "pump_speed",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PU_P-290",
+   "asset_type": "pump",
+   "i": 307,
+   "meta": {
+    "segment": "pump_speeds"
+   },
+   "name": "pump_speed",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PU_P-346",
+   "asset_type": "pump",
+   "i": 308,
+   "meta": {
+    "segment": "pump_speeds"
+   },
+   "name": "pump_speed",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PU_P-359",
+   "asset_type": "pump",
+   "i": 309,
+   "meta": {
+    "segment": "pump_speeds"
+   },
+   "name": "pump_speed",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PU_P-173",
+   "asset_type": "pump",
+   "i": 310,
+   "meta": {
+    "segment": "pump_speeds"
+   },
+   "name": "pump_speed",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PU_P-151",
+   "asset_type": "pump",
+   "i": 311,
+   "meta": {
+    "segment": "pump_status"
+   },
+   "name": "pump_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "PU_P-290",
+   "asset_type": "pump",
+   "i": 312,
+   "meta": {
+    "segment": "pump_status"
+   },
+   "name": "pump_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "PU_P-346",
+   "asset_type": "pump",
+   "i": 313,
+   "meta": {
+    "segment": "pump_status"
+   },
+   "name": "pump_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "PU_P-359",
+   "asset_type": "pump",
+   "i": 314,
+   "meta": {
+    "segment": "pump_status"
+   },
+   "name": "pump_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "PU_P-173",
+   "asset_type": "pump",
+   "i": 315,
+   "meta": {
+    "segment": "pump_status"
+   },
+   "name": "pump_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-341",
+   "asset_type": "valve",
+   "i": 316,
+   "meta": {
+    "segment": "valve_settings",
+    "valve_type": "PRV"
+   },
+   "name": "valve_setting",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-342",
+   "asset_type": "valve",
+   "i": 317,
+   "meta": {
+    "segment": "valve_settings",
+    "valve_type": "PRV"
+   },
+   "name": "valve_setting",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-22",
+   "asset_type": "valve",
+   "i": 318,
+   "meta": {
+    "segment": "valve_settings",
+    "valve_type": "PRV"
+   },
+   "name": "valve_setting",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-86",
+   "asset_type": "valve",
+   "i": 319,
+   "meta": {
+    "segment": "valve_settings",
+    "valve_type": "PRV"
+   },
+   "name": "valve_setting",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-231",
+   "asset_type": "valve",
+   "i": 320,
+   "meta": {
+    "segment": "valve_settings",
+    "valve_type": "PRV"
+   },
+   "name": "valve_setting",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-127_B",
+   "asset_type": "valve",
+   "i": 321,
+   "meta": {
+    "segment": "valve_settings",
+    "valve_type": "PRV"
+   },
+   "name": "valve_setting",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-39",
+   "asset_type": "valve",
+   "i": 322,
+   "meta": {
+    "segment": "valve_settings",
+    "valve_type": "PRV"
+   },
+   "name": "valve_setting",
+   "scale": "raw",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-341",
+   "asset_type": "valve",
+   "i": 323,
+   "meta": {
+    "segment": "valve_status"
+   },
+   "name": "valve_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-342",
+   "asset_type": "valve",
+   "i": 324,
+   "meta": {
+    "segment": "valve_status"
+   },
+   "name": "valve_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-22",
+   "asset_type": "valve",
+   "i": 325,
+   "meta": {
+    "segment": "valve_status"
+   },
+   "name": "valve_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-86",
+   "asset_type": "valve",
+   "i": 326,
+   "meta": {
+    "segment": "valve_status"
+   },
+   "name": "valve_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-231",
+   "asset_type": "valve",
+   "i": 327,
+   "meta": {
+    "segment": "valve_status"
+   },
+   "name": "valve_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-127_B",
+   "asset_type": "valve",
+   "i": 328,
+   "meta": {
+    "segment": "valve_status"
+   },
+   "name": "valve_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "PRV_P-39",
+   "asset_type": "valve",
+   "i": 329,
+   "meta": {
+    "segment": "valve_status"
+   },
+   "name": "valve_status",
+   "scale": "0_1",
+   "units": ""
+  },
+  {
+   "asset_id": "J-1",
+   "asset_type": "junction",
+   "i": 330,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-10",
+   "asset_type": "junction",
+   "i": 331,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-100",
+   "asset_type": "junction",
+   "i": 332,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-102",
+   "asset_type": "junction",
+   "i": 333,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-103",
+   "asset_type": "junction",
+   "i": 334,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-104",
+   "asset_type": "junction",
+   "i": 335,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-105",
+   "asset_type": "junction",
+   "i": 336,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-106",
+   "asset_type": "junction",
+   "i": 337,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-107",
+   "asset_type": "junction",
+   "i": 338,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-108",
+   "asset_type": "junction",
+   "i": 339,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-11",
+   "asset_type": "junction",
+   "i": 340,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-110",
+   "asset_type": "junction",
+   "i": 341,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-111",
+   "asset_type": "junction",
+   "i": 342,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-112",
+   "asset_type": "junction",
+   "i": 343,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-113",
+   "asset_type": "junction",
+   "i": 344,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-114",
+   "asset_type": "junction",
+   "i": 345,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-115",
+   "asset_type": "junction",
+   "i": 346,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-116",
+   "asset_type": "junction",
+   "i": 347,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-117",
+   "asset_type": "junction",
+   "i": 348,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-118",
+   "asset_type": "junction",
+   "i": 349,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-119",
+   "asset_type": "junction",
+   "i": 350,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-12",
+   "asset_type": "junction",
+   "i": 351,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-120",
+   "asset_type": "junction",
+   "i": 352,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-121",
+   "asset_type": "junction",
+   "i": 353,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-122",
+   "asset_type": "junction",
+   "i": 354,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-123",
+   "asset_type": "junction",
+   "i": 355,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-124",
+   "asset_type": "junction",
+   "i": 356,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-125",
+   "asset_type": "junction",
+   "i": 357,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-126",
+   "asset_type": "junction",
+   "i": 358,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-127",
+   "asset_type": "junction",
+   "i": 359,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-128",
+   "asset_type": "junction",
+   "i": 360,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-129",
+   "asset_type": "junction",
+   "i": 361,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-13",
+   "asset_type": "junction",
+   "i": 362,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-130",
+   "asset_type": "junction",
+   "i": 363,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-131",
+   "asset_type": "junction",
+   "i": 364,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-132",
+   "asset_type": "junction",
+   "i": 365,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-133",
+   "asset_type": "junction",
+   "i": 366,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-134",
+   "asset_type": "junction",
+   "i": 367,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-135",
+   "asset_type": "junction",
+   "i": 368,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-136",
+   "asset_type": "junction",
+   "i": 369,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-137",
+   "asset_type": "junction",
+   "i": 370,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-138",
+   "asset_type": "junction",
+   "i": 371,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-139",
+   "asset_type": "junction",
+   "i": 372,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-14",
+   "asset_type": "junction",
+   "i": 373,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-140",
+   "asset_type": "junction",
+   "i": 374,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-141",
+   "asset_type": "junction",
+   "i": 375,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-142",
+   "asset_type": "junction",
+   "i": 376,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-143",
+   "asset_type": "junction",
+   "i": 377,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-144",
+   "asset_type": "junction",
+   "i": 378,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-145",
+   "asset_type": "junction",
+   "i": 379,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-146",
+   "asset_type": "junction",
+   "i": 380,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-147",
+   "asset_type": "junction",
+   "i": 381,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-148",
+   "asset_type": "junction",
+   "i": 382,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-149",
+   "asset_type": "junction",
+   "i": 383,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-15",
+   "asset_type": "junction",
+   "i": 384,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-150",
+   "asset_type": "junction",
+   "i": 385,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-151",
+   "asset_type": "junction",
+   "i": 386,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-152",
+   "asset_type": "junction",
+   "i": 387,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-153",
+   "asset_type": "junction",
+   "i": 388,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-154",
+   "asset_type": "junction",
+   "i": 389,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-155",
+   "asset_type": "junction",
+   "i": 390,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-156",
+   "asset_type": "junction",
+   "i": 391,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-157",
+   "asset_type": "junction",
+   "i": 392,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-158",
+   "asset_type": "junction",
+   "i": 393,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-159",
+   "asset_type": "junction",
+   "i": 394,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-16",
+   "asset_type": "junction",
+   "i": 395,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-160",
+   "asset_type": "junction",
+   "i": 396,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-162",
+   "asset_type": "junction",
+   "i": 397,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-163",
+   "asset_type": "junction",
+   "i": 398,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-164",
+   "asset_type": "junction",
+   "i": 399,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-165",
+   "asset_type": "junction",
+   "i": 400,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-166",
+   "asset_type": "junction",
+   "i": 401,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-167",
+   "asset_type": "junction",
+   "i": 402,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-168",
+   "asset_type": "junction",
+   "i": 403,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-17",
+   "asset_type": "junction",
+   "i": 404,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-170",
+   "asset_type": "junction",
+   "i": 405,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-171",
+   "asset_type": "junction",
+   "i": 406,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-172",
+   "asset_type": "junction",
+   "i": 407,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-173",
+   "asset_type": "junction",
+   "i": 408,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-174",
+   "asset_type": "junction",
+   "i": 409,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-175",
+   "asset_type": "junction",
+   "i": 410,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-176",
+   "asset_type": "junction",
+   "i": 411,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-177",
+   "asset_type": "junction",
+   "i": 412,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-178",
+   "asset_type": "junction",
+   "i": 413,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-179",
+   "asset_type": "junction",
+   "i": 414,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-18",
+   "asset_type": "junction",
+   "i": 415,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-180",
+   "asset_type": "junction",
+   "i": 416,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-181",
+   "asset_type": "junction",
+   "i": 417,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-182",
+   "asset_type": "junction",
+   "i": 418,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-183",
+   "asset_type": "junction",
+   "i": 419,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-184",
+   "asset_type": "junction",
+   "i": 420,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-185",
+   "asset_type": "junction",
+   "i": 421,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-186",
+   "asset_type": "junction",
+   "i": 422,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-187",
+   "asset_type": "junction",
+   "i": 423,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-188",
+   "asset_type": "junction",
+   "i": 424,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-189",
+   "asset_type": "junction",
+   "i": 425,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-19",
+   "asset_type": "junction",
+   "i": 426,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-190",
+   "asset_type": "junction",
+   "i": 427,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-191",
+   "asset_type": "junction",
+   "i": 428,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-192",
+   "asset_type": "junction",
+   "i": 429,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-193",
+   "asset_type": "junction",
+   "i": 430,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-194",
+   "asset_type": "junction",
+   "i": 431,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-195",
+   "asset_type": "junction",
+   "i": 432,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-196",
+   "asset_type": "junction",
+   "i": 433,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-197",
+   "asset_type": "junction",
+   "i": 434,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-198",
+   "asset_type": "junction",
+   "i": 435,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-199",
+   "asset_type": "junction",
+   "i": 436,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-2",
+   "asset_type": "junction",
+   "i": 437,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-20",
+   "asset_type": "junction",
+   "i": 438,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-200",
+   "asset_type": "junction",
+   "i": 439,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-201",
+   "asset_type": "junction",
+   "i": 440,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-202",
+   "asset_type": "junction",
+   "i": 441,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-203",
+   "asset_type": "junction",
+   "i": 442,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-204",
+   "asset_type": "junction",
+   "i": 443,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-206",
+   "asset_type": "junction",
+   "i": 444,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-207",
+   "asset_type": "junction",
+   "i": 445,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-208",
+   "asset_type": "junction",
+   "i": 446,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-209",
+   "asset_type": "junction",
+   "i": 447,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-21",
+   "asset_type": "junction",
+   "i": 448,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-210",
+   "asset_type": "junction",
+   "i": 449,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-211",
+   "asset_type": "junction",
+   "i": 450,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-212",
+   "asset_type": "junction",
+   "i": 451,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-213",
+   "asset_type": "junction",
+   "i": 452,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-214",
+   "asset_type": "junction",
+   "i": 453,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-215",
+   "asset_type": "junction",
+   "i": 454,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-216",
+   "asset_type": "junction",
+   "i": 455,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-217",
+   "asset_type": "junction",
+   "i": 456,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-218",
+   "asset_type": "junction",
+   "i": 457,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-219",
+   "asset_type": "junction",
+   "i": 458,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-22",
+   "asset_type": "junction",
+   "i": 459,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-220",
+   "asset_type": "junction",
+   "i": 460,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-221",
+   "asset_type": "junction",
+   "i": 461,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-222",
+   "asset_type": "junction",
+   "i": 462,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-223",
+   "asset_type": "junction",
+   "i": 463,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-225",
+   "asset_type": "junction",
+   "i": 464,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-226",
+   "asset_type": "junction",
+   "i": 465,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-227",
+   "asset_type": "junction",
+   "i": 466,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-228",
+   "asset_type": "junction",
+   "i": 467,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-229",
+   "asset_type": "junction",
+   "i": 468,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-23",
+   "asset_type": "junction",
+   "i": 469,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-230",
+   "asset_type": "junction",
+   "i": 470,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-231",
+   "asset_type": "junction",
+   "i": 471,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-232",
+   "asset_type": "junction",
+   "i": 472,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-233",
+   "asset_type": "junction",
+   "i": 473,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-235",
+   "asset_type": "junction",
+   "i": 474,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-236",
+   "asset_type": "junction",
+   "i": 475,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-237",
+   "asset_type": "junction",
+   "i": 476,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-238",
+   "asset_type": "junction",
+   "i": 477,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-239",
+   "asset_type": "junction",
+   "i": 478,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-24",
+   "asset_type": "junction",
+   "i": 479,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-240",
+   "asset_type": "junction",
+   "i": 480,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-241",
+   "asset_type": "junction",
+   "i": 481,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-242",
+   "asset_type": "junction",
+   "i": 482,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-243",
+   "asset_type": "junction",
+   "i": 483,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-244",
+   "asset_type": "junction",
+   "i": 484,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-245",
+   "asset_type": "junction",
+   "i": 485,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-246",
+   "asset_type": "junction",
+   "i": 486,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-249",
+   "asset_type": "junction",
+   "i": 487,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-25",
+   "asset_type": "junction",
+   "i": 488,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-250",
+   "asset_type": "junction",
+   "i": 489,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-251",
+   "asset_type": "junction",
+   "i": 490,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-252",
+   "asset_type": "junction",
+   "i": 491,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-253",
+   "asset_type": "junction",
+   "i": 492,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-255",
+   "asset_type": "junction",
+   "i": 493,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-256",
+   "asset_type": "junction",
+   "i": 494,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-257",
+   "asset_type": "junction",
+   "i": 495,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-258",
+   "asset_type": "junction",
+   "i": 496,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-259",
+   "asset_type": "junction",
+   "i": 497,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-26",
+   "asset_type": "junction",
+   "i": 498,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-260",
+   "asset_type": "junction",
+   "i": 499,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-261",
+   "asset_type": "junction",
+   "i": 500,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-262",
+   "asset_type": "junction",
+   "i": 501,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-263",
+   "asset_type": "junction",
+   "i": 502,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-265",
+   "asset_type": "junction",
+   "i": 503,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-266",
+   "asset_type": "junction",
+   "i": 504,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-267",
+   "asset_type": "junction",
+   "i": 505,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-268",
+   "asset_type": "junction",
+   "i": 506,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-269",
+   "asset_type": "junction",
+   "i": 507,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-27",
+   "asset_type": "junction",
+   "i": 508,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-270",
+   "asset_type": "junction",
+   "i": 509,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-271",
+   "asset_type": "junction",
+   "i": 510,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-272",
+   "asset_type": "junction",
+   "i": 511,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-273",
+   "asset_type": "junction",
+   "i": 512,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-274",
+   "asset_type": "junction",
+   "i": 513,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-275",
+   "asset_type": "junction",
+   "i": 514,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-276",
+   "asset_type": "junction",
+   "i": 515,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-277",
+   "asset_type": "junction",
+   "i": 516,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-28",
+   "asset_type": "junction",
+   "i": 517,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-29",
+   "asset_type": "junction",
+   "i": 518,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-3",
+   "asset_type": "junction",
+   "i": 519,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-30",
+   "asset_type": "junction",
+   "i": 520,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-31",
+   "asset_type": "junction",
+   "i": 521,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-32",
+   "asset_type": "junction",
+   "i": 522,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-33",
+   "asset_type": "junction",
+   "i": 523,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-34",
+   "asset_type": "junction",
+   "i": 524,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-35",
+   "asset_type": "junction",
+   "i": 525,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-36",
+   "asset_type": "junction",
+   "i": 526,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-37",
+   "asset_type": "junction",
+   "i": 527,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-38",
+   "asset_type": "junction",
+   "i": 528,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-39",
+   "asset_type": "junction",
+   "i": 529,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-4",
+   "asset_type": "junction",
+   "i": 530,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-40",
+   "asset_type": "junction",
+   "i": 531,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-41",
+   "asset_type": "junction",
+   "i": 532,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-42",
+   "asset_type": "junction",
+   "i": 533,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-43",
+   "asset_type": "junction",
+   "i": 534,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-44",
+   "asset_type": "junction",
+   "i": 535,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-45",
+   "asset_type": "junction",
+   "i": 536,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-46",
+   "asset_type": "junction",
+   "i": 537,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-47",
+   "asset_type": "junction",
+   "i": 538,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-48",
+   "asset_type": "junction",
+   "i": 539,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-49",
+   "asset_type": "junction",
+   "i": 540,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-5",
+   "asset_type": "junction",
+   "i": 541,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-52",
+   "asset_type": "junction",
+   "i": 542,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-53",
+   "asset_type": "junction",
+   "i": 543,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-54",
+   "asset_type": "junction",
+   "i": 544,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-55",
+   "asset_type": "junction",
+   "i": 545,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-56",
+   "asset_type": "junction",
+   "i": 546,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-57",
+   "asset_type": "junction",
+   "i": 547,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-58",
+   "asset_type": "junction",
+   "i": 548,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-59",
+   "asset_type": "junction",
+   "i": 549,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-6",
+   "asset_type": "junction",
+   "i": 550,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-60",
+   "asset_type": "junction",
+   "i": 551,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-61",
+   "asset_type": "junction",
+   "i": 552,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-62",
+   "asset_type": "junction",
+   "i": 553,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-63",
+   "asset_type": "junction",
+   "i": 554,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-64",
+   "asset_type": "junction",
+   "i": 555,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-65",
+   "asset_type": "junction",
+   "i": 556,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-66",
+   "asset_type": "junction",
+   "i": 557,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-67",
+   "asset_type": "junction",
+   "i": 558,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-68",
+   "asset_type": "junction",
+   "i": 559,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-69",
+   "asset_type": "junction",
+   "i": 560,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-7",
+   "asset_type": "junction",
+   "i": 561,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-71",
+   "asset_type": "junction",
+   "i": 562,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-72",
+   "asset_type": "junction",
+   "i": 563,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-73",
+   "asset_type": "junction",
+   "i": 564,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-74",
+   "asset_type": "junction",
+   "i": 565,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-75",
+   "asset_type": "junction",
+   "i": 566,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-76",
+   "asset_type": "junction",
+   "i": 567,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-77",
+   "asset_type": "junction",
+   "i": 568,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-78",
+   "asset_type": "junction",
+   "i": 569,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-79",
+   "asset_type": "junction",
+   "i": 570,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-8",
+   "asset_type": "junction",
+   "i": 571,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-80",
+   "asset_type": "junction",
+   "i": 572,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-81",
+   "asset_type": "junction",
+   "i": 573,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-83",
+   "asset_type": "junction",
+   "i": 574,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-84",
+   "asset_type": "junction",
+   "i": 575,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-85",
+   "asset_type": "junction",
+   "i": 576,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-87",
+   "asset_type": "junction",
+   "i": 577,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-88",
+   "asset_type": "junction",
+   "i": 578,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-89",
+   "asset_type": "junction",
+   "i": 579,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-9",
+   "asset_type": "junction",
+   "i": 580,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-91",
+   "asset_type": "junction",
+   "i": 581,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-92",
+   "asset_type": "junction",
+   "i": 582,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-93",
+   "asset_type": "junction",
+   "i": 583,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-94",
+   "asset_type": "junction",
+   "i": 584,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-95",
+   "asset_type": "junction",
+   "i": 585,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-96",
+   "asset_type": "junction",
+   "i": 586,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-97",
+   "asset_type": "junction",
+   "i": 587,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "J-99",
+   "asset_type": "junction",
+   "i": 588,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "I-Pump-1",
+   "asset_type": "junction",
+   "i": 589,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "I-Pump-2",
+   "asset_type": "junction",
+   "i": 590,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "I-Pump-4",
+   "asset_type": "junction",
+   "i": 591,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "I-Pump-5",
+   "asset_type": "junction",
+   "i": 592,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "I-Pump-3",
+   "asset_type": "junction",
+   "i": 593,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-341",
+   "asset_type": "junction",
+   "i": 594,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-341",
+   "asset_type": "junction",
+   "i": 595,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-342",
+   "asset_type": "junction",
+   "i": 596,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-342",
+   "asset_type": "junction",
+   "i": 597,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-151",
+   "asset_type": "junction",
+   "i": 598,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-151",
+   "asset_type": "junction",
+   "i": 599,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-290",
+   "asset_type": "junction",
+   "i": 600,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-290",
+   "asset_type": "junction",
+   "i": 601,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-346",
+   "asset_type": "junction",
+   "i": 602,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-346",
+   "asset_type": "junction",
+   "i": 603,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-359",
+   "asset_type": "junction",
+   "i": 604,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-359",
+   "asset_type": "junction",
+   "i": 605,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-22",
+   "asset_type": "junction",
+   "i": 606,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-22",
+   "asset_type": "junction",
+   "i": 607,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-86",
+   "asset_type": "junction",
+   "i": 608,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-86",
+   "asset_type": "junction",
+   "i": 609,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-231",
+   "asset_type": "junction",
+   "i": 610,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-231",
+   "asset_type": "junction",
+   "i": 611,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-127",
+   "asset_type": "junction",
+   "i": 612,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-127",
+   "asset_type": "junction",
+   "i": 613,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-285",
+   "asset_type": "junction",
+   "i": 614,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-285",
+   "asset_type": "junction",
+   "i": 615,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-173",
+   "asset_type": "junction",
+   "i": 616,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-173",
+   "asset_type": "junction",
+   "i": 617,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-100",
+   "asset_type": "junction",
+   "i": 618,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-100",
+   "asset_type": "junction",
+   "i": 619,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-127_B",
+   "asset_type": "junction",
+   "i": 620,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-127_B",
+   "asset_type": "junction",
+   "i": 621,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-24",
+   "asset_type": "junction",
+   "i": 622,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-24",
+   "asset_type": "junction",
+   "i": 623,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-39",
+   "asset_type": "junction",
+   "i": 624,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-39",
+   "asset_type": "junction",
+   "i": 625,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MA_P-40",
+   "asset_type": "junction",
+   "i": 626,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "asset_id": "MB_P-40",
+   "asset_type": "junction",
+   "i": 627,
+   "meta": {
+    "segment": "junction_fire_request"
+   },
+   "name": "fire_request_lps",
+   "scale": "raw",
+   "units": "LPS"
+  },
+  {
+   "index": 628,
+   "name": "actuator_delta/PRV_P-127_B",
+   "meta": {
+    "segment": "actuator_delta",
+    "units": "fraction of the actuator's operating span",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 629,
+   "name": "actuator_delta/PRV_P-22",
+   "meta": {
+    "segment": "actuator_delta",
+    "units": "fraction of the actuator's operating span",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 630,
+   "name": "actuator_delta/PRV_P-231",
+   "meta": {
+    "segment": "actuator_delta",
+    "units": "fraction of the actuator's operating span",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 631,
+   "name": "actuator_delta/PRV_P-39",
+   "meta": {
+    "segment": "actuator_delta",
+    "units": "fraction of the actuator's operating span",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 632,
+   "name": "actuator_delta/PRV_P-86",
+   "meta": {
+    "segment": "actuator_delta",
+    "units": "fraction of the actuator's operating span",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 633,
+   "name": "fire_active",
+   "meta": {
+    "segment": "fire_active",
+    "units": "binary",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 634,
+   "name": "tank_state/usable_frac/T-1",
+   "meta": {
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 635,
+   "name": "tank_state/usable_frac/T-2",
+   "meta": {
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 636,
+   "name": "tank_state/usable_frac/T-3",
+   "meta": {
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 637,
+   "name": "tank_state/time_to_empty/T-1",
+   "meta": {
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 638,
+   "name": "tank_state/time_to_empty/T-2",
+   "meta": {
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 639,
+   "name": "tank_state/time_to_empty/T-3",
+   "meta": {
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 640,
+   "name": "fire_phase/steps_since_onset",
+   "meta": {
+    "segment": "fire_phase",
+    "units": "steps/288; L/s /400; L/s per step /50; t/288",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 641,
+   "name": "fire_phase/total_request",
+   "meta": {
+    "segment": "fire_phase",
+    "units": "steps/288; L/s /400; L/s per step /50; t/288",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 642,
+   "name": "fire_phase/delta_request",
+   "meta": {
+    "segment": "fire_phase",
+    "units": "steps/288; L/s /400; L/s per step /50; t/288",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 643,
+   "name": "fire_phase/t_frac",
+   "meta": {
+    "segment": "fire_phase",
+    "units": "steps/288; L/s /400; L/s per step /50; t/288",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 644,
+   "name": "prv_regime/PRV_P-127_B",
+   "meta": {
+    "segment": "prv_regime",
+    "units": "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 645,
+   "name": "prv_regime/PRV_P-22",
+   "meta": {
+    "segment": "prv_regime",
+    "units": "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 646,
+   "name": "prv_regime/PRV_P-231",
+   "meta": {
+    "segment": "prv_regime",
+    "units": "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 647,
+   "name": "prv_regime/PRV_P-39",
+   "meta": {
+    "segment": "prv_regime",
+    "units": "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 648,
+   "name": "prv_regime/PRV_P-86",
+   "meta": {
+    "segment": "prv_regime",
+    "units": "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+    "synthetic": true
+   }
+  }
+ ],
+ "id_lists": {
+  "junction_ids": [
+   "J-1",
+   "J-10",
+   "J-100",
+   "J-102",
+   "J-103",
+   "J-104",
+   "J-105",
+   "J-106",
+   "J-107",
+   "J-108",
+   "J-11",
+   "J-110",
+   "J-111",
+   "J-112",
+   "J-113",
+   "J-114",
+   "J-115",
+   "J-116",
+   "J-117",
+   "J-118",
+   "J-119",
+   "J-12",
+   "J-120",
+   "J-121",
+   "J-122",
+   "J-123",
+   "J-124",
+   "J-125",
+   "J-126",
+   "J-127",
+   "J-128",
+   "J-129",
+   "J-13",
+   "J-130",
+   "J-131",
+   "J-132",
+   "J-133",
+   "J-134",
+   "J-135",
+   "J-136",
+   "J-137",
+   "J-138",
+   "J-139",
+   "J-14",
+   "J-140",
+   "J-141",
+   "J-142",
+   "J-143",
+   "J-144",
+   "J-145",
+   "J-146",
+   "J-147",
+   "J-148",
+   "J-149",
+   "J-15",
+   "J-150",
+   "J-151",
+   "J-152",
+   "J-153",
+   "J-154",
+   "J-155",
+   "J-156",
+   "J-157",
+   "J-158",
+   "J-159",
+   "J-16",
+   "J-160",
+   "J-162",
+   "J-163",
+   "J-164",
+   "J-165",
+   "J-166",
+   "J-167",
+   "J-168",
+   "J-17",
+   "J-170",
+   "J-171",
+   "J-172",
+   "J-173",
+   "J-174",
+   "J-175",
+   "J-176",
+   "J-177",
+   "J-178",
+   "J-179",
+   "J-18",
+   "J-180",
+   "J-181",
+   "J-182",
+   "J-183",
+   "J-184",
+   "J-185",
+   "J-186",
+   "J-187",
+   "J-188",
+   "J-189",
+   "J-19",
+   "J-190",
+   "J-191",
+   "J-192",
+   "J-193",
+   "J-194",
+   "J-195",
+   "J-196",
+   "J-197",
+   "J-198",
+   "J-199",
+   "J-2",
+   "J-20",
+   "J-200",
+   "J-201",
+   "J-202",
+   "J-203",
+   "J-204",
+   "J-206",
+   "J-207",
+   "J-208",
+   "J-209",
+   "J-21",
+   "J-210",
+   "J-211",
+   "J-212",
+   "J-213",
+   "J-214",
+   "J-215",
+   "J-216",
+   "J-217",
+   "J-218",
+   "J-219",
+   "J-22",
+   "J-220",
+   "J-221",
+   "J-222",
+   "J-223",
+   "J-225",
+   "J-226",
+   "J-227",
+   "J-228",
+   "J-229",
+   "J-23",
+   "J-230",
+   "J-231",
+   "J-232",
+   "J-233",
+   "J-235",
+   "J-236",
+   "J-237",
+   "J-238",
+   "J-239",
+   "J-24",
+   "J-240",
+   "J-241",
+   "J-242",
+   "J-243",
+   "J-244",
+   "J-245",
+   "J-246",
+   "J-249",
+   "J-25",
+   "J-250",
+   "J-251",
+   "J-252",
+   "J-253",
+   "J-255",
+   "J-256",
+   "J-257",
+   "J-258",
+   "J-259",
+   "J-26",
+   "J-260",
+   "J-261",
+   "J-262",
+   "J-263",
+   "J-265",
+   "J-266",
+   "J-267",
+   "J-268",
+   "J-269",
+   "J-27",
+   "J-270",
+   "J-271",
+   "J-272",
+   "J-273",
+   "J-274",
+   "J-275",
+   "J-276",
+   "J-277",
+   "J-28",
+   "J-29",
+   "J-3",
+   "J-30",
+   "J-31",
+   "J-32",
+   "J-33",
+   "J-34",
+   "J-35",
+   "J-36",
+   "J-37",
+   "J-38",
+   "J-39",
+   "J-4",
+   "J-40",
+   "J-41",
+   "J-42",
+   "J-43",
+   "J-44",
+   "J-45",
+   "J-46",
+   "J-47",
+   "J-48",
+   "J-49",
+   "J-5",
+   "J-52",
+   "J-53",
+   "J-54",
+   "J-55",
+   "J-56",
+   "J-57",
+   "J-58",
+   "J-59",
+   "J-6",
+   "J-60",
+   "J-61",
+   "J-62",
+   "J-63",
+   "J-64",
+   "J-65",
+   "J-66",
+   "J-67",
+   "J-68",
+   "J-69",
+   "J-7",
+   "J-71",
+   "J-72",
+   "J-73",
+   "J-74",
+   "J-75",
+   "J-76",
+   "J-77",
+   "J-78",
+   "J-79",
+   "J-8",
+   "J-80",
+   "J-81",
+   "J-83",
+   "J-84",
+   "J-85",
+   "J-87",
+   "J-88",
+   "J-89",
+   "J-9",
+   "J-91",
+   "J-92",
+   "J-93",
+   "J-94",
+   "J-95",
+   "J-96",
+   "J-97",
+   "J-99",
+   "I-Pump-1",
+   "I-Pump-2",
+   "I-Pump-4",
+   "I-Pump-5",
+   "I-Pump-3",
+   "MA_P-341",
+   "MB_P-341",
+   "MA_P-342",
+   "MB_P-342",
+   "MA_P-151",
+   "MB_P-151",
+   "MA_P-290",
+   "MB_P-290",
+   "MA_P-346",
+   "MB_P-346",
+   "MA_P-359",
+   "MB_P-359",
+   "MA_P-22",
+   "MB_P-22",
+   "MA_P-86",
+   "MB_P-86",
+   "MA_P-231",
+   "MB_P-231",
+   "MA_P-127",
+   "MB_P-127",
+   "MA_P-285",
+   "MB_P-285",
+   "MA_P-173",
+   "MB_P-173",
+   "MA_P-100",
+   "MB_P-100",
+   "MA_P-127_B",
+   "MB_P-127_B",
+   "MA_P-24",
+   "MB_P-24",
+   "MA_P-39",
+   "MB_P-39",
+   "MA_P-40",
+   "MB_P-40"
+  ],
+  "ordering": "inp_order",
+  "pump_ids": [
+   "PU_P-151",
+   "PU_P-290",
+   "PU_P-346",
+   "PU_P-359",
+   "PU_P-173"
+  ],
+  "tank_ids": [
+   "T-1",
+   "T-2",
+   "T-3"
+  ],
+  "valve_ids": [
+   "PRV_P-341",
+   "PRV_P-342",
+   "PRV_P-22",
+   "PRV_P-86",
+   "PRV_P-231",
+   "PRV_P-127_B",
+   "PRV_P-39"
+  ]
+ },
+ "obs_dim": 649,
+ "segments": [
+  {
+   "length": 298,
+   "meta": {
+    "ids": [
+     "J-1",
+     "J-10",
+     "J-100",
+     "J-102",
+     "J-103",
+     "J-104",
+     "J-105",
+     "J-106",
+     "J-107",
+     "J-108",
+     "J-11",
+     "J-110",
+     "J-111",
+     "J-112",
+     "J-113",
+     "J-114",
+     "J-115",
+     "J-116",
+     "J-117",
+     "J-118",
+     "J-119",
+     "J-12",
+     "J-120",
+     "J-121",
+     "J-122",
+     "J-123",
+     "J-124",
+     "J-125",
+     "J-126",
+     "J-127",
+     "J-128",
+     "J-129",
+     "J-13",
+     "J-130",
+     "J-131",
+     "J-132",
+     "J-133",
+     "J-134",
+     "J-135",
+     "J-136",
+     "J-137",
+     "J-138",
+     "J-139",
+     "J-14",
+     "J-140",
+     "J-141",
+     "J-142",
+     "J-143",
+     "J-144",
+     "J-145",
+     "J-146",
+     "J-147",
+     "J-148",
+     "J-149",
+     "J-15",
+     "J-150",
+     "J-151",
+     "J-152",
+     "J-153",
+     "J-154",
+     "J-155",
+     "J-156",
+     "J-157",
+     "J-158",
+     "J-159",
+     "J-16",
+     "J-160",
+     "J-162",
+     "J-163",
+     "J-164",
+     "J-165",
+     "J-166",
+     "J-167",
+     "J-168",
+     "J-17",
+     "J-170",
+     "J-171",
+     "J-172",
+     "J-173",
+     "J-174",
+     "J-175",
+     "J-176",
+     "J-177",
+     "J-178",
+     "J-179",
+     "J-18",
+     "J-180",
+     "J-181",
+     "J-182",
+     "J-183",
+     "J-184",
+     "J-185",
+     "J-186",
+     "J-187",
+     "J-188",
+     "J-189",
+     "J-19",
+     "J-190",
+     "J-191",
+     "J-192",
+     "J-193",
+     "J-194",
+     "J-195",
+     "J-196",
+     "J-197",
+     "J-198",
+     "J-199",
+     "J-2",
+     "J-20",
+     "J-200",
+     "J-201",
+     "J-202",
+     "J-203",
+     "J-204",
+     "J-206",
+     "J-207",
+     "J-208",
+     "J-209",
+     "J-21",
+     "J-210",
+     "J-211",
+     "J-212",
+     "J-213",
+     "J-214",
+     "J-215",
+     "J-216",
+     "J-217",
+     "J-218",
+     "J-219",
+     "J-22",
+     "J-220",
+     "J-221",
+     "J-222",
+     "J-223",
+     "J-225",
+     "J-226",
+     "J-227",
+     "J-228",
+     "J-229",
+     "J-23",
+     "J-230",
+     "J-231",
+     "J-232",
+     "J-233",
+     "J-235",
+     "J-236",
+     "J-237",
+     "J-238",
+     "J-239",
+     "J-24",
+     "J-240",
+     "J-241",
+     "J-242",
+     "J-243",
+     "J-244",
+     "J-245",
+     "J-246",
+     "J-249",
+     "J-25",
+     "J-250",
+     "J-251",
+     "J-252",
+     "J-253",
+     "J-255",
+     "J-256",
+     "J-257",
+     "J-258",
+     "J-259",
+     "J-26",
+     "J-260",
+     "J-261",
+     "J-262",
+     "J-263",
+     "J-265",
+     "J-266",
+     "J-267",
+     "J-268",
+     "J-269",
+     "J-27",
+     "J-270",
+     "J-271",
+     "J-272",
+     "J-273",
+     "J-274",
+     "J-275",
+     "J-276",
+     "J-277",
+     "J-28",
+     "J-29",
+     "J-3",
+     "J-30",
+     "J-31",
+     "J-32",
+     "J-33",
+     "J-34",
+     "J-35",
+     "J-36",
+     "J-37",
+     "J-38",
+     "J-39",
+     "J-4",
+     "J-40",
+     "J-41",
+     "J-42",
+     "J-43",
+     "J-44",
+     "J-45",
+     "J-46",
+     "J-47",
+     "J-48",
+     "J-49",
+     "J-5",
+     "J-52",
+     "J-53",
+     "J-54",
+     "J-55",
+     "J-56",
+     "J-57",
+     "J-58",
+     "J-59",
+     "J-6",
+     "J-60",
+     "J-61",
+     "J-62",
+     "J-63",
+     "J-64",
+     "J-65",
+     "J-66",
+     "J-67",
+     "J-68",
+     "J-69",
+     "J-7",
+     "J-71",
+     "J-72",
+     "J-73",
+     "J-74",
+     "J-75",
+     "J-76",
+     "J-77",
+     "J-78",
+     "J-79",
+     "J-8",
+     "J-80",
+     "J-81",
+     "J-83",
+     "J-84",
+     "J-85",
+     "J-87",
+     "J-88",
+     "J-89",
+     "J-9",
+     "J-91",
+     "J-92",
+     "J-93",
+     "J-94",
+     "J-95",
+     "J-96",
+     "J-97",
+     "J-99",
+     "I-Pump-1",
+     "I-Pump-2",
+     "I-Pump-4",
+     "I-Pump-5",
+     "I-Pump-3",
+     "MA_P-341",
+     "MB_P-341",
+     "MA_P-342",
+     "MB_P-342",
+     "MA_P-151",
+     "MB_P-151",
+     "MA_P-290",
+     "MB_P-290",
+     "MA_P-346",
+     "MB_P-346",
+     "MA_P-359",
+     "MB_P-359",
+     "MA_P-22",
+     "MB_P-22",
+     "MA_P-86",
+     "MB_P-86",
+     "MA_P-231",
+     "MB_P-231",
+     "MA_P-127",
+     "MB_P-127",
+     "MA_P-285",
+     "MB_P-285",
+     "MA_P-173",
+     "MB_P-173",
+     "MA_P-100",
+     "MB_P-100",
+     "MA_P-127_B",
+     "MB_P-127_B",
+     "MA_P-24",
+     "MB_P-24",
+     "MA_P-39",
+     "MB_P-39",
+     "MA_P-40",
+     "MB_P-40"
+    ],
+    "scale": "raw",
+    "service_type": "pressure",
+    "units": "m"
+   },
+   "name": "junction_service",
+   "start": 0
+  },
+  {
+   "length": 3,
+   "meta": {
+    "ids": [
+     "T-1",
+     "T-2",
+     "T-3"
+    ],
+    "scale": "raw",
+    "units": "m"
+   },
+   "name": "tank_levels",
+   "start": 298
+  },
+  {
+   "length": 3,
+   "meta": {
+    "ids": [
+     "T-1",
+     "T-2",
+     "T-3"
+    ],
+    "scale": "raw",
+    "units": "m"
+   },
+   "name": "tank_level_deltas",
+   "start": 301
+  },
+  {
+   "length": 2,
+   "meta": {
+    "encoding": "sin_cos"
+   },
+   "name": "time_features",
+   "start": 304
+  },
+  {
+   "length": 5,
+   "meta": {
+    "ids": [
+     "PU_P-151",
+     "PU_P-290",
+     "PU_P-346",
+     "PU_P-359",
+     "PU_P-173"
+    ],
+    "scale": "raw"
+   },
+   "name": "pump_speeds",
+   "start": 306
+  },
+  {
+   "length": 5,
+   "meta": {
+    "encoding": "0_1",
+    "ids": [
+     "PU_P-151",
+     "PU_P-290",
+     "PU_P-346",
+     "PU_P-359",
+     "PU_P-173"
+    ]
+   },
+   "name": "pump_status",
+   "start": 311
+  },
+  {
+   "length": 7,
+   "meta": {
+    "ids": [
+     "PRV_P-341",
+     "PRV_P-342",
+     "PRV_P-22",
+     "PRV_P-86",
+     "PRV_P-231",
+     "PRV_P-127_B",
+     "PRV_P-39"
+    ],
+    "valve_types": [
+     "PRV",
+     "PRV",
+     "PRV",
+     "PRV",
+     "PRV",
+     "PRV",
+     "PRV"
+    ]
+   },
+   "name": "valve_settings",
+   "start": 316
+  },
+  {
+   "length": 7,
+   "meta": {
+    "encoding": "0_1",
+    "ids": [
+     "PRV_P-341",
+     "PRV_P-342",
+     "PRV_P-22",
+     "PRV_P-86",
+     "PRV_P-231",
+     "PRV_P-127_B",
+     "PRV_P-39"
+    ]
+   },
+   "name": "valve_status",
+   "start": 323
+  },
+  {
+   "length": 298,
+   "meta": {
+    "ids": [
+     "J-1",
+     "J-10",
+     "J-100",
+     "J-102",
+     "J-103",
+     "J-104",
+     "J-105",
+     "J-106",
+     "J-107",
+     "J-108",
+     "J-11",
+     "J-110",
+     "J-111",
+     "J-112",
+     "J-113",
+     "J-114",
+     "J-115",
+     "J-116",
+     "J-117",
+     "J-118",
+     "J-119",
+     "J-12",
+     "J-120",
+     "J-121",
+     "J-122",
+     "J-123",
+     "J-124",
+     "J-125",
+     "J-126",
+     "J-127",
+     "J-128",
+     "J-129",
+     "J-13",
+     "J-130",
+     "J-131",
+     "J-132",
+     "J-133",
+     "J-134",
+     "J-135",
+     "J-136",
+     "J-137",
+     "J-138",
+     "J-139",
+     "J-14",
+     "J-140",
+     "J-141",
+     "J-142",
+     "J-143",
+     "J-144",
+     "J-145",
+     "J-146",
+     "J-147",
+     "J-148",
+     "J-149",
+     "J-15",
+     "J-150",
+     "J-151",
+     "J-152",
+     "J-153",
+     "J-154",
+     "J-155",
+     "J-156",
+     "J-157",
+     "J-158",
+     "J-159",
+     "J-16",
+     "J-160",
+     "J-162",
+     "J-163",
+     "J-164",
+     "J-165",
+     "J-166",
+     "J-167",
+     "J-168",
+     "J-17",
+     "J-170",
+     "J-171",
+     "J-172",
+     "J-173",
+     "J-174",
+     "J-175",
+     "J-176",
+     "J-177",
+     "J-178",
+     "J-179",
+     "J-18",
+     "J-180",
+     "J-181",
+     "J-182",
+     "J-183",
+     "J-184",
+     "J-185",
+     "J-186",
+     "J-187",
+     "J-188",
+     "J-189",
+     "J-19",
+     "J-190",
+     "J-191",
+     "J-192",
+     "J-193",
+     "J-194",
+     "J-195",
+     "J-196",
+     "J-197",
+     "J-198",
+     "J-199",
+     "J-2",
+     "J-20",
+     "J-200",
+     "J-201",
+     "J-202",
+     "J-203",
+     "J-204",
+     "J-206",
+     "J-207",
+     "J-208",
+     "J-209",
+     "J-21",
+     "J-210",
+     "J-211",
+     "J-212",
+     "J-213",
+     "J-214",
+     "J-215",
+     "J-216",
+     "J-217",
+     "J-218",
+     "J-219",
+     "J-22",
+     "J-220",
+     "J-221",
+     "J-222",
+     "J-223",
+     "J-225",
+     "J-226",
+     "J-227",
+     "J-228",
+     "J-229",
+     "J-23",
+     "J-230",
+     "J-231",
+     "J-232",
+     "J-233",
+     "J-235",
+     "J-236",
+     "J-237",
+     "J-238",
+     "J-239",
+     "J-24",
+     "J-240",
+     "J-241",
+     "J-242",
+     "J-243",
+     "J-244",
+     "J-245",
+     "J-246",
+     "J-249",
+     "J-25",
+     "J-250",
+     "J-251",
+     "J-252",
+     "J-253",
+     "J-255",
+     "J-256",
+     "J-257",
+     "J-258",
+     "J-259",
+     "J-26",
+     "J-260",
+     "J-261",
+     "J-262",
+     "J-263",
+     "J-265",
+     "J-266",
+     "J-267",
+     "J-268",
+     "J-269",
+     "J-27",
+     "J-270",
+     "J-271",
+     "J-272",
+     "J-273",
+     "J-274",
+     "J-275",
+     "J-276",
+     "J-277",
+     "J-28",
+     "J-29",
+     "J-3",
+     "J-30",
+     "J-31",
+     "J-32",
+     "J-33",
+     "J-34",
+     "J-35",
+     "J-36",
+     "J-37",
+     "J-38",
+     "J-39",
+     "J-4",
+     "J-40",
+     "J-41",
+     "J-42",
+     "J-43",
+     "J-44",
+     "J-45",
+     "J-46",
+     "J-47",
+     "J-48",
+     "J-49",
+     "J-5",
+     "J-52",
+     "J-53",
+     "J-54",
+     "J-55",
+     "J-56",
+     "J-57",
+     "J-58",
+     "J-59",
+     "J-6",
+     "J-60",
+     "J-61",
+     "J-62",
+     "J-63",
+     "J-64",
+     "J-65",
+     "J-66",
+     "J-67",
+     "J-68",
+     "J-69",
+     "J-7",
+     "J-71",
+     "J-72",
+     "J-73",
+     "J-74",
+     "J-75",
+     "J-76",
+     "J-77",
+     "J-78",
+     "J-79",
+     "J-8",
+     "J-80",
+     "J-81",
+     "J-83",
+     "J-84",
+     "J-85",
+     "J-87",
+     "J-88",
+     "J-89",
+     "J-9",
+     "J-91",
+     "J-92",
+     "J-93",
+     "J-94",
+     "J-95",
+     "J-96",
+     "J-97",
+     "J-99",
+     "I-Pump-1",
+     "I-Pump-2",
+     "I-Pump-4",
+     "I-Pump-5",
+     "I-Pump-3",
+     "MA_P-341",
+     "MB_P-341",
+     "MA_P-342",
+     "MB_P-342",
+     "MA_P-151",
+     "MB_P-151",
+     "MA_P-290",
+     "MB_P-290",
+     "MA_P-346",
+     "MB_P-346",
+     "MA_P-359",
+     "MB_P-359",
+     "MA_P-22",
+     "MB_P-22",
+     "MA_P-86",
+     "MB_P-86",
+     "MA_P-231",
+     "MB_P-231",
+     "MA_P-127",
+     "MB_P-127",
+     "MA_P-285",
+     "MB_P-285",
+     "MA_P-173",
+     "MB_P-173",
+     "MA_P-100",
+     "MB_P-100",
+     "MA_P-127_B",
+     "MB_P-127_B",
+     "MA_P-24",
+     "MB_P-24",
+     "MA_P-39",
+     "MB_P-39",
+     "MA_P-40",
+     "MB_P-40"
+    ],
+    "scale": "raw",
+    "units": "LPS"
+   },
+   "name": "junction_fire_request",
+   "start": 330
+  },
+  {
+   "name": "actuator_delta",
+   "start": 628,
+   "length": 5,
+   "meta": {
+    "synthetic": true,
+    "ids": [
+     "PRV_P-127_B",
+     "PRV_P-22",
+     "PRV_P-231",
+     "PRV_P-39",
+     "PRV_P-86"
+    ]
+   }
+  },
+  {
+   "name": "fire_active",
+   "start": 633,
+   "length": 1,
+   "meta": {
+    "synthetic": true
+   }
+  },
+  {
+   "name": "tank_state",
+   "start": 634,
+   "length": 6,
+   "meta": {
+    "synthetic": true,
+    "tank_ids": [
+     "T-1",
+     "T-2",
+     "T-3"
+    ]
+   }
+  },
+  {
+   "name": "fire_phase",
+   "start": 640,
+   "length": 4,
+   "meta": {
+    "synthetic": true
+   }
+  },
+  {
+   "name": "prv_regime",
+   "start": 644,
+   "length": 5,
+   "meta": {
+    "synthetic": true,
+    "ids": [
+     "PRV_P-127_B",
+     "PRV_P-22",
+     "PRV_P-231",
+     "PRV_P-39",
+     "PRV_P-86"
+    ]
+   }
+  }
+ ]
+}

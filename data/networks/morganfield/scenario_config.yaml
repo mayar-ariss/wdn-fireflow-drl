@@ -1,0 +1,80 @@
+fire_model_note: see `fire.model` below
+env_hints:
+  disable_epanet_controls: true
+  log_overrides: false
+episode:
+  dt_minutes: 5
+  horizon_steps: 288
+fire:
+  model: propagation
+  fire_flow_per_node_lps: 31.5451
+  spread_rate_m_per_h: 150.0
+  max_affected_nodes: 8
+  max_radius_m: null
+  damage_fraction_range:
+  - 0.2
+  - 0.8
+  damage_onset_delay_hours:
+  - 1
+  - 3
+  damage_persistent: true
+  delivery:
+    minimum_pressure_m: 0.1
+    model: pdd
+    pressure_exponent: 0.5
+    required_pressure_m: 14.0
+  duration_range_hours:
+  - 4
+  - 14
+  junction_count_fraction_range:
+  - 0.04
+  - 0.13
+  max_fire_ratio: 1.6
+  max_flow_per_junction_lps: 63.0
+  min_flow_per_junction_lps: 12.19
+  spatial_model: graph_bfs
+  tier_capacity_thresholds:
+  - 0.7
+  - 1.0
+  tier_distribution:
+  - 0.5
+  - 0.35
+  - 0.15
+  tier_fire_ratio_caps:
+    1: 0.6
+    2: 1.05
+    3: 1.6
+  tier_fire_ratio_floors:
+    1: 0.4
+    2: 0.85
+    3: 1.25
+  tier_overrides:
+    1:
+      n_events_range:
+      - 1
+      - 1
+      max_affected_nodes: 1
+    2:
+      n_events_range:
+      - 1
+      - 1
+      max_affected_nodes: 3
+    3:
+      n_events_range:
+      - 1
+      - 1
+      max_affected_nodes: 5
+  fire_headroom_lps: 1.0
+generation:
+  n_eval: 300
+  n_stress: 50
+  n_train: 5000
+  seed: 42
+inp_path: data/networks/morganfield/morganfield.inp
+output:
+  dir: data\networks\morganfield\scenarios
+  index_name: scenarios_index.json
+  write_fire_manifest: true
+_provenance: fire_headroom_lps is MEASURED by bisection against
+  the 14 m AWWA fire residual on the shipped zoned model at its peak-demand step (scratchpad/rl/real_headroom.py),
+  not derived from pump curves or pipe capacity

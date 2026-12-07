@@ -1,0 +1,14 @@
+# Baseline-evaluation config for morganfield — env + scenarios only.
+#
+# Use this for commands that have no learnable parameters and only need
+# the environment and scenario contracts:
+#
+#   python scripts/eval_baselines.py \
+#       --config data/networks/morganfield/configs/baseline.yaml -n 300
+#
+# For training or trained-agent evaluation, use one of the architecture
+# configs (1_mlp_ppo_small_md.yaml, 4_gnn_ppo_full_md.yaml, ...) which
+# include the full PPO + network spec.
+
+env: !include env.yaml
+scenarios: !include scenarios.yaml

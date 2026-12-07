@@ -1,0 +1,23 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Iterable, List
+
+from .scenario_spec import ScenarioSpec, coerce_scenario
+
+
+def load_scenarios(path: str | Path) -> List[ScenarioSpec]:
+    path = Path(path)
+    if path.is_dir():
+        path = path / "scenarios.jsonl"
+    if not path.exists():
+        raise FileNotFoundError(f"scenario list not found: {path}")
+    return [ScenarioSpec.from_dict(json.loads(s)) for s in map(str.strip, path.read_text().splitlines()) if s]
+
+
+def scenario_list_hash(specs: Iterable[ScenarioSpec]) -> str:
+    hashes = [coerce_scenario(spec).scenario_hash for spec in specs]
+    blob = json.dumps(hashes, separators=(",", ":")).encode("utf-8")
+    return "sha256:" + hashlib.sha256(blob).hexdigest()

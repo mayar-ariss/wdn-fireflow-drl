@@ -1,0 +1,105 @@
+# morganfield: CONTINUOUS PRV-ONLY track, demand-weighted hinge reward, NO warm
+# start, extra state features (see env_hinge.yaml):
+#   * reward   = -(demand-weighted band deficit, metres); 0 iff every J-* in band
+#   * death    = -25 m x remaining steps, once (the worst attainable live stream)
+#   * action   = the 5 PRVs only (pumps have design == hi == 1.0: no upward
+#                authority, only a delayed storage-draining one), slew-limited
+#                POSITION referenced to the design; a = 0 IS the verified design
+#   * warm start: NONE. A -5 m warm start puts the policy 5 m below the floor
+#                from step 2 of every episode; under a reward whose argmax is
+#                the design, the design is the right start.
+#   * observation: env.observation_norm on (band-anchored pressure scaling),
+#                plus tank_state / fire_phase / prv_regime (wrapper extras)
+#   * probe:     the checkpoint probe is REWARD-FREE (paired band deficit and
+#                survival against a do-nothing reference measured at run start
+#                on the same scenarios under the same env), never dn_return.
+#
+# Usage:
+#   python scripts/train_ppo_cont.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml --num-envs 12 --seed 42
+
+seed: 42
+
+run:
+  name: morganfield_h1_prv_hinge
+  output_dir: runs/morganfield
+
+env: !include env_hinge.yaml
+
+scenarios: !include scenarios.yaml
+
+algorithm: ppo
+
+action_space:
+  type: continuous
+  spec_dir: data/networks/morganfield/specs/continuous_v2
+  continuous_spec: data/networks/morganfield/specs/continuous_v2/action_spec_cont.json
+  catalog_path: data/networks/morganfield/specs/multi_discrete_v11/action_catalog_md.json
+  extra_features: true
+  # a commanded move smaller than this (metres of PRV setpoint) is not written:
+  # a real regulator has a deadband, and without one a near-zero policy mean
+  # writes micrometre changes to every valve every step and reports 5/5
+  # actuators "changed" while holding
+  deadband: 0.05
+
+# Winnable-distribution sampling. `exclude_conveyance_limited` is set
+# EXPLICITLY (false) so the choice enters train_hash. Collapse on this design is
+# ZONAL (one tank), so the network-wide volume certificate flags no scenario and
+# exclusion on it would change nothing.
+scenario_sampling:
+  labels_path: data/networks/morganfield/scenarios/train/scenario_labels.json
+  tier_exclude: []
+  oversample: deaths
+  oversample_weight: 2
+  exclude_conveyance_limited: false
+
+ppo:
+  clip_epsilon: 0.2
+  vf_coef: 0.5
+  entropy_coef: 0.0
+  gae_lambda: 0.95
+  n_epochs: 2
+  minibatch_size: 768
+  rollout_steps: 512
+  target_kl: 0.03
+  normalize_advantage: true
+  normalize_returns: true
+  per_head_clipping: false
+  # A truncation (here: a solver failure, which env_hinge declares NOT a
+  # collapse) must be bootstrapped: GAE zeroes the bootstrap on every done
+  # row, and with a reward bounded above by 0 an un-bootstrapped early exit
+  # scores 0 for the rest of the episode -- better than surviving.
+  bootstrap_truncation: true
+  # exp(-2.0) = 0.135 of the action range = 2.7 m of PRV target noise per
+  # step, i.e. about one rate-limit step (2.6 m): exploration that cannot
+  # walk the network off the design in a single sample.
+  init_log_std: -2.0
+  min_log_std: -2.5
+
+learner:
+  lr: 1.0e-4
+  lr_schedule: constant
+  gamma: 0.997
+  max_grad_norm: 0.5
+
+checkpoint:
+  every_env_steps: 50000
+  probe_scenarios: 12
+
+network:
+  type: mlp
+  trunk_hidden: [256, 256]
+  actor_hidden: [128]
+  critic_hidden: [128]
+  activation: relu
+  layer_norm: false
+
+collection:
+  num_envs: 12
+  max_env_steps: 1000000
+  base_seed: 123
+
+masking:
+  rate_limits:
+    enabled: true
+    pump_max_delta: 0.06
+    valve_max_delta: 2.6

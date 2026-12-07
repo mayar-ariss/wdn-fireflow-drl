@@ -1,0 +1,93 @@
+# Environment configuration for morganfield -- demand-weighted hinge reward
+# ===========================================================================
+# The objective is COLLAPSE AVOIDANCE BY KEEPING PRESSURES IN [25, 55] m, with
+# fire as the disturbance. `env.yaml` carries the income reward; the two files
+# score returns in different units.
+#
+# What differs from env.yaml, and why:
+#   band_score_mode: demand_weighted_hinge
+#       r_t = -(sum_j w_jt h(p_jt) / sum_j w_jt)  [metres, in [-25, 0]]
+#       h(p) = min(25, max(0, 25-p)) + min(25, max(0, p-55)); w_jt = base+fire L/s.
+#       Exactly 0 iff every customer junction is in band, so holding the
+#       verified design is the argmax on a quiet day (zero margin: the design's
+#       full-day floor margin is 0.74 m). The fire enters through the WEIGHTS
+#       (a burning hydrant, 31.5 L/s, is ~97x a mean junction), so there is no separate
+#       fire income: under PDA(25/0.1/0.5) the fire ratio IS the demand-weighted
+#       Wagner fraction of hydrant pressure, so a fire term would only restate
+#       the band term.
+#   fire_reward_weight: 0.0, in_band_bonus_weight: 1.0 (the score is in metres)
+#   absorbing_charge_per_step: 25.0 = the worst attainable live step, charged
+#       once per remaining step at death; surviving weakly dominates dying for
+#       every trajectory and the charge is on the live scale.
+#   step_penalty_clip: 30.0 -- INERT by construction (live reward in [-25, 0]);
+#       kept so the absorbing-state machinery runs.
+#   solver_failure_is_truncation: true -- a numerical failure is a truncation
+#       (bootstrapped), not a priced collapse.
+#   customer_junctions_path -> all 259 J-*.
+#   observation_norm.enabled: true -- raw metres / L/s would feed a ReLU MLP.
+#   terminate_penalty_per_step, initial_pump_range and initial_prv_range are
+#   not set: none is read by this code path.
+#
+# CONTRACT STATEMENT. Collapse is `terminate_below_m: 0.0` at any of the 259
+# J-* under PDA(25 / 0.1 / 0.5). Survival is DEMAND-MODEL-CONDITIONAL: do-nothing
+# survives far fewer scenarios under DDA than under PDA, and every number
+# produced under this file is a PDA number. Every bar, posture reference,
+# checkpoint and paired evaluation under env.yaml carries a different
+# reward_fingerprint and must not be tabled beside one produced here.
+
+factory: wds.envs.epanet_control:make_env
+inp_path: data/networks/morganfield/morganfield.inp
+action_catalog_path: data/networks/morganfield/specs/action_catalog.json
+customer_junctions_path: data/networks/morganfield/specs/customer_junctions_all_j.json
+spec_dir: data/networks/morganfield/specs
+
+dt_minutes: 5
+horizon_steps: 288
+
+reward_scale: 0.1
+
+# --- hinge reward ------------------------------------------------------------
+band_score_mode: demand_weighted_hinge
+hinge_cap_m: 25.0
+hinge_weight_floor_lps: 0.01
+storage_tte_weight: 0.0          # optional tie-breaker; A/B before adopting
+storage_tte_horizon_steps: 24
+in_band_bonus_weight: 1.0
+fire_reward_weight: 0.0
+step_penalty_clip: 30.0
+absorbing_charge_per_step: 25.0
+solver_failure_is_truncation: true   # REQUIRES ppo.bootstrap_truncation (the trainers refuse otherwise)
+# Solve the FINAL control step instead of re-scoring the previous one. It is a
+# flag stamped into reward_fingerprint, not unconditional, because it moves the
+# return of every surviving episode by one live step.
+solve_final_step: true
+# Index the demand pattern by the EPANET CLOCK, not the step counter. ENnextH
+# stops at intermediate tank events, so the two diverge by up to a whole 5-min
+# interval on this model, and indexing by step injects the wrong fire on a
+# drifted step.
+pattern_index_by_clock: true
+
+# --- band contract -------------------------------------------------------------
+service_pressure_min_m: 25.0
+service_pressure_max_m: 55.0
+terminate_below_m: 0.0
+tank_critical_level_frac: 0.2
+
+# --- initial state (tanks full, pumps at 1.0, PRVs at the .inp design) --------
+initial_actuation_mode: max
+initial_valve_mode: inp
+initial_tank_mode: full
+
+# --- demand model (part of the contract, see above) ---------------------------
+demand_model: DDA   # SENSITIVITY ARM: demand-driven analysis; every other key identical to env_hinge.yaml
+pda_required_pressure: 25.0
+pda_minimum_pressure: 0.1
+pda_pressure_exponent: 0.5
+
+# --- observation conditioning (opt-in; stamped as observation_norm_fingerprint) -
+observation_norm:
+  enabled: true
+
+action_space:
+  type: multi_discrete
+  catalog_path: data/networks/morganfield/specs/multi_discrete/action_catalog_md.json

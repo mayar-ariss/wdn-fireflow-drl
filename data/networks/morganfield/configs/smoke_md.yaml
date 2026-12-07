@@ -1,0 +1,62 @@
+# SMOKE TEST -- multi-discrete track, morganfield. NOT a research run.
+#
+# Sized so ~5,000 env steps produce SEVERAL PPO updates and SEVERAL
+# checkpoints, which is what a smoke test has to verify:
+#   rollout = rollout_steps x num_envs = 128 x 6 = 768 env steps/update
+#   max_env_steps 5000 -> 7 updates (loop exits at 5376)
+#   checkpoint every 1536 env steps -> step_1536 / 3072 / 4608 + final.pkl
+# Everything else is inherited verbatim from 1_mlp_ppo_small_md.yaml so the
+# smoke run exercises the SHIPPED contract (band [25,55] via env.yaml, the
+# morganfield corpus via scenarios.yaml, the 10-head multi-discrete catalog).
+
+seed: 42
+
+run:
+  name: morganfield_SMOKE_md
+  output_dir: runs/morganfield
+
+env: !include env.yaml
+scenarios: !include scenarios.yaml
+
+algorithm: ppo
+
+ppo:
+  clip_epsilon: 0.2
+  vf_coef: 0.5
+  entropy_coef: 0.01
+  gae_lambda: 0.95
+  n_epochs: 2
+  minibatch_size: 256
+  rollout_steps: 128
+  normalize_advantage: true
+
+learner:
+  lr: 5.0e-4
+  lr_schedule: constant
+  gamma: 0.99
+  max_grad_norm: 0.5
+
+checkpoint:
+  every_env_steps: 1536
+
+network:
+  type: mlp
+  trunk_hidden: [256, 256]
+  actor_hidden: []
+  critic_hidden: []
+  activation: relu
+  layer_norm: false
+
+collection:
+  num_envs: 6
+  max_env_steps: 5000
+
+masking:
+  rate_limits:
+    enabled: true
+    pump_max_delta: 0.06
+    valve_max_delta: 2.6
+    pump_dwell_steps: 3
+    valve_dwell_steps: 3
+    emergency_bypass_head_m: 14.0
+    emergency_delta_multiplier: 1.0

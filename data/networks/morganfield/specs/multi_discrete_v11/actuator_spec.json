@@ -1,0 +1,1009 @@
+{
+  "actuator_order": [
+    "PU_P-151",
+    "PU_P-173",
+    "PU_P-290",
+    "PU_P-346",
+    "PU_P-359",
+    "PRV_P-127_B",
+    "PRV_P-22",
+    "PRV_P-231",
+    "PRV_P-39",
+    "PRV_P-86"
+  ],
+  "actuators": [
+    {
+      "id": "PU_P-151",
+      "index": 0,
+      "levels": [
+        {
+          "index": 0,
+          "semantic": "hold",
+          "value": null
+        },
+        {
+          "index": 1,
+          "semantic": "speed_0.85",
+          "value": 0.85
+        },
+        {
+          "index": 2,
+          "semantic": "speed_0.90",
+          "value": 0.9
+        },
+        {
+          "index": 3,
+          "semantic": "speed_0.95",
+          "value": 0.95
+        },
+        {
+          "index": 4,
+          "semantic": "speed_1.00",
+          "value": 1.0
+        },
+        {
+          "index": 5,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 6,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 7,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 8,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 9,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 10,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 11,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 12,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 13,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 14,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 15,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 16,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 17,
+          "semantic": "pad",
+          "value": null
+        }
+      ],
+      "n_real_levels": 5,
+      "pad_start": 5,
+      "type": "pump"
+    },
+    {
+      "id": "PU_P-173",
+      "index": 1,
+      "levels": [
+        {
+          "index": 0,
+          "semantic": "hold",
+          "value": null
+        },
+        {
+          "index": 1,
+          "semantic": "speed_0.85",
+          "value": 0.85
+        },
+        {
+          "index": 2,
+          "semantic": "speed_0.90",
+          "value": 0.9
+        },
+        {
+          "index": 3,
+          "semantic": "speed_0.95",
+          "value": 0.95
+        },
+        {
+          "index": 4,
+          "semantic": "speed_1.00",
+          "value": 1.0
+        },
+        {
+          "index": 5,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 6,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 7,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 8,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 9,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 10,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 11,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 12,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 13,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 14,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 15,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 16,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 17,
+          "semantic": "pad",
+          "value": null
+        }
+      ],
+      "n_real_levels": 5,
+      "pad_start": 5,
+      "type": "pump"
+    },
+    {
+      "id": "PU_P-290",
+      "index": 2,
+      "levels": [
+        {
+          "index": 0,
+          "semantic": "hold",
+          "value": null
+        },
+        {
+          "index": 1,
+          "semantic": "speed_0.85",
+          "value": 0.85
+        },
+        {
+          "index": 2,
+          "semantic": "speed_0.90",
+          "value": 0.9
+        },
+        {
+          "index": 3,
+          "semantic": "speed_0.95",
+          "value": 0.95
+        },
+        {
+          "index": 4,
+          "semantic": "speed_1.00",
+          "value": 1.0
+        },
+        {
+          "index": 5,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 6,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 7,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 8,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 9,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 10,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 11,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 12,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 13,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 14,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 15,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 16,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 17,
+          "semantic": "pad",
+          "value": null
+        }
+      ],
+      "n_real_levels": 5,
+      "pad_start": 5,
+      "type": "pump"
+    },
+    {
+      "id": "PU_P-346",
+      "index": 3,
+      "levels": [
+        {
+          "index": 0,
+          "semantic": "hold",
+          "value": null
+        },
+        {
+          "index": 1,
+          "semantic": "speed_0.85",
+          "value": 0.85
+        },
+        {
+          "index": 2,
+          "semantic": "speed_0.90",
+          "value": 0.9
+        },
+        {
+          "index": 3,
+          "semantic": "speed_0.95",
+          "value": 0.95
+        },
+        {
+          "index": 4,
+          "semantic": "speed_1.00",
+          "value": 1.0
+        },
+        {
+          "index": 5,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 6,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 7,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 8,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 9,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 10,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 11,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 12,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 13,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 14,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 15,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 16,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 17,
+          "semantic": "pad",
+          "value": null
+        }
+      ],
+      "n_real_levels": 5,
+      "pad_start": 5,
+      "type": "pump"
+    },
+    {
+      "id": "PU_P-359",
+      "index": 4,
+      "levels": [
+        {
+          "index": 0,
+          "semantic": "hold",
+          "value": null
+        },
+        {
+          "index": 1,
+          "semantic": "speed_0.85",
+          "value": 0.85
+        },
+        {
+          "index": 2,
+          "semantic": "speed_0.90",
+          "value": 0.9
+        },
+        {
+          "index": 3,
+          "semantic": "speed_0.95",
+          "value": 0.95
+        },
+        {
+          "index": 4,
+          "semantic": "speed_1.00",
+          "value": 1.0
+        },
+        {
+          "index": 5,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 6,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 7,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 8,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 9,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 10,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 11,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 12,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 13,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 14,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 15,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 16,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 17,
+          "semantic": "pad",
+          "value": null
+        }
+      ],
+      "n_real_levels": 5,
+      "pad_start": 5,
+      "type": "pump"
+    },
+    {
+      "id": "PRV_P-127_B",
+      "index": 5,
+      "levels": [
+        {
+          "index": 0,
+          "semantic": "hold",
+          "value": null
+        },
+        {
+          "index": 1,
+          "semantic": "setpoint_12.0",
+          "value": 12.0
+        },
+        {
+          "index": 2,
+          "semantic": "setpoint_14.5",
+          "value": 14.5
+        },
+        {
+          "index": 3,
+          "semantic": "setpoint_17.0",
+          "value": 17.0
+        },
+        {
+          "index": 4,
+          "semantic": "setpoint_19.5",
+          "value": 19.5
+        },
+        {
+          "index": 5,
+          "semantic": "setpoint_22.0",
+          "value": 22.0
+        },
+        {
+          "index": 6,
+          "semantic": "setpoint_24.5",
+          "value": 24.5
+        },
+        {
+          "index": 7,
+          "semantic": "setpoint_27.0",
+          "value": 27.0
+        },
+        {
+          "index": 8,
+          "semantic": "setpoint_29.5",
+          "value": 29.5
+        },
+        {
+          "index": 9,
+          "semantic": "setpoint_32.0",
+          "value": 32.0
+        },
+        {
+          "index": 10,
+          "semantic": "setpoint_34.5",
+          "value": 34.5
+        },
+        {
+          "index": 11,
+          "semantic": "setpoint_37.0",
+          "value": 37.0
+        },
+        {
+          "index": 12,
+          "semantic": "setpoint_39.5",
+          "value": 39.5
+        },
+        {
+          "index": 13,
+          "semantic": "setpoint_42.0",
+          "value": 42.0
+        },
+        {
+          "index": 14,
+          "semantic": "setpoint_44.5",
+          "value": 44.5
+        },
+        {
+          "index": 15,
+          "semantic": "setpoint_47.0",
+          "value": 47.0
+        },
+        {
+          "index": 16,
+          "semantic": "setpoint_49.5",
+          "value": 49.5
+        },
+        {
+          "index": 17,
+          "semantic": "setpoint_52.0",
+          "value": 52.0
+        }
+      ],
+      "n_real_levels": 18,
+      "pad_start": 18,
+      "type": "prv"
+    },
+    {
+      "id": "PRV_P-22",
+      "index": 6,
+      "levels": [
+        {
+          "index": 0,
+          "semantic": "hold",
+          "value": null
+        },
+        {
+          "index": 1,
+          "semantic": "setpoint_25.0",
+          "value": 25.0
+        },
+        {
+          "index": 2,
+          "semantic": "setpoint_27.5",
+          "value": 27.5
+        },
+        {
+          "index": 3,
+          "semantic": "setpoint_30.0",
+          "value": 30.0
+        },
+        {
+          "index": 4,
+          "semantic": "setpoint_32.5",
+          "value": 32.5
+        },
+        {
+          "index": 5,
+          "semantic": "setpoint_35.0",
+          "value": 35.0
+        },
+        {
+          "index": 6,
+          "semantic": "setpoint_37.5",
+          "value": 37.5
+        },
+        {
+          "index": 7,
+          "semantic": "setpoint_40.0",
+          "value": 40.0
+        },
+        {
+          "index": 8,
+          "semantic": "setpoint_42.5",
+          "value": 42.5
+        },
+        {
+          "index": 9,
+          "semantic": "setpoint_45.0",
+          "value": 45.0
+        },
+        {
+          "index": 10,
+          "semantic": "setpoint_47.5",
+          "value": 47.5
+        },
+        {
+          "index": 11,
+          "semantic": "setpoint_50.0",
+          "value": 50.0
+        },
+        {
+          "index": 12,
+          "semantic": "setpoint_52.5",
+          "value": 52.5
+        },
+        {
+          "index": 13,
+          "semantic": "setpoint_55.0",
+          "value": 55.0
+        },
+        {
+          "index": 14,
+          "semantic": "setpoint_57.5",
+          "value": 57.5
+        },
+        {
+          "index": 15,
+          "semantic": "setpoint_60.0",
+          "value": 60.0
+        },
+        {
+          "index": 16,
+          "semantic": "pad",
+          "value": null
+        },
+        {
+          "index": 17,
+          "semantic": "pad",
+          "value": null
+        }
+      ],
+      "n_real_levels": 16,
+      "pad_start": 16,
+      "type": "prv"
+    },
+    {
+      "id": "PRV_P-231",
+      "index": 7,
+      "levels": [
+        {
+          "index": 0,
+          "semantic": "hold",
+          "value": null
+        },
+        {
+          "index": 1,
+          "semantic": "setpoint_10.0",
+          "value": 10.0
+        },
+        {
+          "index": 2,
+          "semantic": "setpoint_12.5",
+          "value": 12.5
+        },
+        {
+          "index": 3,
+          "semantic": "setpoint_15.0",
+          "value": 15.0
+        },
+        {
+          "index": 4,
+          "semantic": "setpoint_17.5",
+          "value": 17.5
+        },
+        {
+          "index": 5,
+          "semantic": "setpoint_20.0",
+          "value": 20.0
+        },
+        {
+          "index": 6,
+          "semantic": "setpoint_22.5",
+          "value": 22.5
+        },
+        {
+          "index": 7,
+          "semantic": "setpoint_25.0",
+          "value": 25.0
+        },
+        {
+          "index": 8,
+          "semantic": "setpoint_27.5",
+          "value": 27.5
+        },
+        {
+          "index": 9,
+          "semantic": "setpoint_30.0",
+          "value": 30.0
+        },
+        {
+          "index": 10,
+          "semantic": "setpoint_32.5",
+          "value": 32.5
+        },
+        {
+          "index": 11,
+          "semantic": "setpoint_35.0",
+          "value": 35.0
+        },
+        {
+          "index": 12,
+          "semantic": "setpoint_37.5",
+          "value": 37.5
+        },
+        {
+          "index": 13,
+          "semantic": "setpoint_40.0",
+          "value": 40.0
+        },
+        {
+          "index": 14,
+          "semantic": "setpoint_42.5",
+          "value": 42.5
+        },
+        {
+          "index": 15,
+          "semantic": "setpoint_45.0",
+          "value": 45.0
+        },
+        {
+          "index": 16,
+          "semantic": "setpoint_47.5",
+          "value": 47.5
+        },
+        {
+          "index": 17,
+          "semantic": "setpoint_50.0",
+          "value": 50.0
+        }
+      ],
+      "n_real_levels": 18,
+      "pad_start": 18,
+      "type": "prv"
+    },
+    {
+      "id": "PRV_P-39",
+      "index": 8,
+      "levels": [
+        {
+          "index": 0,
+          "semantic": "hold",
+          "value": null
+        },
+        {
+          "index": 1,
+          "semantic": "setpoint_5.0",
+          "value": 5.0
+        },
+        {
+          "index": 2,
+          "semantic": "setpoint_7.5",
+          "value": 7.5
+        },
+        {
+          "index": 3,
+          "semantic": "setpoint_10.0",
+          "value": 10.0
+        },
+        {
+          "index": 4,
+          "semantic": "setpoint_12.5",
+          "value": 12.5
+        },
+        {
+          "index": 5,
+          "semantic": "setpoint_15.0",
+          "value": 15.0
+        },
+        {
+          "index": 6,
+          "semantic": "setpoint_17.5",
+          "value": 17.5
+        },
+        {
+          "index": 7,
+          "semantic": "setpoint_20.0",
+          "value": 20.0
+        },
+        {
+          "index": 8,
+          "semantic": "setpoint_22.5",
+          "value": 22.5
+        },
+        {
+          "index": 9,
+          "semantic": "setpoint_25.0",
+          "value": 25.0
+        },
+        {
+          "index": 10,
+          "semantic": "setpoint_27.5",
+          "value": 27.5
+        },
+        {
+          "index": 11,
+          "semantic": "setpoint_30.0",
+          "value": 30.0
+        },
+        {
+          "index": 12,
+          "semantic": "setpoint_32.5",
+          "value": 32.5
+        },
+        {
+          "index": 13,
+          "semantic": "setpoint_35.0",
+          "value": 35.0
+        },
+        {
+          "index": 14,
+          "semantic": "setpoint_37.5",
+          "value": 37.5
+        },
+        {
+          "index": 15,
+          "semantic": "setpoint_40.0",
+          "value": 40.0
+        },
+        {
+          "index": 16,
+          "semantic": "setpoint_42.5",
+          "value": 42.5
+        },
+        {
+          "index": 17,
+          "semantic": "setpoint_45.0",
+          "value": 45.0
+        }
+      ],
+      "n_real_levels": 18,
+      "pad_start": 18,
+      "type": "prv"
+    },
+    {
+      "id": "PRV_P-86",
+      "index": 9,
+      "levels": [
+        {
+          "index": 0,
+          "semantic": "hold",
+          "value": null
+        },
+        {
+          "index": 1,
+          "semantic": "setpoint_22.5",
+          "value": 22.5
+        },
+        {
+          "index": 2,
+          "semantic": "setpoint_25.0",
+          "value": 25.0
+        },
+        {
+          "index": 3,
+          "semantic": "setpoint_27.5",
+          "value": 27.5
+        },
+        {
+          "index": 4,
+          "semantic": "setpoint_30.0",
+          "value": 30.0
+        },
+        {
+          "index": 5,
+          "semantic": "setpoint_32.5",
+          "value": 32.5
+        },
+        {
+          "index": 6,
+          "semantic": "setpoint_35.0",
+          "value": 35.0
+        },
+        {
+          "index": 7,
+          "semantic": "setpoint_37.5",
+          "value": 37.5
+        },
+        {
+          "index": 8,
+          "semantic": "setpoint_40.0",
+          "value": 40.0
+        },
+        {
+          "index": 9,
+          "semantic": "setpoint_42.5",
+          "value": 42.5
+        },
+        {
+          "index": 10,
+          "semantic": "setpoint_45.0",
+          "value": 45.0
+        },
+        {
+          "index": 11,
+          "semantic": "setpoint_47.5",
+          "value": 47.5
+        },
+        {
+          "index": 12,
+          "semantic": "setpoint_50.0",
+          "value": 50.0
+        },
+        {
+          "index": 13,
+          "semantic": "setpoint_52.5",
+          "value": 52.5
+        },
+        {
+          "index": 14,
+          "semantic": "setpoint_55.0",
+          "value": 55.0
+        },
+        {
+          "index": 15,
+          "semantic": "setpoint_57.5",
+          "value": 57.5
+        },
+        {
+          "index": 16,
+          "semantic": "setpoint_60.0",
+          "value": 60.0
+        },
+        {
+          "index": 17,
+          "semantic": "pad",
+          "value": null
+        }
+      ],
+      "n_real_levels": 17,
+      "pad_start": 17,
+      "type": "prv"
+    }
+  ],
+  "max_levels": 18,
+  "n_actuators": 10,
+  "version": "multi_discrete_v1"
+}
