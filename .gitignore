@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+runs/*
+!runs/.gitkeep
+*.egg-info/
+temp.inp
+temp.rpt
+temp.bin
+.pytest_cache/
+# EPANET scratch output (simulation runs from the repo root)
+*.rpt
+*.bin
+/en????????
+/cmp_*.inp
+/r_*.inp
+/wn_*.inp
