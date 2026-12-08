@@ -22,16 +22,15 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
 
 ## 2. Network model and data
 
-- `data/inp/morganfield.inp` is the raw WDSRD export (5 pumps, no PRVs), kept as the source record;
-  `compute_panel_data.py` reads its unsplit pipes to place the device glyphs. Nothing in this repo strips actuators
-  from a model or rebuilds one.
+- There is one model file, `data/networks/morganfield/morganfield.inp`. Nothing in this repo strips actuators from a
+  model or rebuilds one.
 - `data/networks/morganfield/morganfield.inp` is the shipped actuated design that the env, onboarding, catalog builders
   and scenario generator read: 298 junctions (259 `J-*`, 5 `I-*` pump flanges, 17 `MA_*` + 17 `MB_*` split nodes),
   tanks T-1..T-3, reservoirs R-1..R-3, 5 pumps, 7 PRVs, no controls, `UNITS GPM`, `DEMAND MULTIPLIER 1`, and the synthetic
   demand baked in. Pipe `P-22_A` carries a real minor loss K = 14.5.
 - Demand is fixed data in the shipped `.inp`: base demands times one 5-min pattern per junction, a realization of
   `../salhab_tunable`'s generator (never `salhab_data`'s zone templates) keyed to its id `Network-KY3`, seed 0,
-  reallocated over every junction by pipe length with the total conserved. `network_provenance.json` records it.
+  reallocated over every junction by pipe length with the total conserved.
   Nothing in this repo regenerates it: changing demand makes a new model and stales every bar, label and run.
 - Categories (shape only, never magnitude) come from `data/fireflow/classes_morganfield.json`, flanges residential;
   `figures/fig1/make_fig1a.py` reads it to colour the demand traces. Level comes only from base demand and
@@ -135,7 +134,10 @@ stays required: its noop action advances the simulation.
   `valve_settings[316:323]`, `valve_status[323:330]`, `junction_fire_request[330:628]` (L/s). The continuous wrapper
   appends: `specs/continuous` 639 (`actuator_delta` x10, `fire_active`), `specs/continuous_sb` 640
   (+ `scenario_baseline`), `specs/continuous_v2` 649 (`actuator_delta` x5, `fire_active`, `tank_state` 6,
-  `fire_phase` 4, `prv_regime` 5; needs `action_space.extra_features: true`).
+  `fire_phase` 4, `prv_regime` 5; needs `action_space.extra_features: true`). Those subfolders hold only their
+  observation map and `action_spec_cont.json` (`continuous_sb` borrows `continuous`'s through
+  `action_space.continuous_spec`, which the trainer and the env both read); the graph (`rl.model_factory.graph_spec_file`),
+  scored sets and catalogs exist once, in `specs/` and `multi_discrete*/`.
 - `validate_observation_contract` raises at the first reset when a map's segment counts do not match the loaded model
   (fill sites truncate silently). Regenerate specs; never borrow a map from another design.
 - Only `valve_settings` is scaled at source (clipped, `prv_obs_range` (10, 80)). Opt-in `env.observation_norm.enabled`

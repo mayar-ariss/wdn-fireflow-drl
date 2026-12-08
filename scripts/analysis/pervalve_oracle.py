@@ -46,7 +46,7 @@ def _setup():
         cfg.setdefault("env", {})["spec_dir"] = acfg["spec_dir"]
     sd = _ROOT / cfg["env"]["spec_dir"]
     omap = json.loads((sd / "observation_map.json").read_text(encoding="utf-8"))
-    spec = ContinuousActionSpec.from_json(sd / "action_spec_cont.json")
+    spec = ContinuousActionSpec.from_json(_ROOT / cfg["action_space"]["continuous_spec"])
     return cfg, omap, spec
 
 

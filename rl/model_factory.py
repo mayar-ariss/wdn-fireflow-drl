@@ -114,6 +114,17 @@ def describe_network_config(cfg: Dict[str, Any]) -> str:
 # =============================================================================
 
 
+def graph_spec_file(spec_dir: Path | str) -> Path:
+    """The ``graph_spec.json`` a spec folder uses, as an absolute path.
+
+    The graph is topology, the same for every spec folder of a network, so it is
+    kept once, in ``specs/``: a track's subfolder (``specs/continuous``) uses its
+    parent's.
+    """
+    d = Path(__file__).resolve().parents[1] / Path(spec_dir)  # absolute stays absolute
+    return d / "graph_spec.json" if (d / "graph_spec.json").exists() else d.parent / "graph_spec.json"
+
+
 def _load_graph_payloads(cfg: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     for key in ("graph_spec_path", "obs_map_path"):
         if not cfg.get(key):  # no default network to fall back on
@@ -264,7 +275,7 @@ def build_actor_critic_md(
     """
     net = dict(network_cfg)
     if spec_dir is not None and _GNN_ALIASES.get(str(net.get("type", "mlp")).lower()) == "graph_gnn":
-        net.setdefault("graph_spec_path", str(Path(spec_dir) / "graph_spec.json"))
+        net.setdefault("graph_spec_path", str(graph_spec_file(spec_dir)))
         net.setdefault("obs_map_path", str(Path(spec_dir) / "observation_map.json"))
     cfg = normalize_network_config(net)
     trunk = build_trunk(cfg)
@@ -303,7 +314,7 @@ def build_actor_critic_cont(
 
     net = dict(network_cfg)
     if spec_dir is not None and _GNN_ALIASES.get(str(net.get("type", "mlp")).lower()) == "graph_gnn":
-        net.setdefault("graph_spec_path", str(Path(spec_dir) / "graph_spec.json"))
+        net.setdefault("graph_spec_path", str(graph_spec_file(spec_dir)))
         net.setdefault("obs_map_path", str(Path(spec_dir) / "observation_map.json"))
     cfg = normalize_network_config(net)
     trunk = build_trunk(cfg)

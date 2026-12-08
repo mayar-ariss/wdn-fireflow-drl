@@ -145,7 +145,7 @@ def eval_mod():
     return pytest.importorskip("scripts.eval_policy")
 
 
-CFG = {"env": {"inp_path": "data/inp/morganfield.inp"}}
+CFG = {"env": {"inp_path": "data/networks/morganfield/morganfield.inp"}}
 
 
 def _write_baseline(tmp_path: Path, returns: dict) -> Path:

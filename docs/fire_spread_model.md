@@ -170,7 +170,7 @@ This is importance sampling, so stamp the acceptance rate and the weights. FSim 
 3. **RL problem.** Run a do-nothing bar on the trial corpus, and compare survival and band deficit with the circular corpus.
 4. **Tests.** Split `test_fire_propagation.py` by model, and add tests for arrival determinism and filled `tier`/`ignition_junction`.
 5. **Other networks, only if the pin widens.** Prerequisites:
-   - the pin edit (`NETWORKS` in `scripts/common.py` lists only morganfield; `data/inp` and `data/fireflow` hold only morganfield);
+   - the pin edit (`NETWORKS` in `scripts/common.py` lists only morganfield; `data/networks` and `data/fireflow` hold only morganfield);
    - an external `.inp` plus an `actuator_spec.yaml` with rated duty and a `verified:` block;
    - onboarding and the catalog and continuous-spec builders (fire sites do not need `theoretical_fireflow.py`).
 

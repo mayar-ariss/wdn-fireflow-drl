@@ -387,9 +387,13 @@ def test_deadband_and_graph_are_stamped():
     base = reward_fingerprint(env, {"type": "continuous"})
     assert reward_fingerprint(env, {"type": "continuous", "deadband": 0.0}) == base
     assert reward_fingerprint(env, {"type": "continuous", "deadband": 0.05}) != base
-    d = ROOT / "data/networks/morganfield/specs/continuous_v2"
-    if (d / "graph_spec.json").exists():
-        assert graph_spec_hash(d) and graph_spec_hash(d).startswith("sha256:")
+    specs = ROOT / "data/networks/morganfield/specs"
+    assert (graph_spec_hash(specs) or "").startswith("sha256:")
+    # a track subfolder keeps no copy of the graph and uses its parent's, from a
+    # repo-relative path too
+    assert not (specs / "continuous_v2" / "graph_spec.json").exists()
+    assert graph_spec_hash(specs / "continuous_v2") == graph_spec_hash(specs)
+    assert graph_spec_hash("data/networks/morganfield/specs/continuous_v2") == graph_spec_hash(specs)
     assert graph_spec_hash(ROOT / "does_not_exist") is None
 
 

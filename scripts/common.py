@@ -279,8 +279,8 @@ def configure_logging(level: int = logging.INFO) -> None:
 
 # ---------------------------------------------------------------------------
 # Network pin: this package ships a CLOSED SET of Kentucky WDSRD networks
-# (de-anonymised via salhab_netmatch; network_provenance.json in each network
-# directory records its town / PWSID / WDSRD id):
+# (de-anonymised via salhab_netmatch; the README's network table gives its town,
+# PWSID and WDSRD id):
 #
 #     morganfield   Morganfield Water Works, Union Co.          ky3
 #
@@ -477,8 +477,8 @@ def network_name_from_inp(inp_path: str | Path) -> str:
     """Derive a short network slug from an EPANET INP file path.
 
     Examples:
-        ``data/inp/morganfield.inp``         -> ``morganfield``
-        ``data/inp/morganfield_s00053.inp``  -> ``morganfield``
+        ``data/networks/morganfield/morganfield.inp``  -> ``morganfield``
+        ``morganfield_s00053.inp``                     -> ``morganfield``
 
     The function strips known suffixes (``_demand``, ``_clean``,
     ``_sigmen``, ``_s\\d+``, ``.inp``)
@@ -642,7 +642,7 @@ def network_name_from_config(cfg: Dict[str, Any]) -> str:
         raise ValueError(
             "Config has no env.inp_path — cannot derive the network name. "
             f"This package ships {sorted(NETWORKS)}; set "
-            f"env.inp_path: data/inp/<network>.inp."
+            f"env.inp_path: data/networks/<network>/<network>.inp."
         )
     return network_name_from_inp(inp)
 
@@ -666,7 +666,7 @@ def data_network_dir(inp_path: str | Path) -> Path:
 
     Usage::
 
-        net_dir = data_network_dir("data/inp/morganfield.inp")
+        net_dir = data_network_dir("data/networks/morganfield/morganfield.inp")
         # -> Path("data/networks/morganfield")
     """
     from scripts import ROOT
@@ -786,7 +786,9 @@ def graph_spec_hash(spec_dir: Path | str) -> str | None:
     """
     import hashlib as _h
 
-    p = Path(spec_dir) / "graph_spec.json"
+    from rl.model_factory import graph_spec_file
+
+    p = graph_spec_file(spec_dir)
     if not p.exists():
         return None
     return "sha256:" + _h.sha256(p.read_bytes()).hexdigest()[:16]
