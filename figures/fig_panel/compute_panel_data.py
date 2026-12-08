@@ -45,6 +45,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
@@ -128,8 +129,7 @@ def input_paths() -> list[Path]:
         nd = ROOT / "data" / "networks" / net
         paths += [nd / f"{net}.inp", nd / "actuator_spec.yaml",
                   nd / "configs" / "env.yaml",
-                  nd / "scenarios" / "eval" / "scenarios.jsonl",
-                  ROOT / "data" / "inp" / f"{net}.inp"]
+                  nd / "scenarios" / "eval" / "scenarios.jsonl"]
     return [p for p in paths if p.is_file()]
 
 
@@ -169,26 +169,24 @@ def col_a(net: str, store: Store) -> dict:
     # edge. The installer splits a host pipe into
     # <host>_A, the 0.2-7 m device link between its MA_/MB_ flanges, and
     # <host>_B, so the device link's own midpoint is the SPLIT POINT along the
-    # pipe (the riser PRVs sit at 95 %), not the pipe's middle. Resolve the host
-    # from the device id (PU_P-151 -> P-151, PRV_P-127_B -> P-127) against the
-    # published WDSRD model, whose pipes are the unsplit edges, and take the
-    # midpoint of that edge's original endpoints. Every such endpoint still
-    # exists in the shipped model, so the coordinate table is the same one.
-    raw_wn = wntr.network.WaterNetworkModel(
-        str(ROOT / "data" / "inp" / f"{net}.inp"))
-
+    # pipe (the riser PRVs sit at 95 %), not the pipe's middle. Resolve the base
+    # pipe id from the device id (PU_P-151 -> P-151, PRV_P-127_B -> P-127),
+    # collect every link carrying it (the split pieces and the devices on them),
+    # and take the midpoint of that chain's two free ends: the unsplit pipe's
+    # original endpoints.
     def host_mid(link_name):
-        host = link_name.split("_", 1)[1] if "_" in link_name else link_name
-        cands = [host]
-        while "_" in cands[-1]:
-            cands.append(cands[-1].rsplit("_", 1)[0])
-        for h in cands:
-            if h in raw_wn.pipe_name_list:
-                lk = raw_wn.get_link(h)
-                a, b = coords.get(lk.start_node_name), coords.get(lk.end_node_name)
-                if a is not None and b is not None:
-                    return 0.5 * (np.asarray(a, float) + np.asarray(b, float))
-        print(f"    WARNING {net}/{link_name}: host pipe not in the published model, "
+        base = link_name.split("_", 1)[1] if "_" in link_name else link_name
+        base = base.split("_", 1)[0]
+        piece = re.compile(rf"(^|_){re.escape(base)}(_|$)")
+        degree: dict[str, int] = {}
+        for ln, lk in wn.links():
+            if piece.search(ln):
+                for nd in (lk.start_node_name, lk.end_node_name):
+                    degree[nd] = degree.get(nd, 0) + 1
+        ends = [nd for nd, d in degree.items() if d == 1]
+        if len(ends) == 2:
+            return 0.5 * (coords[ends[0]] + coords[ends[1]])
+        print(f"    WARNING {net}/{link_name}: host pipe {base} is not one chain, "
               "falling back to the device link's own midpoint")
         return link_mid(link_name)
 
@@ -224,7 +222,7 @@ def col_a(net: str, store: Store) -> dict:
         return np.asarray(rows, dtype=float).reshape(-1, 2) if rows else np.zeros((0, 2))
 
     store.put(f"{K}/pump_xy", _arr(pump_xy), "EPSG:3089 US survey feet",
-              "midpoint of each PUMP's HOST EDGE (the unsplit published-model pipe)")
+              "midpoint of each PUMP's HOST EDGE (the unsplit host pipe)")
     store.put(f"{K}/prv_xy", _arr(prv_xy), "EPSG:3089 US survey feet",
               "midpoint of each ZONE PRV's host edge (isolating PRVs excluded)")
     store.put(f"{K}/isolator_xy", _arr(iso_xy), "EPSG:3089 US survey feet",

@@ -15,10 +15,12 @@ Writes ``data/networks/<net>/specs/continuous/``:
     and ``fire_active`` (1 binary feature). Both exist because the target
     policies are functions of exactly those two quantities and neither is
     recoverable from the raw hydraulic features.
-``graph_spec.json``
-    copied verbatim from ``specs/`` -- it is purely topological, so a GNN trunk
-    reads it unchanged; the appended features land in the global (non-node)
-    concat.
+
+Nothing else is written there: the graph, the scored junction set and the
+catalogs stay in ``specs/`` and the configs name them (a GNN trunk reads
+``specs/graph_spec.json`` through :func:`rl.model_factory.graph_spec_file`).
+With ``--scenario-baseline`` only the observation map is written: the action
+spec is the one the same build without it writes, and the config names that.
 
 Usage::
 
@@ -38,7 +40,6 @@ if _REPO_ROOT not in _sys.path:
 
 import argparse
 import json
-import shutil
 import warnings
 
 warnings.filterwarnings("ignore")
@@ -138,34 +139,15 @@ def build(net: str, scenario_baseline: bool = False, prv_only: bool = False,
         out = ndir / (OUT_DIR + ("_sb" if scenario_baseline else "")
                       + ("_prv" if prv_only else "") + ("_x" if extra_features else ""))
     out.mkdir(parents=True, exist_ok=True)
-    (out / "action_spec_cont.json").write_text(json.dumps(spec.to_json(), indent=1), encoding="utf-8")
+    if not scenario_baseline:
+        (out / "action_spec_cont.json").write_text(json.dumps(spec.to_json(), indent=1),
+                                                   encoding="utf-8")
 
     base_map = json.loads((ndir / "specs" / "observation_map.json").read_text(encoding="utf-8"))
     prv_ids = [aid for aid, p in zip(spec.actuator_ids, spec.is_pump) if not bool(p)]
     obs_map = _augment_obs_map(base_map, spec.actuator_ids, scenario_baseline,
                                extra_features=extra_features, prv_ids=prv_ids)
     (out / "observation_map.json").write_text(json.dumps(obs_map, indent=1), encoding="utf-8")
-
-    gs = ndir / "specs" / "graph_spec.json"
-    if gs.exists():
-        shutil.copy2(gs, out / "graph_spec.json")
-    # The scored set travels with the spec. In the continuous_v2 (PRV-only + extras)
-    # directory that is the ALL-J-* file the contract is stated on, not the
-    # 249-junction "peak_demand > 0" file -- copying the latter beside a 259-set
-    # env is a wrong-column hazard waiting for a config that resolves specs
-    # relative to spec_dir.
-    cj = ndir / "specs" / "customer_junctions.json"
-    cj_all = ndir / "specs" / "customer_junctions_all_j.json"
-    if prv_only and extra_features and cj_all.exists():
-        shutil.copy2(cj_all, out / "customer_junctions.json")
-        shutil.copy2(cj_all, out / "customer_junctions_all_j.json")
-    elif cj.exists():
-        shutil.copy2(cj, out / "customer_junctions.json")
-    # the flat catalog the CORE uses to discover its actuators is unchanged
-    fc = ndir / "specs" / "action_catalog.json"
-    if fc.exists():
-        shutil.copy2(fc, out / "action_catalog.json")
-    shutil.copy2(cat_path, out / "action_catalog_md.json")
 
     n_pump = int((spec.actuator_types == 1).sum())
     return {

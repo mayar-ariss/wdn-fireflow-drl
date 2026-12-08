@@ -164,6 +164,12 @@ def continuous_spec_dir(cfg: Dict[str, Any]) -> Path:
     return path
 
 
+def continuous_action_spec_path(cfg: Dict[str, Any]) -> Path:
+    """``action_space.continuous_spec``, resolved against the repo root: the file the env loads."""
+    p = Path(cfg["action_space"]["continuous_spec"])
+    return p if p.is_absolute() else ROOT / p
+
+
 def _warm_start_bias(cfg: Dict[str, Any], action_spec):
     """Initial commanded position, in action units, from ``ppo.warm_start``.
 
@@ -211,6 +217,7 @@ def save_run_artifacts(run_dir: Path, cfg, obs_map, action_spec, params, scenari
 
     import jax
 
+    from rl.model_factory import graph_spec_file
     from scripts.run_spec import build_run_spec_md
     from wds.envs.env import observation_norm_fingerprint
 
@@ -218,7 +225,7 @@ def save_run_artifacts(run_dir: Path, cfg, obs_map, action_spec, params, scenari
     (run_dir / "action_spec_cont.json").write_text(json.dumps(action_spec.to_json(), indent=2))
     # THE GRAPH IS PART OF THE MODEL on a GNN trunk, so it travels with the run
     # like the observation map and the action spec.
-    _gs = continuous_spec_dir(cfg) / "graph_spec.json"
+    _gs = graph_spec_file(continuous_spec_dir(cfg))
     if _gs.exists():
         (run_dir / "graph_spec.json").write_bytes(_gs.read_bytes())
     with open(run_dir / "config.yaml", "w") as f:
@@ -560,7 +567,7 @@ def main(argv=None) -> None:
     spec_dir = continuous_spec_dir(cfg)
     obs_map = json.loads((spec_dir / "observation_map.json").read_text(encoding="utf-8"))
     obs_dim = int(obs_map["obs_dim"])
-    action_spec = ContinuousActionSpec.from_json(spec_dir / "action_spec_cont.json")
+    action_spec = ContinuousActionSpec.from_json(continuous_action_spec_path(cfg))
     logger.info("Observation dim: %d, continuous action dims: %d (%d pump / %d PRV)",
                 obs_dim, action_spec.n, int(action_spec.is_pump.sum()),
                 int((~action_spec.is_pump).sum()))

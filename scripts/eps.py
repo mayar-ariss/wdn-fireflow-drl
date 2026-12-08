@@ -36,10 +36,10 @@ def real_junctions(wn) -> list[str]:
     """The real ``J-*`` service junctions — the nodes the band is scored on.
 
     Everything else in these KYPIPE models is an ASSEMBLY FLANGE, not a service point.
-    In the published morganfield model the non-``J-`` junctions are exactly 5
-    ``I-Pump-*``, i.e. the inlet flanges of its pump assemblies (on other WDSRD
-    models, also the air-valve and valve assembly flanges ``I-AV-*`` / ``O-AV-*`` /
-    ``I-V-*``). Holding a service band at a pump's suction flange is not a
+    On morganfield the non-``J-`` junctions are the 5 ``I-Pump-*`` pump inlet
+    flanges and the ``MA_*`` / ``MB_*`` split nodes each actuator sits between (on
+    other WDSRD models, also the air-valve and valve assembly flanges ``I-AV-*`` /
+    ``O-AV-*`` / ``I-V-*``). Holding a service band at a pump's suction flange is not a
     meaningful requirement.
 
     TWO THINGS ABOUT THIS RULE ARE EASY TO GET WRONG:

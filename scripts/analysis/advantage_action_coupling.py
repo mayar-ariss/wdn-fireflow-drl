@@ -77,7 +77,8 @@ def main(argv=None) -> int:
     from rl.buffer import compute_gae
     from rl.model_factory import build_actor_critic_cont
     from scripts.common import load_config
-    from scripts.train_ppo_cont import _warm_start_bias, continuous_spec_dir
+    from scripts.train_ppo_cont import (_warm_start_bias, continuous_action_spec_path,
+                                        continuous_spec_dir)
     from wds.envs.continuous import ContinuousActionSpec, make_continuous_env
     from wds.envs.vector_env import VectorEnv
     from wds.scenarios.library import load_scenarios
@@ -85,7 +86,7 @@ def main(argv=None) -> int:
     run_dir = _ROOT / "runs" / "morganfield" / a.run
     cfg = load_config(run_dir / "config.yaml")
     spec_dir = continuous_spec_dir(cfg)
-    action_spec = ContinuousActionSpec.from_json(spec_dir / "action_spec_cont.json")
+    action_spec = ContinuousActionSpec.from_json(continuous_action_spec_path(cfg))
     obs_map = json.loads((spec_dir / "observation_map.json").read_text(encoding="utf-8"))
     obs_dim = int(obs_map["obs_dim"])
 

@@ -25,7 +25,7 @@ NETS = ("morganfield",)
 
 
 def _cfg(net: str) -> dict:
-    return {"env": {"inp_path": f"data/inp/{net}.inp"}}
+    return {"env": {"inp_path": f"data/networks/{net}/{net}.inp"}}
 
 
 @pytest.mark.parametrize("net", NETS)
@@ -114,7 +114,7 @@ def test_pin_accepts_the_shipped_network_and_rejects_foreign():
     from scripts.common import NETWORKS as PINNED, network_name_from_inp
     assert set(PINNED) == set(NETS)
     for name in NETS:
-        assert network_name_from_inp(f"data/inp/{name}.inp") == name
+        assert network_name_from_inp(f"data/networks/{name}/{name}.inp") == name
     with pytest.raises(ValueError):
         network_name_from_inp("data/inp/ky10.inp")
 
@@ -123,21 +123,34 @@ def test_pin_accepts_the_shipped_network_and_rejects_foreign():
 # design fingerprint -- the paired comparison must be on ONE physical model
 # =========================================================================
 
-def test_design_fingerprint_separates_two_designs_of_one_network():
-    """The shipped morganfield design and the published WDSRD model must not hash
-    alike.
+SHIPPED_INP = "data/networks/morganfield/morganfield.inp"
 
-    They are the same network with different installed devices, which is exactly
-    the difference the reward fingerprint cannot see.
+
+def _other_design(tmp_path) -> str:
+    """The shipped model with one PRV setpoint raised 1 m: same network, another design."""
+    import wntr
+    wn = wntr.network.WaterNetworkModel(str(ROOT / SHIPPED_INP))
+    prv = wn.get_link(wn.valve_name_list[0])
+    prv.initial_setting = float(prv.initial_setting) + 1.0
+    out = tmp_path / "morganfield.inp"
+    wntr.network.io.write_inpfile(wn, str(out))
+    return str(out)
+
+
+def test_design_fingerprint_separates_two_designs_of_one_network(tmp_path):
+    """Two designs of one network must not hash alike.
+
+    They are the same network with differently set devices, which is exactly the
+    difference the reward fingerprint cannot see.
     """
     from scripts.common import design_fingerprint, design_mismatch
 
-    shipped = {"inp_path": "data/networks/morganfield/morganfield.inp"}
+    shipped = {"inp_path": SHIPPED_INP}
     a = design_fingerprint(shipped)
     assert a.startswith("inp:")
     assert design_mismatch(a, a) is None
 
-    other = {"inp_path": "data/inp/morganfield.inp"}
+    other = {"inp_path": _other_design(tmp_path)}
     b = design_fingerprint(other)
     assert b.startswith("inp:")
     msg = design_mismatch(a, b)
@@ -155,13 +168,13 @@ def test_design_fingerprint_reports_unverifiable_rather_than_failing():
     assert msg and "UNVERIFIED" in msg
 
 
-def test_reward_fingerprint_cannot_see_the_design():
+def test_reward_fingerprint_cannot_see_the_design(tmp_path):
     """Why the design stamp has to exist: the reward stamp is blind to it."""
     from scripts.common import design_fingerprint, reward_fingerprint
 
     base = {"in_band_bonus_weight": 2.0, "fire_reward_weight": 10.0}
-    one = dict(base, inp_path="data/inp/morganfield.inp")
-    two = dict(base, inp_path="data/networks/morganfield/morganfield.inp")
+    one = dict(base, inp_path=_other_design(tmp_path))
+    two = dict(base, inp_path=SHIPPED_INP)
     assert reward_fingerprint(one) == reward_fingerprint(two)      # blind
     assert design_fingerprint(one) != design_fingerprint(two)      # not blind
 

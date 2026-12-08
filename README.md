@@ -42,16 +42,15 @@ Commands for each step are in [Quick start](#quick-start).
 
 ## Network
 
-| name | utility | town, county | WDSRD id | demand-realisation id |
-|---|---|---|---|---|
-| `morganfield` | Morganfield Water Works | Morganfield, Union County, KY | `ky3` | `Network-KY3` |
+| name | utility | PWSID | town, county | WDSRD id | demand-realisation id |
+|---|---|---|---|---|---|
+| `morganfield` | Morganfield Water Works | `KY1130293` | Morganfield, Union County, KY | `ky3` | `Network-KY3` |
 
 The model comes from the Water Distribution System Research Database (WDSRD); the town
 identification comes from the `salhab_netmatch` matching of WDSRD models to KyGIS water
 lines. `scripts.common.NETWORKS` is a closed set holding only `morganfield`, and every
 config-resolution path rejects any other network name.
 
-- `data/inp/morganfield.inp`: the published WDSRD export, kept as the source record.
 - `data/networks/morganfield/morganfield.inp`: the actuated model the environment runs,
   with its synthetic demand written in and 12 actuators described in `actuator_spec.yaml` beside it (5 pumps and 7 PRVs, two
   of them held-closed isolators outside the action space; its `verified:` block records
@@ -71,9 +70,8 @@ to `Network-KY3`, seed 0): a top-down cyclostationary NORTA model (Kossieris et 
 with skewed-Gaussian category shapes of SIMDEUM lineage, per-node phase jitter,
 log-normal AR(1) noise and a CV aggregation scaling law, with base demand reallocated by
 pipe length over every junction and the system total conserved. The categories
-(residential, commercial, industrial) come from `data/fireflow/classes_morganfield.json`.
-`data/networks/morganfield/network_provenance.json` records the generation (seed,
-category mix, totals and hashes); this repository does not regenerate it.
+(residential, commercial, industrial) come from `data/fireflow/classes_morganfield.json`,
+the pump flanges residential. This repository does not regenerate the demand.
 
 ## Fire scenarios
 
@@ -160,7 +158,6 @@ scripts/analysis/   post-run diagnostics and paired comparisons
 figures/            fig1/, fig2/ (simulation helpers), fig3/, fig_panel/ (fig3's hydraulics
                     cache), anim/, rl/ (multi-discrete run figures),
                     common.py, assets/ (actuator glyphs)
-data/inp/           published WDSRD model
 data/fireflow/      fire-flow capacity theory, demand classes, EPANET capacity sweep
 data/scenario_configs/  fire-scenario templates
 data/networks/morganfield/   actuated model, actuator_spec.yaml, scenario_config.yaml
