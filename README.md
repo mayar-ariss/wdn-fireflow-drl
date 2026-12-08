@@ -12,6 +12,36 @@ a Gymnasium environment around the EPANET toolkit, JAX/Flax PPO trainers for a
 multi-discrete and a continuous action track, evaluation and baseline tools, and figure
 scripts. Project rules and conventions are in [NOTES.md](NOTES.md).
 
+## Pipeline
+
+```mermaid
+flowchart LR
+    subgraph P1["Data preparation"]
+        direction TB
+        s1["<b>1. Network model</b><br/>WDSRD model with<br/>synthetic demand<br/><code>build_network_demand.py</code>"]
+        s2["<b>2. Actuator design</b><br/>5 pumps, 7 PRVs<br/>(external input)<br/><code>onboard_network.py</code>"]
+        s3["<b>3. Fire scenarios</b><br/>5000 train · 300 eval<br/>50 stress<br/><code>generate_scenarios.py</code>"]
+        s4["<b>4. Data checks</b><br/><code>preflight_data.py</code>"]
+        s1 --> s2 --> s3 --> s4
+    end
+    subgraph P2["Learning"]
+        direction TB
+        s5["<b>5. Train PPO agent</b><br/>pump speeds and<br/>PRV setpoints<br/>over a 288-step day<br/><code>train_ppo.py</code><br/><code>train_ppo_cont.py</code>"]
+        s6["<b>6. Baseline</b><br/>design setpoints<br/>held (do-nothing)<br/><code>eval_baselines.py</code>"]
+        s5 ~~~ s6
+    end
+    subgraph P3["Results"]
+        direction TB
+        s7["<b>7. Evaluation</b><br/>agent vs baseline<br/>on each scenario<br/><code>eval_policy.py</code>"]
+        s8["<b>8. Figures</b><br/><code>figures/</code>"]
+        s7 --> s8
+    end
+    P1 --> P2 --> P3
+```
+
+Commands for each step are in [Quick start](#quick-start); [Replacing the actuator design](#replacing-the-actuator-design)
+covers step 2.
+
 ## Network
 
 | name | utility | town, county | WDSRD id | demand-realisation id |
