@@ -1,11 +1,8 @@
 """A present per-step fire profile is authoritative: unscripted steps carry NO fire.
 
-Every propagation burst has ``t_end_step = 288`` but scripts only
-``[t_start, fire_fighting_end_step)`` and also carries the static
-``requested_lps_by_junction`` at the full per-node flow. A lookup that fell
-through to that dict on an unscripted step would re-light the fire at FULL PEAK
-from the end of its ramp-down to the horizon, and the scenario's own ramp-down
-would never take effect.
+A burst has ``t_end_step = 288`` but scripts only its active steps. A burst that
+also carries a static ``requested_lps_by_junction`` must not fall through to it
+on an unscripted step, or the fire would re-light at full flow up to the horizon.
 """
 from pathlib import Path
 

@@ -388,6 +388,11 @@ def write_setting(env: "EpanetControlEnv", actuator_id: str, actuator_type: int,
         env._link_index[str(actuator_id)] = link_idx
 
     if actuator_type == ACTUATOR_TYPE_PUMP:
+        held = getattr(env, "_pumps_out", None)
+        if held and actuator_id in held:
+            # no power (fire.impacts): keep the command for when it returns
+            held[actuator_id] = float(value)
+            value = 0.0
         if value <= 0.0:
             env._tk.ENsetlinkvalue(link_idx, int(EN.STATUS), 0.0)
             env._tk.ENsetlinkvalue(link_idx, int(EN.SETTING), 0.0)

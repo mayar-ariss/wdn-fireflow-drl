@@ -727,11 +727,6 @@ def generate_scenario_config(
     # Fire config calibration
     fire = config.get("fire", {})
 
-    # Footprint (already fraction-based in template)
-    # Ensure junction_count_fraction_range is set
-    if "junction_count_fraction_range" not in fire:
-        fire["junction_count_fraction_range"] = [0.04, 0.13]
-
     # Fire headroom from profile
     fire["fire_headroom_lps"] = round(profile.fire_headroom_lps, 1)
 

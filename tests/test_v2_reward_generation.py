@@ -303,7 +303,7 @@ def test_v2_env_end_to_end():
                 break
         assert len(rs) == 288 and trunc and not term and last["t_sec"] == 86400
         assert max(abs(x) for x in rs) == 0.0, "the verified design is the argmax on a quiet day"
-        # a death: a tank empties on eval_00022 under do-nothing (tier 3, step 151)
+        # a death: pressure collapses on eval_00022 under do-nothing (tier 3, step 85)
         dead = next(s for s in specs if s["scenario_id"] == "eval_00022")
         obs, info = env.reset(options={"scenario": dead})
         for _ in range(288):

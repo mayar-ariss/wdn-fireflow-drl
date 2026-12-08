@@ -1,14 +1,14 @@
 """Fire may only be demanded at CONSUMER junctions.
 
-There are no hydrant lists: every consumer (``J-*``) junction is a hydrant site
-and a burning one draws the uniform ``fire_flow_per_node_lps``. There are no
+There are no hydrant lists: every consumer (``J-*``) junction is a possible
+fire site, and an engine there draws the ISO needed fire flow. There are no
 per-node fire-flow certificates.
 
 What these tests protect:
 
 * the consumer rule stays identical to the repo's canonical one
   (``scripts.eps.real_junctions``);
-* fire flow never lands on an assembly flange (``I-AV-*`` / ``O-AV-*`` /
+* fire flow and leaks never land on an assembly flange (``I-AV-*`` / ``O-AV-*`` /
   ``I-V-*`` / ``O-V-*`` / ``I-Pump-*``) or an installer split node
   (``MA_*`` / ``MB_*``) -- a footprint without a consumer is a hard failure,
   never a fallback onto flanges;
@@ -59,7 +59,7 @@ def test_consumer_rule_excludes_flanges_and_splits() -> None:
 
 @pytest.mark.parametrize("net", NETWORKS)
 def test_shipped_scenarios_put_fire_only_on_consumers(net: str) -> None:
-    """No burst may name a non-consumer junction as a hydrant.
+    """No fire flow or leak may land on a non-consumer junction.
 
     Holds for the shipped scenarios and must keep holding for anything
     regenerated.
@@ -78,10 +78,13 @@ def test_shipped_scenarios_put_fire_only_on_consumers(net: str) -> None:
             fire = json.loads(line).get("fire") or {}
             if fire.get("mode") != "bursts":
                 continue
+            sites = {str(lk["junction"]) for lk in (fire.get("impacts") or {}).get("leaks", [])}
             for burst in fire.get("bursts") or []:
                 n_bursts += 1
-                hyd = [str(j) for j in burst.get("hydrant_junction_ids") or []]
-                offenders.update(set(hyd) - set(consumer_of(hyd)))
+                sites.update(str(j) for j in burst.get("junction_ids") or [])
+                for byj in (burst.get("per_step_requested_lps") or {}).values():
+                    sites.update(map(str, byj))
+            offenders.update(sites - set(consumer_of(sites)))
 
     assert n_bursts > 0, "no bursts found to check"
     assert not offenders, (
@@ -110,44 +113,25 @@ def test_generator_ignores_the_registry() -> None:
 
 
 @pytest.mark.parametrize("net", NETWORKS)
-def test_every_consumer_is_a_fire_site_at_the_uniform_draw(net: str) -> None:
-    """No hydrant list: every consumer junction can burn.
-
-    Over the 5000-scenario train corpus each of Morganfield's 259 consumers
-    expects ~19 ignitions, so a junction never ignited means a hydrant list is
-    in effect.
-    Every burning junction draws the config's one fire_flow_per_node_lps.
-    """
+def test_every_fire_site_draws_the_needed_fire_flow(net: str) -> None:
+    """Each engine draws the scenario's one ISO needed fire flow, at most
+    ``engines`` sites at a time."""
     import yaml
 
-    wntr = pytest.importorskip("wntr")
     net_dir = REPO / "data" / "networks" / net
     path = net_dir / "scenarios" / "train" / "scenarios.jsonl"
     if not path.exists():
         pytest.skip(f"{net} train scenarios not generated")
-    assert not (net_dir / "hydrants_capacity.json").exists()
-    flow = float(yaml.safe_load((net_dir / "scenario_config.yaml").read_text(
-        encoding="utf-8"))["fire"]["fire_flow_per_node_lps"])
-    consumers = set(_gen().consumer_junctions(
-        wntr.network.WaterNetworkModel(str(net_dir / f"{net}.inp")).junction_name_list))
-
-    ignited, draws, step_max = set(), set(), 0.0
+    engines = int(yaml.safe_load((net_dir / "scenario_config.yaml").read_text(
+        encoding="utf-8"))["fire"]["chain"]["response"]["engines"])
     with path.open(encoding="utf-8") as fh:
         for line in fh:
             fire = json.loads(line).get("fire") or {}
-            for ev in (fire.get("metadata") or {}).get("events") or []:
-                ignited.add(str(ev["ignition_junction"]))
+            nff = float(fire["metadata"]["needed_fire_flow_lps"])
             for burst in fire.get("bursts") or []:
-                draws.update(round(float(q), 4)
-                             for q in (burst.get("requested_lps_by_junction") or {}).values())
                 for byj in (burst.get("per_step_requested_lps") or {}).values():
-                    step_max = max([step_max, *map(float, byj.values())])
-    assert ignited == consumers, (
-        f"{len(consumers - ignited)} consumers never ignite, e.g. "
-        f"{sorted(consumers - ignited)[:5]}; extra: {sorted(ignited - consumers)[:5]}")
-    assert draws == {round(flow, 4)}, f"plateau draws are not uniform {flow}: {sorted(draws)[:6]}"
-    # the env injects the per-step profile, so bound it too (ramps may stay below)
-    assert step_max <= flow + 1e-6, f"a per-step request {step_max} exceeds {flow}"
+                    assert len(byj) <= engines
+                    assert all(abs(float(q) - nff) < 1e-6 for q in byj.values())
 
 
 def test_registry_is_optional_for_onboarding() -> None:

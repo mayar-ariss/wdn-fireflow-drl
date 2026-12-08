@@ -72,26 +72,35 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
 
 ## 3. Fire scenarios
 
-- `fire.model: propagation` (`generate_scenarios._generate_propagation_event`). Every `J-*` junction can ignite and
-  burn; there is no hydrant list. `fire.capacity_hydrants` raises; a `hydrant_registry` block is ignored with a notice.
-- The tier is drawn first (`tier_distribution` 0.5 / 0.35 / 0.15), then one ignition junction, a start step and a
-  4-14 h duration. A circular front spreads at `spread_rate_m_per_h: 150`; the burning set is at most
-  `tier_overrides.<t>.max_affected_nodes` (1 / 3 / 5) nearest consumers, each joining when the front reaches it. A
-  node reached after the fire's duration never burns, so the tier is a cap, not a size.
-- Every burning node draws `fire_flow_per_node_lps: 31.5451` (500 US gpm). Spread is geographic: `[COORDINATES]` are
-  feet, converted with 0.3048; fire never travels the pipe graph. Structural-damage leakage is not modelled.
-- Each node ramps up over 0.5 h from its own ignition step and holds; the whole fire knocks down together over its
-  last 1 h to 0.3 of peak (short fires reallocate the phases). The per-step
-  profile `per_step_requested_lps` is authoritative: an unscripted step has no fire, although every burst carries
-  `t_end_step: 288` and a static `requested_lps_by_junction` (`tests/test_fire_profile_authoritative.py`).
+- One fire model, the impact chain (`wds/fire/chain.py`, `docs/fire_impact_chain.md`); the circular front and its
+  corpus were removed on 2026-12-07 (in git history before that). Parameters live in `fire.chain`, each marked SOURCED
+  or ASSUMPTION in the template `data/scenario_configs/wildfire_generic.yaml`.
+- Hazard: Behave surface spread (Rothermel/Albini, Scott & Burgan fuels, Anderson ellipse; `wds/fire/surface.py`
+  matches compiled Behave to 1e-9) for ONE fuel model per fire, flat ground, constant wind. The tier is drawn first
+  (`tier_distribution` 0.5 / 0.35 / 0.15) and is the day's fire-danger class (moisture D3L3 / D2L2 / D1L1, 20-ft wind
+  1-4 / 4-8 / 8-12 m/s), not a size. Ignition is uniform in the consumer box + 2 km; fires that never let an engine
+  start before the horizon are resampled.
+- Exposure and damage: a junction's services lie along the nearer half of each pipe it ends (demand is allocated by
+  length); each is exposed when the front reaches its spot and lost with `structure_loss_prob` (0.1, unsourced). A lost
+  service is a meter-limited emitter (20 gpm at 15 psi) until isolated and stops consuming domestic demand. Pumps lose
+  power while the front is within 100 m. Buried mains are not damaged. `[COORDINATES]` are feet (x 0.3048).
+- Response: engines draw the ISO needed fire flow (500 gpm = 31.5451 L/s) in fire-arrival order, at most 3 sites at
+  once, after an 8-14 min response, 1-3 h per site. The per-step profile `per_step_requested_lps` is authoritative:
+  an unscripted step has no fire, although every burst carries `t_end_step: 288`
+  (`tests/test_fire_profile_authoritative.py`).
+- `fire.impacts` (leaks, pumps) is applied by the env each step between the action and the solve
+  (`EpanetControlEnv._apply_impacts`); a de-powered pump's command is held in `catalog.write_setting` and restored.
+  EPANET 2.2 keeps reporting a zeroed emitter's last flow in `EN.DEMAND`, so isolation writes a 1e-9 coefficient and
+  resets restore emitters before `ENinitH`.
 - The env divides injected fire by the demand pattern (floored at 0.05) and the demand multiplier, so EPANET applies
   the absolute flow (`tests/test_fire_multiplier_compensated.py`). Scenario ids repeat across corpora; only content
   hashes tell corpora apart.
 - Corpus `data/networks/morganfield/scenarios/{train,eval,stress}/`: 5000 / 300 / 50, seed 42 (split offsets
   0 / 10000 / 20000), 288 five-minute steps. It reproduces byte for byte with
-  `python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml`. The generator's
-  default config, `wildfire_generic.yaml`, lacks the network's tier caps; onboarding writes `scenario_config.yaml`
-  from the template it is given (`morganfield_wildfire.yaml`).
+  `python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml` (about 20 s, any
+  worker count). Onboarding writes `scenario_config.yaml` from `wildfire_generic.yaml`, filling inp, episode,
+  `fire_headroom_lps` (1.0 on morganfield, a diagnostic) and output dir. Under do-nothing on `h1_prv_hinge`, 44 of the
+  first 120 eval scenarios die (31 on the removed circular corpus).
 - `label_scenario_severity.py` writes `scenario_severity.json` per split: `peak_draw_lps` (from the per-step profile,
   never the metadata plateau or `t_end_step`) and `conveyance_limited`, a volume certificate (fire + base demand over
   the burn window against usable storage + source supply, no hydraulic solve, margin 1.0). No stored scenario is
@@ -99,7 +108,10 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
   never on unmet fire demand, unservable is not unsurvivable.
 - Never label infeasibility with an "open every valve, pumps at max" posture (opening raises friction through shared
   mains and drains storage), and never filter training scenarios on `rescuable`, which a posture defines.
-  `docs/fire_spread_model.md` proposes replacing the circular front; it is not implemented.
+- `scenario_baselines.json` / `scenario_labels.json` (`compute_scenario_baselines.py`) are not shipped and must be
+  recomputed for this corpus before any config that reads them is trained.
+- `docs/fire_spread_model.md` plans a landscape hazard (an engine on LANDFIRE fuels); only `EllipseFire.arrival_s` /
+  `intensity_kw_m` would change.
 
 ## 4. Environment and reward
 
@@ -290,7 +302,7 @@ stays required: its noop action advances the simulation.
 
 | task | command |
 |---|---|
-| Onboarding | `python scripts/data/onboard_network.py --inp data/networks/morganfield/morganfield.inp --output-dir data/networks/morganfield/ --scenario-config data/scenario_configs/morganfield_wildfire.yaml [--skip-scenarios]` |
+| Onboarding | `python scripts/data/onboard_network.py --inp data/networks/morganfield/morganfield.inp --output-dir data/networks/morganfield/ --scenario-config data/scenario_configs/wildfire_generic.yaml [--skip-scenarios]` |
 | MD catalogs | `python scripts/data/rebuild_md_catalogs.py`, then `screen_catalog_viability.py`, `build_catalog_v11.py` |
 | Continuous specs | `python scripts/data/build_continuous_spec.py [-n morganfield] [--scenario-baseline] [--prv-only --extra-features]` |
 | Scenario corpus | `python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml` |
@@ -300,7 +312,7 @@ stays required: its noop action advances the simulation.
 | Do-nothing bar | `python scripts/eval_baselines.py --config data/networks/morganfield/configs/h1_bar.yaml --output-dir <dir>` |
 | Evaluate | `python scripts/eval_policy.py --run-dir runs/morganfield/<run> --baseline <bar> [--checkpoint step_<N>.pkl] [--force]` |
 | Diagnostics | `python scripts/data/posture_arm.py --network morganfield --delta <m> --scenarios <scenarios.jsonl> --baseline <bar> --out <json>`; optimiser health `python scripts/analysis/run_health.py --run-glob "runs/morganfield/*"` |
-| Figures | `figures/fig1/make_fig1a.py`; `figures/fig3/make_fig3.py` (`figures/fig3/fig_corpus.*`); `figures/fig_panel/compute_panel_data.py [--refresh]` (`figures/fig_panel/fig1_data.*`); `figures/anim/make_zoned_animation.py` |
+| Figures | `figures/fig1/make_fig1a.py`; `figures/anim/make_zoned_animation.py` (the circular-corpus figure fig3 and its fig2/fig_panel cache were removed with that corpus) |
 
 Tests: `python -m pytest -q` from the repo root with the `wdsrl` conda python (`pyproject.toml` sets `pythonpath = ["."]`);
 `-m "not slow"` skips the training and eval smoke runs.

@@ -11,9 +11,8 @@ Writes ``data/networks/<net>/scenarios/<split>/scenario_severity.json``:
 
 TWO THINGS IT PRODUCES, and they answer different questions.
 
-**Continuous severity** (``peak_draw_lps``). Tier caps burning nodes, and a fire
-knocked down before its front reaches the cap burns fewer, so a tier spans a
-range of actual draw. This is the quantity to report beside the tier.
+**Continuous severity** (``peak_draw_lps``). Tier is the day's fire-danger class,
+not a size, so a tier spans a range of actual draw. This is the quantity to report beside the tier.
 
 **A conveyance label** (``conveyance_limited``). Controller-independent by
 construction: it compares integrated demand over the burn window against usable

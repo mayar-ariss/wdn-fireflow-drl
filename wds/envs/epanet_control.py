@@ -479,6 +479,8 @@ class EpanetControlEnv:
             # one thing runtime fire injection mutates that ENinitH does not
             # restore, hence the explicit restore.
             self._model_reuse_count = int(getattr(self, "_model_reuse_count", 0)) + 1
+            # emitters first: ENinitH seeds emitter flows from the coefficients it sees
+            self._clear_impacts()
             self._tk.ENinitH(10)
             self._restore_base_demands()
             self._cache_base_demands()
@@ -504,7 +506,9 @@ class EpanetControlEnv:
             self._model_sig = _sig
 
         # IMPORTANT: set initial actuator state AFTER ENinitH and BEFORE first ENrunH
+        self._clear_impacts()
         self._ensure_initial_actuator_state()
+        self._apply_impacts(self._step)
 
         # Solve at t=0
         self._apply_fire_uplift(self._step)
@@ -580,6 +584,7 @@ class EpanetControlEnv:
         if _solve_this_step:
             # Apply action at the current (advanced) time
             self._apply_action(int(action))
+            self._apply_impacts(self._step)
 
             # Solve hydraulics at the advanced time. ENnextH has already moved
             # the clock, so the upcoming solve lands at `t_sec + tstep`.
@@ -960,6 +965,68 @@ class EpanetControlEnv:
             except Exception:
                 continue
 
+    def _clear_impacts(self) -> None:
+        """Undo the last episode's ``fire.impacts``. Emitter coefficients survive
+        ENinitH on the model-reuse fast path, so restore the originals, BEFORE
+        ENinitH there (it seeds each node's emitter flow from its coefficient)."""
+        from wntr.epanet.util import EN
+        for node_idx, native in getattr(self, "_leak_orig", {}).items():
+            self._tk.ENsetnodevalue(node_idx, int(EN.EMITTER), native)
+        self._leak_orig: Dict[int, float] = {}
+        self._leak_coef_si: Dict[str, float] = {}
+        self._pumps_out: Dict[str, float] = {}
+        self._demand_scale = np.ones(len(self._junction_ids))
+
+    def _apply_impacts(self, step: int) -> None:
+        """Apply this step's ``fire.impacts`` (wds/fire/chain.py): open services
+        as emitters, the lost structures' domestic demand, pumps without power. A pump without
+        power is held off; ``catalog.write_setting`` keeps the agent's latest
+        command for it, which is restored when power returns."""
+        imp = (self._current.fire or {}).get("impacts") if self._current is not None else None
+        if not imp:
+            return
+        from wntr.epanet.util import EN
+        from wds.envs.catalog import ACTUATOR_TYPE_PUMP, write_setting
+
+        coef: Dict[str, float] = {}
+        for lk in imp.get("leaks", []):
+            if int(lk["start_step"]) <= step < int(lk["end_step"]):
+                coef[lk["junction"]] = coef.get(lk["junction"], 0.0) + float(lk["coef_si"])
+        for jid in set(coef) | set(self._leak_coef_si):
+            c = coef.get(jid, 0.0)
+            if c == self._leak_coef_si.get(jid, 0.0):
+                continue
+            node_idx = int(self._tk.ENgetnodeindex(str(jid)))
+            if node_idx not in self._leak_orig:
+                # shortcut: assumes [OPTIONS] EMITTER EXPONENT 0.5 (true of the shipped
+                # model; WNTR's toolkit has no ENgetoption), check a newly onboarded INP
+                self._leak_orig[node_idx] = float(self._tk.ENgetnodevalue(node_idx, int(EN.EMITTER)))
+            # q = C sqrt(p): C in m3/s per m^0.5 -> native flow per (native pressure)^0.5.
+            # EPANET 2.2 stops updating a node's emitter flow at coefficient 0 but keeps
+            # reporting the last one in EN.DEMAND, so "off" is a negligible coefficient.
+            native = self._leak_orig[node_idx] + c * float(np.sqrt(self._u_pressure)) / self._u_flow
+            self._tk.ENsetnodevalue(node_idx, int(EN.EMITTER), native or 1e-9)
+            if c:
+                self._leak_coef_si[jid] = c
+            else:
+                self._leak_coef_si.pop(jid, None)
+
+        scale = np.ones(len(self._junction_ids))
+        for lk in imp.get("leaks", []):
+            if int(lk["start_step"]) <= step:
+                scale[self._junction_index[lk["junction"]]] -= lk["n_services_lost"] / lk["n_services"]
+        self._demand_scale = np.clip(scale, 0.0, 1.0)
+
+        out = {p["pump"] for p in imp.get("pumps", [])
+               if int(p["start_step"]) <= step < int(p["end_step"])}
+        for pid in sorted(out - set(self._pumps_out)):
+            link_idx = int(self._tk.ENgetlinkindex(str(pid)))
+            command = float(self._tk.ENgetlinkvalue(link_idx, int(EN.SETTING)))
+            write_setting(self, pid, ACTUATOR_TYPE_PUMP, 0.0)
+            self._pumps_out[pid] = command
+        for pid in sorted(set(self._pumps_out) - out):
+            write_setting(self, pid, ACTUATOR_TYPE_PUMP, self._pumps_out.pop(pid))
+
     def _apply_fire_uplift(self, step: int, solve_t_sec: int | None = None) -> None:
         """Inject fire demand at junctions for the current timestep.
 
@@ -1001,7 +1068,7 @@ class EpanetControlEnv:
 
         for i, node_idx in enumerate(self._junction_node_idx):
             try:
-                base_val = float(self._base_demands_m3s[i])
+                base_val = float(self._base_demands_m3s[i]) * float(self._demand_scale[i])
                 fire_val = float(uplift[i])
 
                 # Compensate for demand pattern multiplier using cached patterns.
@@ -1112,6 +1179,7 @@ class EpanetControlEnv:
         except Exception:
             pass
         self._tk = None
+        self._leak_orig = {}     # the project they belonged to is gone
 
     # ---------------- initial actuator state (CRITICAL) ----------------
 
@@ -1697,12 +1765,10 @@ class EpanetControlEnv:
             if isinstance(step_data, dict) and step_data:
                 return {str(k): float(v) for k, v in step_data.items()}
             # A present profile is AUTHORITATIVE: a step it does not script
-            # is a step with no fire. Every propagation burst carries
-            # t_end_step = horizon but scripts only
-            # [t_start, fire_fighting_end_step) and ALSO keeps a static
-            # `requested_lps_by_junction` at full per-node flow, so falling
-            # through to it would re-light every fire at FULL PEAK from the
-            # end of its ramp-down to the horizon.
+            # is a step with no fire. A burst carries t_end_step = horizon but
+            # scripts only its active steps, so falling through to a static
+            # `requested_lps_by_junction` would re-light the fire on every
+            # unscripted step up to the horizon.
             return {}
 
         # Static format: requested_lps_by_junction (no profile present)
@@ -1989,6 +2055,11 @@ class EpanetControlEnv:
             "fire_flow_served_ratio": float(self.fire_delivery_ratio),
             "fire_pressure_min_m": float(self.fire_pressure_min_m),
             "fire_injected_total_lps": float(self.fire_injected_total_lps),
+            # fire.impacts (wds/fire/chain.py); zero for scenarios without them
+            "leak_total_lps": float(sum(
+                c * np.sqrt(max(float(pressures[self._junction_index[j]]), 0.0))
+                for j, c in self._leak_coef_si.items()) * 1000.0),
+            "n_pumps_out": len(self._pumps_out),
             # band-deficit endpoint (present on reset info too, so evaluators that score
             # the reset step read a number rather than a default)
             "band_deficit_m": float(getattr(self, "band_deficit_m", 0.0)),
@@ -2118,6 +2189,10 @@ class EpanetControlEnv:
                 except Exception:
                     actual_demand_m3s = 0.0
                 actual_demand_lps = actual_demand_m3s * 1000.0
+                # EN.DEMAND includes emitter outflow; a chain leak here is not fire flow
+                leak_c = self._leak_coef_si.get(str(jid), 0.0)
+                if leak_c:
+                    actual_demand_lps -= leak_c * float(np.sqrt(max(float(pressures[idx]), 0.0))) * 1000.0
 
                 # Pattern-scaled base demand at THIS timestep.
                 # EPANET computes: actual = BASEDEMAND × pattern(t)
@@ -2130,7 +2205,8 @@ class EpanetControlEnv:
                 # EPANET's actual base request includes the demand multiplier
                 # (fire does not: injection divides it out).
                 base_at_time_lps = (base_raw_lps * pat_mult
-                                    * float(getattr(self, "_demand_multiplier", 1.0)))
+                                    * float(getattr(self, "_demand_multiplier", 1.0))
+                                    * float(self._demand_scale[idx]))
 
                 # Fire demand is absolute (already pattern-compensated in injection)
                 fire_at_time_lps = float(fire_req_lps)
