@@ -232,11 +232,11 @@ def make_ppo_update_step(
                            coef_scales=coef_scales)
 
         (loss, loss_metrics), grads = jax.value_and_grad(compute_loss, has_aux=True)(params)
-        grad_norm = optax.global_norm(grads)
+        grad_norm = optax.tree.norm(grads)
         if ppo_cfg.max_grad_norm is not None and ppo_cfg.max_grad_norm > 0:
             clip_coef = jnp.minimum(1.0, ppo_cfg.max_grad_norm / (grad_norm + 1e-6))
             grads = jax.tree_util.tree_map(lambda g: g * clip_coef, grads)
-            grad_norm_clipped = optax.global_norm(grads)
+            grad_norm_clipped = optax.tree.norm(grads)
         else:
             grad_norm_clipped = grad_norm
 
