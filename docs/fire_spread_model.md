@@ -1,5 +1,11 @@
 # Fire-spread model for the scenario generator: decision
 
+> **Status, 2026-12-07.** The circular front and its corpus are removed. The generator is the impact chain
+> (`docs/fire_impact_chain.md`): Behave Rothermel spread with one fuel model per fire, flat ground and constant wind,
+> plus exposure, damage and response layers. This document's engine-on-LANDFIRE plan is the route to a landscape
+> hazard; it would replace only `EllipseFire.arrival_s` / `intensity_kw_m`. Mentions below of circle code, the
+> circular corpus, fig3 and `morganfield_wildfire.yaml` describe the repo before that change.
+
 Paths without a root are in this repo; `mAIn/` = `C:\Users\mayar\mAIn`, `netmatch/` = `C:\Users\mayar\salhab_netmatch`. "Proposed" marks a design choice made here rather than taken from a source.
 
 ## Short answer

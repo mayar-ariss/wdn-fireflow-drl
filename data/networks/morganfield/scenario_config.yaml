@@ -1,80 +1,72 @@
-fire_model_note: see `fire.model` below
-env_hints:
-  disable_epanet_controls: true
-  log_overrides: false
+inp_path: data/networks/morganfield/morganfield.inp
 episode:
   dt_minutes: 5
   horizon_steps: 288
+generation:
+  n_train: 5000
+  n_eval: 300
+  n_stress: 50
+  seed: 42
 fire:
-  model: propagation
-  fire_flow_per_node_lps: 31.5451
-  spread_rate_m_per_h: 150.0
-  max_affected_nodes: 8
-  max_radius_m: null
-  damage_fraction_range:
-  - 0.2
-  - 0.8
-  damage_onset_delay_hours:
-  - 1
-  - 3
-  damage_persistent: true
   delivery:
-    minimum_pressure_m: 0.1
-    model: pdd
-    pressure_exponent: 0.5
     required_pressure_m: 14.0
-  duration_range_hours:
-  - 4
-  - 14
-  junction_count_fraction_range:
-  - 0.04
-  - 0.13
-  max_fire_ratio: 1.6
-  max_flow_per_junction_lps: 63.0
-  min_flow_per_junction_lps: 12.19
-  spatial_model: graph_bfs
-  tier_capacity_thresholds:
-  - 0.7
-  - 1.0
+    minimum_pressure_m: 0.1
+    pressure_exponent: 0.5
   tier_distribution:
   - 0.5
   - 0.35
   - 0.15
-  tier_fire_ratio_caps:
-    1: 0.6
-    2: 1.05
-    3: 1.6
-  tier_fire_ratio_floors:
-    1: 0.4
-    2: 0.85
-    3: 1.25
-  tier_overrides:
-    1:
-      n_events_range:
-      - 1
-      - 1
-      max_affected_nodes: 1
-    2:
-      n_events_range:
-      - 1
-      - 1
-      max_affected_nodes: 3
-    3:
-      n_events_range:
-      - 1
-      - 1
-      max_affected_nodes: 5
   fire_headroom_lps: 1.0
-generation:
-  n_eval: 300
-  n_stress: 50
-  n_train: 5000
-  seed: 42
-inp_path: data/networks/morganfield/morganfield.inp
+  chain:
+    tiers:
+      1:
+        moisture: D3L3
+        wind_20ft_m_s:
+        - 1.0
+        - 4.0
+      2:
+        moisture: D2L2
+        wind_20ft_m_s:
+        - 4.0
+        - 8.0
+      3:
+        moisture: D1L1
+        wind_20ft_m_s:
+        - 8.0
+        - 12.0
+    fuel_models:
+      GR2: 0.7
+      TL6: 0.3
+    ignition_buffer_m: 2000.0
+    ignition_hours:
+    - 0.0
+    - 12.0
+    spread_duration_hours:
+    - 2.0
+    - 8.0
+    damage:
+      structure_loss_prob: 0.1
+      structure_burn_hours:
+      - 0.5
+      - 2.0
+      service_flow_gpm: 20.0
+      service_loss_psi: 15.0
+      household_demand_lps: 0.009
+      isolation_delay_hours:
+      - 2.0
+      - 8.0
+      power_loss_buffer_m: 100.0
+      power_restore_hours:
+      - 4.0
+      - 24.0
+    response:
+      building_spacing_ft: 101.0
+      engines: 3
+      response_minutes:
+      - 8.0
+      - 14.0
+      site_hours:
+      - 1.0
+      - 3.0
 output:
-  dir: data\networks\morganfield\scenarios
-  index_name: scenarios_index.json
-  write_fire_manifest: true
-_provenance: fire_headroom_lps is MEASURED by bisection against
-  the 14 m AWWA fire residual on the shipped zoned model at its peak-demand step (scratchpad/rl/real_headroom.py),
-  not derived from pump curves or pipe capacity
+  dir: data/networks/morganfield/scenarios

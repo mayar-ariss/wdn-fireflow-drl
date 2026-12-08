@@ -76,23 +76,26 @@ the pump flanges residential. This repository does not regenerate the demand.
 ## Fire scenarios
 
 `scripts/data/generate_scenarios.py` reads `data/networks/morganfield/scenario_config.yaml`
-(template: `data/scenario_configs/morganfield_wildfire.yaml`). Each scenario is one fire:
+(template: `data/scenario_configs/wildfire_generic.yaml`). Each scenario is one fire through
+an impact chain (`wds/fire/`, `docs/fire_impact_chain.md`):
 
-- one consumer junction ignites and a circular front spreads from it at
-  `fire.spread_rate_m_per_h` (150 m/h) by geographic distance over `[COORDINATES]`;
-- every consumer junction the front reaches burns and draws `fire.fire_flow_per_node_lps`
-  (31.5451 L/s = 500 US gpm); every consumer junction is a hydrant site;
-- severity tiers 1 / 2 / 3, drawn with probability 0.50 / 0.35 / 0.15, cap the fire at
-  1 / 3 / 5 burning junctions (`fire.tier_overrides`);
-- the per-step request profile (ramp up, plateau, ramp down) is authoritative, and
-  structural-damage leakage is not modelled.
+- hazard: Behave surface spread (Rothermel, Scott & Burgan fuels, elliptical shape) for one
+  fuel model, flat ground and constant wind; severity tiers 1 / 2 / 3, drawn with
+  probability 0.50 / 0.35 / 0.15, are the day's fire-danger class (moisture and wind);
+- exposure and damage: services along each junction's pipe catchment are exposed as the
+  front passes; a lost structure leaves a meter-limited leak until crews isolate it and stops
+  consuming; pumps lose power near the front;
+- response: engines draw the ISO needed fire flow (31.5451 L/s = 500 US gpm) at reached
+  consumer junctions, at most 3 at once;
+- the per-step fire profile is authoritative, and the env applies `fire.impacts` (leaks,
+  pump outages) every step.
 
 `data/networks/morganfield/scenarios/{train,eval,stress}/` holds 5000 / 300 / 50
 scenarios (seed 42): `scenarios.jsonl`, `scenarios_index.json`, `fire_events.csv`,
 `fire_manifest.csv` and `scenario_severity.json` (tier, peak draw and a volume-feasibility
 certificate per scenario, written by `scripts/data/label_scenario_severity.py`).
-`docs/fire_spread_model.md` sets out a fuel-, terrain- and weather-driven spread model to
-replace the circular front.
+`docs/fire_spread_model.md` sets out a fuel-, terrain- and weather-driven landscape hazard
+to replace the chain's single-fuel ellipse.
 
 ## Environment, actions and reward
 
@@ -147,6 +150,8 @@ share a machine, cap their thread pools with `OMP_NUM_THREADS=2` and
 wds/envs/           env.py (WDSEnv, make_env), epanet_control.py, continuous.py,
                     catalog.py, mask.py, vector_env.py, observation helpers
 wds/scenarios/      scenario specs, JSONL libraries, severity labels
+wds/fire/           wildfire impact chain: Behave fuels and surface spread, hazard,
+                    exposure, damage and response
 rl/                 MLP/GNN actor-critics, PPO losses, rollout buffer and GAE
 scripts/            trainers, evaluators, common.py (network pin, config resolution,
                     hashing, fingerprints), config loader, EPS helpers, run logging
@@ -155,8 +160,7 @@ scripts/data/       onboarding, scenario generation and severity labels, action
                     preflight
 scripts/validation/ reward-config check, feasibility gate, solver stress test
 scripts/analysis/   post-run diagnostics and paired comparisons
-figures/            fig1/, fig2/ (simulation helpers), fig3/, fig_panel/ (fig3's hydraulics
-                    cache), anim/, rl/ (multi-discrete run figures),
+figures/            fig1/, anim/, rl/ (multi-discrete run figures),
                     common.py, assets/ (actuator glyphs)
 data/fireflow/      fire-flow capacity theory, demand classes, EPANET capacity sweep
 data/scenario_configs/  fire-scenario templates
@@ -193,8 +197,6 @@ python scripts/eval_policy.py --run-dir runs/morganfield/morganfield_h1_prv_hing
 
 # figures; figures/rl/make_rl_figures.py reads trained multi-discrete runs under runs/morganfield/
 python figures/fig1/make_fig1a.py                # -> figures/fig1/fig1a.{png,pdf}
-python figures/fig_panel/compute_panel_data.py   # -> figures/fig_panel/fig1_data.{npz,json} (fig3's hydraulics row)
-python figures/fig3/make_fig3.py                 # -> figures/fig3/fig_corpus.{png,pdf}
 python figures/anim/make_zoned_animation.py      # -> figures/anim/morganfield_cycle.gif
 
 python -m pytest -q                              # add -m "not slow" to skip smoke runs

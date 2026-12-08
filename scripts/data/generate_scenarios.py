@@ -1,30 +1,16 @@
 """
-Wildfire-Water System Failure Cascade Scenario Generator
+Wildfire scenario generator: one fire per scenario through the impact chain.
 
-Generates scenarios that reproduce the documented wildfire-water system failure
-cascade from the UCLA/Pierce et al. (2025) wildfire evidence base.
+hazard -> exposure -> damage -> response, in ``wds/fire/chain.py`` (see
+``docs/fire_impact_chain.md``): Behave surface spread for a Scott & Burgan fuel
+model and an elliptical fire; services exposed along pipe catchments; lost
+structures leave meter-limited leaks and stop consuming; pumps lose power near
+the front; engines draw the ISO needed fire flow. Each scenario's fire is a
+``mode: bursts`` profile plus ``fire.impacts`` that the env applies each step.
+Pressure collapse, curtailment and remote-node losses are emergent in EPANET.
 
-Failure cascade model:
-1. Fire ignites and spreads to structures
-2. Firefighting demand (hydrant use) spikes at fire-adjacent junctions
-3. Structures burn -> plumbing connections break -> uncontrolled leakage
-4. Combined demand (firefighting + leakage) exceeds local pipe capacity
-5. System pressure drops -> pressure-dependent leakage increases further
-6. Remote junctions lose pressure even without direct fire exposure
-7. In some events, pump power is lost, compounding the failure
-
-Steps 5-6 are emergent from the EPANET hydraulic simulation.
-This generator produces inputs for step 2 only; structural-damage leakage
-(step 3) and pump power loss (step 7) are not modelled.
-
-Each scenario contains one or more fire EVENTS, each a fire fighting demand
-(hydrant use) at the consumer junctions the fire reaches.
-
-References:
-- UCLA Issue Brief (Pierce et al. 2025): 9 major wildfires analysis
-- NFPA 291: Fire flow testing and marking of hydrants
-- AWWA M31: Distribution system requirements for fire protection
-- Germanopoulos (1985): Pressure-dependent leakage model
+Parameters, each marked SOURCED or ASSUMPTION, are in the config's ``fire.chain``
+(template: ``data/scenario_configs/wildfire_generic.yaml``).
 """
 from __future__ import annotations
 
@@ -69,25 +55,13 @@ import json
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Tuple
 
 import numpy as np
 import yaml
 
 from wds.scenarios.library import scenario_list_hash
 from wds.scenarios.scenario_spec import ScenarioSpec, canonical_json
-
-
-# ---------------------------------------------------------------------------
-# Temporal profile constants (tunable without hunting through function bodies)
-# ---------------------------------------------------------------------------
-# Fire fighting demand — 3-phase profile: ramp-up, sustained, knockdown.
-# The knockdown tail is retained because firefighter arrival and suppression
-# phase durations are documented in fire-service standards; the short ramp-up
-# (not a step) is retained for PDA solver stability.
-FIRE_RAMP_UP_HOURS = 0.5
-FIRE_KNOCKDOWN_HOURS = 1.0
-FIRE_KNOCKDOWN_END_MULT = 0.3  # multiplier at the end of the knockdown tail
 
 
 # ---------------------------------------------------------------------------
@@ -220,7 +194,7 @@ def main() -> None:
             "Path to YAML scenario config (defaults to "
             "data/scenario_configs/wildfire_generic.yaml — the network-agnostic "
             "wildfire template that ships with the repo). Override to "
-            "experiment with alternative tier curricula or fire models."
+            "experiment with other chain parameters."
         ),
     )
     parser.add_argument("--inp", default=None, help="EPANET INP path")
@@ -243,7 +217,6 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--disable-epanet-controls", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--log-overrides", action=argparse.BooleanOptionalAction, default=False)
-    parser.add_argument("--debug", action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument(
         "--workers",
         type=int,
@@ -324,30 +297,17 @@ def main() -> None:
     profile.fire_headroom = float(cfg_headroom)
     network_data["fire_headroom_lps"] = float(cfg_headroom)
 
-    # EVERY CONSUMER JUNCTION IS A HYDRANT SITE, AND THERE IS NO HYDRANT LIST:
-    # every J-* junction may ignite and burn, and each burning one draws the
-    # uniform fire_flow_per_node_lps.
-    #
-    # `hydrant_caps` has shape {junction_id: cap_lps}; the propagation event
-    # filters on its MEMBERSHIP and does not read the values.
-    _generic_cap = float(fire_config.get("max_flow_per_junction_lps", 40.0))
+    # Only consumer (J-*) junctions have services, draw fire flow or leak.
     _consumers = consumer_junctions(network_data["junction_ids"])
     if not _consumers:
         raise ValueError(
             f"{inp_path.stem}: no consumer (J-*) junctions found; refusing to "
             f"generate fire scenarios that could only land on assembly flanges."
         )
-    if fire_config.get("capacity_hydrants"):
-        raise ValueError("fire.capacity_hydrants is not supported (no hydrant "
-                         "lists); every consumer junction draws fire_flow_per_node_lps")
-    hydrant_caps = {j: _generic_cap for j in _consumers}
-    network_data["hydrant_caps"] = hydrant_caps
-    if config.get("hydrant_registry"):
-        print("[!] scenario config carries a `hydrant_registry` block; it is "
-              "IGNORED (no hydrant lists, all consumer junctions are hydrant sites)")
-    print(f"[*] Hydrant sites: all {len(hydrant_caps)} consumer (J-*) junctions of "
-          f"{len(network_data['junction_ids'])} total, uniform draw "
-          f"{fire_config.get('fire_flow_per_node_lps')} L/s per burning junction")
+    from wds.fire.chain import load_geometry
+    network_data["geometry"] = load_geometry(inp_path, _consumers)
+    print(f"[*] Fire sites: the {len(_consumers)} consumer (J-*) junctions of "
+          f"{len(network_data['junction_ids'])}")
 
     print(f"[*] {profile.summary()}")
 
@@ -384,7 +344,6 @@ def main() -> None:
             fire_config=fire_config,
             disable_controls=args.disable_epanet_controls,
             log_overrides=args.log_overrides,
-            debug=args.debug,
             workers=workers,
         )
 
@@ -406,11 +365,8 @@ def main() -> None:
 
 
 def consumer_junctions(junction_ids: Iterable[str]) -> List[str]:
-    """The consumer (service) junctions -- every one of which is a hydrant site.
-
-    There is no hydrant list. Fire may be demanded at ANY consumer junction,
-    and each burning one draws the uniform ``fire_flow_per_node_lps``; there
-    are no per-node fire-flow certificates.
+    """The consumer (service) junctions: the only ones with services, so the only
+    fire sites and leak sites. There is no hydrant list.
 
     The rule is the repo's standard one -- ``scripts.eps.real_junctions``.
     Everything excluded is an ASSEMBLY FLANGE
@@ -435,9 +391,8 @@ def consumer_junctions(junction_ids: Iterable[str]) -> List[str]:
 def _load_network_data(inp_path: Path) -> Dict[str, Any]:
     """Load network topology and demand data using WNTR.
 
-    Builds a ``NetworkProfile`` from the INP file and also extracts
-    scenario-generation-specific data (junction ids, node coordinates)
-    that the profile doesn't carry.
+    Builds a ``NetworkProfile`` from the INP file and the junction ids. The
+    fire geometry (coordinates, pipe catchments, pumps) is ``wds.fire.chain.load_geometry``.
     """
     import wntr
 
@@ -449,26 +404,7 @@ def _load_network_data(inp_path: Path) -> Dict[str, Any]:
     # Scenario-generation-specific data not in the profile
     junction_ids = list(wn.junction_name_list)
 
-    # Node coordinates in METRES, for the geographic fire-propagation model.
-    # KYPIPE ships these models with `[OPTIONS] UNITS GPM`, so [COORDINATES] are
-    # in FEET -- verified against [PIPES] LENGTH, where
-    # median(length_m / coord_distance) = 0.3048 to four decimals. Converting
-    # here means the spread rate can be specified in real m/h.
-    #
-    # Geography is NOT interchangeable with pipe adjacency here: hop count
-    # correlates only weakly with euclidean distance, and a single pipe hop can
-    # span tens of metres to kilometres. A wildfire spreads over ground, so the
-    # propagation model uses coordinates, not the pipe graph.
-    _FT_TO_M = 0.3048
-    coordinates: Dict[str, Tuple[float, float]] = {}
-    for jid in junction_ids:
-        c = getattr(wn.get_node(jid), "coordinates", None)
-        if c is None:
-            continue
-        coordinates[jid] = (float(c[0]) * _FT_TO_M, float(c[1]) * _FT_TO_M)
-
     return {
-        "coordinates": coordinates,
         # NetworkProfile (the authoritative source for all derived quantities)
         "profile": profile,
         # Scenario-generation-specific fields
@@ -490,10 +426,9 @@ def _build_scenarios(
     fire_config: Dict[str, Any],
     disable_controls: bool,
     log_overrides: bool,
-    debug: bool,
     workers: int = 1,
 ) -> Tuple[List[ScenarioSpec], List[dict], List[dict], List[str]]:
-    """Build scenarios with unified fire event model.
+    """Build one split's scenarios.
 
     Returns ``(specs, scenario_manifest, event_manifest, canonical_lines)``.
     ``canonical_lines`` holds the pre-canonicalized JSONL strings (one per
@@ -508,95 +443,18 @@ def _build_scenarios(
     canonical_lines: List[str] = []
 
     # Extract config parameters
-    damage_fraction_range = fire_config.get("damage_fraction_range", [0.2, 0.8])
-
-    # Delay parameters read as hours.
-    _damage_delay_hours = fire_config.get("damage_onset_delay_hours", [1, 3])
-    duration_range_hours = fire_config.get("duration_range_hours", [4, 14])
-    # Start range: auto-derive if not specified, ensuring fires have at least
-    # min_fire_duration_hours of episode remaining when they start.
-    episode_hours = horizon_steps * dt_minutes / 60.0
-    if "start_range_hours" in fire_config:
-        start_range_hours = fire_config["start_range_hours"]
-    else:
-        min_fire_dur = fire_config.get("min_fire_duration_hours", 8)
-        start_range_hours = [0, max(0, episode_hours - min_fire_dur)]
-
-    # Severity tier configuration
-    tier_distribution = fire_config.get("tier_distribution", [0.50, 0.35, 0.15])
-    tier_overrides = fire_config.get("tier_overrides", {
-        1: {"n_events_range": [1, 2]},
-        2: {"n_events_range": [2, 4]},
-        3: {"n_events_range": [3, 5]},
-    })
-
-    # Convert config string keys to int
-    tier_overrides = {int(k): v for k, v in tier_overrides.items()}
-
-    # PDD delivery parameters
+    if "chain" not in fire_config:
+        raise ValueError("fire.chain is missing: the impact chain's parameters "
+                         "(template: data/scenario_configs/wildfire_generic.yaml)")
+    chain_cfg = dict(fire_config["chain"])
+    chain_cfg["tiers"] = {int(k): v for k, v in chain_cfg["tiers"].items()}
     delivery = fire_config.get("delivery", {})
-    required_pressure_m = delivery.get("required_pressure_m", 20.0)
-    minimum_pressure_m = delivery.get("minimum_pressure_m", 0.1)
-    pressure_exponent = delivery.get("pressure_exponent", 0.5)
-
-    # Vulnerability-weighted sampling is not supported; requesting it is a
-    # hard error rather than silent uniform sampling.
-    if fire_config.get("seed_selection") == "vulnerability_weighted":
-        raise ValueError(
-            "seed_selection='vulnerability_weighted' is not supported. Fire "
-            "ignitions are sampled uniformly at random from the consumer "
-            "junctions. Delete the `seed_selection` (and any "
-            "`vulnerability_bias`) key from your scenario config."
-        )
-
-    # Convert duration/start from hours to steps
-    steps_per_hour = 60.0 / dt_minutes
-    duration_range_steps = [
-        int(duration_range_hours[0] * steps_per_hour),
-        int(duration_range_hours[1] * steps_per_hour)
-    ]
-    start_range_steps = [
-        int(start_range_hours[0] * steps_per_hour),
-        int(start_range_hours[1] * steps_per_hour)
-    ]
-
-    # Convert delay parameters from hours to steps.
-    # At dt=60: steps_per_hour=1, so [1,3] hours → [1,3] steps (identical).
-    damage_onset_delay_range = [
-        max(1, int(_damage_delay_hours[0] * steps_per_hour)),
-        max(1, int(_damage_delay_hours[1] * steps_per_hour)),
-    ]
-
-    # ------------------------------------------------------------------
-    # Bundle all derived constants into a dict so the per-scenario
-    # worker can be a picklable, argument-driven function (enabling
-    # parallel generation via ProcessPoolExecutor).
-    # ------------------------------------------------------------------
     derived = {
-        "damage_fraction_range": damage_fraction_range,
-        "hydrant_caps": network_data.get("hydrant_caps", {}),
-        "tier_distribution": tier_distribution,
-        "tier_overrides": tier_overrides,
-        "required_pressure_m": required_pressure_m,
-        "minimum_pressure_m": minimum_pressure_m,
-        "pressure_exponent": pressure_exponent,
-        "duration_range_steps": duration_range_steps,
-        "start_range_steps": start_range_steps,
-        "damage_onset_delay_range": damage_onset_delay_range,
-        # --- fire propagation model ---
-        # Every fire ignites ONE consumer node and spreads a circular front
-        # outward at `spread_rate_m_per_h`, every burning node drawing the
-        # same `fire_flow_per_node_lps`. `fire.model` is not read: propagation
-        # is the only model.
-        "fire_flow_per_node_lps": float(
-            fire_config.get("fire_flow_per_node_lps", FIRE_FLOW_500GPM_LPS)),
-        "spread_rate_m_per_h": float(
-            fire_config.get("spread_rate_m_per_h", DEFAULT_SPREAD_RATE_M_PER_H)),
-        "max_affected_nodes": int(
-            fire_config.get("max_affected_nodes", DEFAULT_MAX_AFFECTED_NODES)),
-        "max_radius_m": (
-            float(fire_config["max_radius_m"])
-            if fire_config.get("max_radius_m") is not None else None),
+        "chain": chain_cfg,
+        "tier_distribution": fire_config.get("tier_distribution", [0.50, 0.35, 0.15]),
+        "required_pressure_m": delivery.get("required_pressure_m", 20.0),
+        "minimum_pressure_m": delivery.get("minimum_pressure_m", 0.1),
+        "pressure_exponent": delivery.get("pressure_exponent", 0.5),
     }
 
     worker_kwargs = dict(
@@ -608,7 +466,6 @@ def _build_scenarios(
         derived=derived,
         disable_controls=disable_controls,
         log_overrides=log_overrides,
-        debug=debug,
     )
 
     if workers > 1 and count > 1:
@@ -689,200 +546,52 @@ def _build_one_scenario(
     derived: Dict[str, Any],
     disable_controls: bool,
     log_overrides: bool,
-    debug: bool,
 ) -> Tuple[ScenarioSpec, dict, List[dict], str]:
-    """Build a single scenario.
+    """One scenario: the tier (fire-danger class), then one fire through the chain.
 
-    Pure function of (idx, read-only state). Called either serially from
-    ``_build_scenarios`` or in parallel from worker processes. All derived
-    constants are pre-computed in ``_build_scenarios`` and passed via
-    ``derived`` so this function does not duplicate config parsing logic.
-
-    Returns
-    -------
-    (spec, manifest_row, event_rows)
-        ``spec`` is a ``ScenarioSpec``, ``manifest_row`` is the
-        scenario-level manifest dict, and ``event_rows`` is the list of
-        per-event manifest dicts for this scenario.
+    Pure function of (idx, read-only state), so serial and parallel runs agree.
     """
-    # Unpack network data
-    junction_ids = network_data["junction_ids"]
-    baseline_demand_lps = network_data["baseline_demand_lps"]
-    fire_headroom_lps = network_data["fire_headroom_lps"]
-
-    # Unpack derived constants
-    damage_fraction_range = derived["damage_fraction_range"]
-    hydrant_caps: Dict[str, float] = derived.get("hydrant_caps", {}) or {}
-    tier_distribution = derived["tier_distribution"]
-    tier_overrides = derived["tier_overrides"]
-    required_pressure_m = derived["required_pressure_m"]
-    minimum_pressure_m = derived["minimum_pressure_m"]
-    pressure_exponent = derived["pressure_exponent"]
-    duration_range_steps = derived["duration_range_steps"]
-    start_range_steps = derived["start_range_steps"]
-    damage_onset_delay_range = derived["damage_onset_delay_range"]
+    from wds.fire.chain import build_chain_fire
 
     scenario_id = f"{split}_{idx:05d}"
     seed = base_seed + idx
     rng = np.random.default_rng(seed)
-
-    # -----------------------------------------------------------------
-    # FIRE GENERATION -- ignition, spread, uniform per-node draw.
-    #
-    # A fire IGNITES at one consumer junction and SPREADS OUTWARD; every
-    # consumer junction the front reaches draws the SAME fire_flow_per_node_lps
-    # (default 500 US gpm). The peak is therefore n_burning x per-node flow --
-    # determined by the physics, not fitted to a target.
-    #
-    # Fire size is set by the spread physics and bounded by
-    # max_affected_nodes, which the severity tier scales. It must not be sized
-    # from fire_headroom_lps: headroom is SUPPLY-side (pump capacity + tank
-    # rate - baseline demand) and says nothing about network load.
-    # -----------------------------------------------------------------
-    tier = _sample_tier(rng, tier_distribution)
-    tier_config = tier_overrides.get(tier, {})
-    n_events_range = tier_config.get("n_events_range", [1, 1])
-    n_events = int(rng.integers(n_events_range[0], n_events_range[1] + 1))
-
-    # Severity scales the SIZE OF THE FIRE (how many junctions it reaches),
-    # the only lever once the per-node draw is fixed.
-    max_affected_nodes = int(
-        tier_config.get("max_affected_nodes", derived["max_affected_nodes"])
-    )
-
-    events = [
-        _generate_propagation_event(
-            rng=rng,
-            event_idx=e_idx,
-            junction_ids=junction_ids,
-            coordinates=network_data.get("coordinates", {}),
-            hydrant_caps=hydrant_caps,
-            damage_fraction_range=tier_config.get(
-                "damage_fraction_range", damage_fraction_range),
-            damage_onset_delay_range=damage_onset_delay_range,
-            duration_range_steps=duration_range_steps,
-            start_range_steps=start_range_steps,
-            horizon_steps=horizon_steps,
-            dt_minutes=dt_minutes,
-            fire_flow_per_node_lps=derived["fire_flow_per_node_lps"],
-            spread_rate_m_per_h=derived["spread_rate_m_per_h"],
-            max_affected_nodes=max_affected_nodes,
-            max_radius_m=derived.get("max_radius_m"),
-        )
-        for e_idx in range(n_events)
-    ]
-
-    fire_request_by_step: Dict[int, Dict[str, float]] = {}
-    for e in events:
-        _add_event_demand(fire_request_by_step, e, horizon_steps, dt_minutes,
-                          per_node_ignition=False)
-    actual_peak_lps = max(
-        (sum(fire_request_by_step.get(step, {}).values()) for step in range(horizon_steps)),
-        default=0.0,
-    )
-    fire_ratio = actual_peak_lps / max(1.0, fire_headroom_lps)
-    n_selected_hydrants = sum(len(e["fire_demand_by_j"]) for e in events)
-    event_meta = [_event_metadata(e) for e in events]
-
-    # -----------------------------------------------------------------
-    # Build scenario spec
-    # -----------------------------------------------------------------
-    # All pumps remain available — supply-side failures out of scope.
-
-    bursts = _events_to_bursts(
-        events, horizon_steps, dt_minutes,
-        required_pressure_m=required_pressure_m,
-        minimum_pressure_m=minimum_pressure_m,
-        pressure_exponent=pressure_exponent,
-    )
-
+    tier = _sample_tier(rng, derived["tier_distribution"])
+    out = build_chain_fire(rng, derived["chain"], tier, network_data["geometry"],
+                           horizon_steps, dt_minutes)
+    meta = out["metadata"]
+    headroom = float(network_data["fire_headroom_lps"])
+    meta["fire_headroom_lps"] = headroom
+    meta["fire_ratio"] = meta["peak_fire_demand_lps"] / max(1.0, headroom)
     fire = {
         "mode": "bursts",
-        "model": "pressure_limited",
-        "profile": "cascade",
-        "bursts": bursts,
+        "bursts": out["bursts"],
+        "impacts": out["impacts"],
         "delivery": {
             "type": "pdd",
-            "required_pressure_m": float(required_pressure_m),
-            "minimum_pressure_m": float(minimum_pressure_m),
-            "pressure_exponent": float(pressure_exponent),
+            "required_pressure_m": float(derived["required_pressure_m"]),
+            "minimum_pressure_m": float(derived["minimum_pressure_m"]),
+            "pressure_exponent": float(derived["pressure_exponent"]),
         },
-        "objective": {
-            "type": "pressure",
-            "aggregation": "sum_weighted_deficit",
-        },
-        "metadata": {
-            "tier": tier,
-            "n_events": n_events,
-            "events": event_meta,
-            "fire_model": "propagation",
-            "fire_flow_per_node_lps": float(derived["fire_flow_per_node_lps"]),
-            "spread_rate_m_per_h": float(derived["spread_rate_m_per_h"]),
-            "max_affected_nodes": int(max_affected_nodes),
-            "n_burning_junctions": int(n_selected_hydrants),
-            "peak_fire_demand_lps": float(actual_peak_lps),
-            "realized_peak_fire_flow_lps": float(actual_peak_lps),
-            # Diagnostics only. fire_headroom_lps is the config's
-            # fire.fire_headroom_lps and sizes nothing. `fire_ratio` is
-            # peak/headroom, likewise diagnostic.
-            "fire_headroom_lps": float(fire_headroom_lps),
-            "fire_ratio": float(fire_ratio),
-            "scaling_method": "propagation",
-        },
+        "objective": {"type": "pressure", "aggregation": "sum_weighted_deficit"},
+        "metadata": meta,
     }
-
-    demand = {"type": "none"}
-    controls = {
-        "disable_epanet_controls": disable_controls,
-        "log_overrides": log_overrides,
-    }
-
-    spec_nohash = ScenarioSpec(
+    spec, canonical_line = _canonicalize_spec(ScenarioSpec(
         scenario_id=scenario_id,
         seed=seed,
         dt_minutes=dt_minutes,
         horizon_steps=horizon_steps,
-        demand=demand,
+        demand={"type": "none"},
         fire=fire,
-        controls=controls,
-    )
-
-    # Canonicalize in the worker process (parallel) rather than serially in
-    # the main process at write time. At dt=5 /
-    # horizon=288 each per_step_requested_lps dict holds ~6000 floats
-    # that canonical_json() walks via _normalize_value; doing this for
-    # 5000 specs serially costs 2+ minutes of single-core time.
-    spec, canonical_line = _canonicalize_spec(spec_nohash)
-
-    # Scenario manifest row
+        controls={"disable_epanet_controls": disable_controls, "log_overrides": log_overrides},
+    ))
     manifest_row = {
-        "scenario_id": scenario_id,
-        "seed": seed,
-        "tier": tier,
-        "n_events": n_events,
-        "peak_fire_demand_lps": float(actual_peak_lps),
-        "baseline_demand_lps": float(baseline_demand_lps),
-        "fire_headroom_lps": float(fire_headroom_lps),
-        "fire_ratio": float(fire_ratio),
-        "fire_flow_per_node_lps": float(derived["fire_flow_per_node_lps"]),
-        "spread_rate_m_per_h": float(derived["spread_rate_m_per_h"]),
-        "n_burning_junctions": int(n_selected_hydrants),
-        "event_windows": ";".join([f"{e['start_step']}-{e['start_step']+e['duration_steps']}" for e in events]),
-        "event_junction_counts": ";".join([str(len(e['fire_demand_by_j'])) for e in events]),
-        "event_reached_radius_m": ";".join([f"{e['reached_radius_m']:.0f}" for e in events]),
+        "scenario_id": scenario_id, "seed": seed, "n_events": 1,
+        "baseline_demand_lps": float(network_data["baseline_demand_lps"]),
+        **{k: v for k, v in meta.items() if not isinstance(v, dict)},
     }
-
-    # Event manifest rows: the event metadata minus its per-node ignition steps.
-    event_rows: List[dict] = [
-        {"scenario_id": scenario_id, "seed": seed, "tier": tier, "event_idx": e_idx,
-         **{k: v for k, v in m.items() if k != "ignition_step_by_j"}}
-        for e_idx, m in enumerate(event_meta)
-    ]
-
-    if debug and idx < 3:
-        print(f"[DEBUG] {scenario_id} tier={tier} events={n_events} "
-              f"burning={n_selected_hydrants} peak={actual_peak_lps:.1f}L/s")
-
+    event_rows = [{"scenario_id": scenario_id, "seed": seed, "tier": tier, "event_idx": 0,
+                   **meta["hazard"]}]
     return spec, manifest_row, event_rows, canonical_line
 
 
@@ -951,336 +660,6 @@ def _sample_tier(rng: np.random.Generator, distribution: List[float]) -> int:
     p = p / p.sum()  # Normalize
     tiers = list(range(1, len(p) + 1))  # [1, 2, 3] or [1, 2, 3, 4] etc.
     return int(rng.choice(tiers, p=p))
-
-
-#: 500 US gpm, the ISO/AWWA minimum residential fire flow, in L/s.
-FIRE_FLOW_500GPM_LPS = 31.5451
-#: Default outward rate of the fire front, metres/hour.
-DEFAULT_SPREAD_RATE_M_PER_H = 150.0
-#: Default hard cap on how many consumer junctions one event may ignite.
-DEFAULT_MAX_AFFECTED_NODES = 8
-
-
-def _generate_propagation_event(
-    *,
-    rng: np.random.Generator,
-    event_idx: int,
-    junction_ids: List[str],
-    coordinates: Dict[str, Tuple[float, float]],
-    hydrant_caps: Dict[str, float],
-    damage_fraction_range: List[float],
-    damage_onset_delay_range: List[int],
-    duration_range_steps: List[int],
-    start_range_steps: List[int],
-    horizon_steps: int,
-    dt_minutes: int,
-    fire_flow_per_node_lps: float,
-    spread_rate_m_per_h: float,
-    max_affected_nodes: int,
-    max_radius_m: Optional[float],
-) -> Dict[str, Any]:
-    """A fire that IGNITES AT ONE NODE and SPREADS OUTWARD over time.
-
-    The model, deliberately simple:
-
-    * one consumer junction ignites at ``start_step``;
-    * a circular front expands from it at ``spread_rate_m_per_h``;
-    * a consumer junction joins the fire the first step the front reaches it,
-      i.e. at ``ceil(distance / rate)`` after ignition;
-    * **every** burning node draws the SAME ``fire_flow_per_node_lps``
-      (default 500 US gpm = 31.5451 L/s), so the total is simply
-      ``n_burning(t) x fire_flow_per_node_lps`` and grows as the cluster grows.
-
-    Spread is GEOGRAPHIC -- straight-line distance over ground between node
-    coordinates -- not over the pipe graph. Fire does not travel along mains.
-    See ``_load_network_data`` for why the two are not interchangeable.
-
-    Only CONSUMER junctions can burn: assembly flanges and installer split
-    nodes are not places where anything is on fire.
-
-    Two independent brakes bound the event, whichever binds first:
-    ``max_affected_nodes`` and (optionally) ``max_radius_m``. They matter
-    because node density varies enormously between networks.
-    """
-    burnable = [j for j in junction_ids if j in hydrant_caps and j in coordinates]
-    if not burnable:
-        raise ValueError(
-            "propagation fire model: no consumer junction has coordinates; "
-            "cannot place a geographic fire."
-        )
-
-    ignition = str(rng.choice(burnable))
-    ox, oy = coordinates[ignition]
-
-    start_step = int(rng.integers(
-        start_range_steps[0], min(start_range_steps[1], horizon_steps - 2) + 1
-    ))
-    max_duration = horizon_steps - start_step
-    duration_steps = int(rng.integers(
-        min(duration_range_steps[0], max_duration),
-        min(duration_range_steps[1], max_duration) + 1,
-    ))
-
-    # Distance from ignition to every burnable node, and the step its front
-    # arrives. steps_per_hour converts the rate into metres-per-step.
-    sph = max(1.0, 60.0 / float(dt_minutes))
-    rate_m_per_step = float(spread_rate_m_per_h) / sph
-
-    reachable: List[Tuple[float, str]] = []
-    for jid in burnable:
-        x, y = coordinates[jid]
-        d = float(np.hypot(x - ox, y - oy))
-        if max_radius_m is not None and d > float(max_radius_m):
-            continue
-        reachable.append((d, jid))
-    reachable.sort(key=lambda t: (t[0], t[1]))   # deterministic ties
-
-    if max_affected_nodes > 0:
-        reachable = reachable[: int(max_affected_nodes)]
-
-    fire_demand_by_j: Dict[str, float] = {}
-    ignition_step_by_j: Dict[str, int] = {}
-    for d, jid in reachable:
-        # Ignition node burns from step 0 of the event; others when reached.
-        offset = 0 if d <= 0.0 else int(np.ceil(d / max(rate_m_per_step, 1e-9)))
-        if offset >= duration_steps:
-            continue                      # front never gets there before knockdown
-        fire_demand_by_j[jid] = float(fire_flow_per_node_lps)
-        ignition_step_by_j[jid] = start_step + offset
-
-    # Defensive: the ignition node (distance 0) always burns.
-    if not fire_demand_by_j:
-        fire_demand_by_j[ignition] = float(fire_flow_per_node_lps)
-        ignition_step_by_j[ignition] = start_step
-
-    burning = sorted(fire_demand_by_j)
-    reached_radius_m = max(
-        (float(np.hypot(coordinates[j][0] - ox, coordinates[j][1] - oy)) for j in burning),
-        default=0.0,
-    )
-
-    # Structural damage leakage is not modelled. The env sums fire and leakage
-    # into ONE per-junction scalar and labels the total "fire"
-    # (fire_injected_total_lps, fire_flow_served_ratio), so with leakage
-    # "500 gpm per affected node" would not be literally what the scenario
-    # asks for. The two damage draws stay: they sit in the per-event RNG
-    # stream and are written out as metadata.
-    damage_fraction = float(rng.uniform(damage_fraction_range[0], damage_fraction_range[1]))
-    damage_onset_delay = int(rng.integers(
-        damage_onset_delay_range[0], damage_onset_delay_range[1] + 1
-    ))
-
-    peak_fire = float(sum(fire_demand_by_j.values()))
-    return {
-        "event_idx": int(event_idx),
-        "event_type": "fire_propagation",
-        "ignition_junction": ignition,
-        "footprint_junctions": burning,
-        "hydrant_junctions": burning,      # every burning node draws fire flow
-        "fire_demand_by_j": fire_demand_by_j,
-        "ignition_step_by_j": ignition_step_by_j,
-        "damage_fraction": damage_fraction,
-        "damage_onset_delay": damage_onset_delay,
-        "start_step": start_step,
-        "duration_steps": duration_steps,
-        "spread_rate_m_per_h": float(spread_rate_m_per_h),
-        "reached_radius_m": reached_radius_m,
-        "flow_per_junction_lps": float(fire_flow_per_node_lps),
-        "peak_fire_demand_lps": peak_fire,
-        "peak_leakage_demand_lps": 0.0,
-        "peak_total_demand_lps": peak_fire,
-    }
-
-
-def _fire_mult_at_step(rel_step: int, duration: int, sph: int) -> float:
-    """Compute fire fighting demand multiplier for a relative step.
-
-    Three-phase temporal profile:
-      Ramp-up:   first FIRE_RAMP_UP_HOURS, linear 0.0 -> 1.0
-      Sustained: middle, constant 1.0
-      Knockdown: last FIRE_KNOCKDOWN_HOURS, linear 1.0 -> FIRE_KNOCKDOWN_END_MULT
-
-    Phase durations are defined in physical hours and scaled by ``sph``
-    (steps-per-hour = 60 / dt_minutes) so the ramp/knockdown durations in
-    minutes stay constant across dt_minutes.
-
-    Duration-allocation rules (priority: knockdown > ramp > sustained):
-      duration_h >= ramp + knockdown (1.5 h):  normal 3-phase profile.
-      ramp <= duration_h < 1.5 h:              knockdown = min(1.0, 0.5*duration_h)
-                                                ramp = duration_h - knockdown
-                                                sustained may be empty.
-      duration_h < ramp (0.5 h):               pure triangle, linear up to 1.0
-                                                at the midpoint, linear down to
-                                                FIRE_KNOCKDOWN_END_MULT at the end.
-    """
-    if rel_step < 0 or rel_step >= duration:
-        return 0.0
-
-    t = rel_step / float(sph)                 # physical time since event start, hours
-    duration_h = duration / float(sph)        # event duration, hours
-    end_mult = FIRE_KNOCKDOWN_END_MULT
-
-    # Edge case: event shorter than the ramp -> pure triangle, peak at midpoint.
-    # 0 <= t < duration_h below, so every divisor is positive and frac is in [0, 1).
-    if duration_h < FIRE_RAMP_UP_HOURS:
-        mid = duration_h / 2.0
-        if t <= mid:
-            return t / mid                    # 0.0 -> 1.0
-        tail = duration_h - mid
-        frac = (t - mid) / tail
-        return 1.0 - frac * (1.0 - end_mult)  # 1.0 -> end_mult
-
-    # Short fire: re-allocate phases (knockdown gets priority).
-    if duration_h < FIRE_RAMP_UP_HOURS + FIRE_KNOCKDOWN_HOURS:
-        knockdown_h = min(FIRE_KNOCKDOWN_HOURS, duration_h / 2.0)
-        ramp_h = duration_h - knockdown_h
-    else:
-        ramp_h = FIRE_RAMP_UP_HOURS
-        knockdown_h = FIRE_KNOCKDOWN_HOURS
-
-    knockdown_start_h = duration_h - knockdown_h
-
-    if t >= knockdown_start_h:
-        # Linear from 1.0 at knockdown_start_h to end_mult at duration_h.
-        frac = (t - knockdown_start_h) / knockdown_h
-        return 1.0 - frac * (1.0 - end_mult)
-
-    if t < ramp_h:
-        # Linear from 0.0 at t=0 to 1.0 at t=ramp_h.
-        return t / ramp_h
-
-    return 1.0  # sustained
-
-
-def _add_event_demand(
-    result: Dict[int, Dict[str, float]],
-    event: Dict[str, Any],
-    horizon_steps: int,
-    dt_minutes: int = 60,
-    *,
-    per_node_ignition: bool = True,
-) -> Dict[int, Dict[str, float]]:
-    """Add one event's fire fighting demand into ``result[step][junction]``.
-
-    Phase durations scale with dt_minutes so physical ramp/knockdown times
-    are constant across timesteps. Profile per burning junction (3-phase):
-      0 .. FIRE_RAMP_UP_HOURS:               linear 0.0 -> 1.0 x peak
-      FIRE_RAMP_UP_HOURS .. (end - FIRE_KNOCKDOWN_HOURS):  1.0 x peak
-      last FIRE_KNOCKDOWN_HOURS:             linear 1.0 -> FIRE_KNOCKDOWN_END_MULT
-      beyond end:                            0.0
-
-    Every step in ``range(horizon_steps)`` gets a row (empty if nothing
-    burns). Folding all events into one dict with ``per_node_ignition=False``
-    gives the cross-event aggregate behind the metadata peak, which ramps
-    every node from the EVENT start; a fresh dict per event with the default
-    gives that burst's own request. Storing only its own contribution per
-    burst avoids double-counting where events share junctions: the
-    environment sums across bursts to get the aggregate.
-    """
-    sph = max(1, int(60.0 / dt_minutes))  # steps per hour
-    t_start = event["start_step"]
-    t_end = t_start + event["duration_steps"]
-
-    # PER-NODE IGNITION. Under the propagation model each node joins the
-    # fire when the front reaches it, so its ramp is measured from ITS OWN
-    # ignition step, not from the event start -- that is what makes the
-    # cluster grow over time instead of switching on at once. The event
-    # still ends together at t_end (one knockdown for the whole fire).
-    # Without `ignition_step_by_j` every node falls back to t_start.
-    ignition_by_j: Dict[str, int] = {}
-    if per_node_ignition:
-        ignition_by_j = event.get("ignition_step_by_j") or {}
-    for step in range(horizon_steps):
-        row = result.setdefault(step, {})
-        if t_start <= step < t_end:
-            for jid, val in event["fire_demand_by_j"].items():
-                j_start = int(ignition_by_j.get(jid, t_start))
-                if step < j_start:
-                    continue              # front has not arrived yet
-                j_duration = max(1, t_end - j_start)
-                fire_mult = _fire_mult_at_step(step - j_start, j_duration, sph)
-                row[jid] = row.get(jid, 0.0) + val * fire_mult
-
-    return result
-
-
-def _events_to_bursts(
-    events: List[Dict[str, Any]],
-    horizon_steps: int,
-    dt_minutes: int = 60,
-    required_pressure_m: float = 20.0,
-    minimum_pressure_m: float = 0.1,
-    pressure_exponent: float = 0.5,
-) -> List[Dict[str, Any]]:
-    """Convert events to burst format for the environment.
-
-    Each burst stores per_step_requested_lps containing only THIS event's
-    demand contribution.  The environment sums across active bursts at each
-    step, producing the correct aggregate without double-counting at shared
-    junctions.
-    """
-    bursts = []
-
-    for event in events:
-        t_start = event["start_step"]
-        duration = event["duration_steps"]
-        delay = event["damage_onset_delay"]
-        footprint = event["footprint_junctions"]
-        hydrant = event["hydrant_junctions"]
-
-        per_step_demand = {
-            s: d for s, d in _add_event_demand({}, event, horizon_steps, dt_minutes).items() if d
-        }
-
-        burst = {
-            "burst_id": f"e{event['event_idx']:02d}",
-            "event_type": "fire_cascade",
-            "junction_ids": footprint,
-            "hydrant_junction_ids": hydrant,
-            "t_start_step": t_start,
-            # t_end_step spans the horizon, but the per-step profile is
-            # authoritative (it ends at fire_fighting_end_step).
-            "t_end_step": horizon_steps,
-            "fire_fighting_end_step": t_start + duration,
-            "damage_onset_delay": delay,
-            "per_step_requested_lps": per_step_demand,
-            "requested_lps_by_junction": {
-                jid: event["fire_demand_by_j"].get(jid, 0.0)
-                for jid in footprint
-            },
-            "requested_total_lps": event["peak_total_demand_lps"],
-            "magnitude": {
-                "flow_per_junction_lps": event.get("flow_per_junction_lps", 0.0),
-                "damage_fraction": event["damage_fraction"],
-            },
-            "objective": {
-                "type": "pressure",
-                "required_pressure_m": float(required_pressure_m),
-                "minimum_pressure_m": float(minimum_pressure_m),
-                "pressure_exponent": float(pressure_exponent),
-            },
-        }
-        bursts.append(burst)
-
-    return bursts
-
-
-def _event_metadata(event: Dict[str, Any]) -> Dict[str, Any]:
-    """Extract metadata from a propagation event for storage."""
-    return {
-        "ignition_junction": event["ignition_junction"],
-        "n_burning_junctions": len(event["fire_demand_by_j"]),
-        "reached_radius_m": float(event["reached_radius_m"]),
-        "spread_rate_m_per_h": float(event["spread_rate_m_per_h"]),
-        "ignition_step_by_j": dict(event.get("ignition_step_by_j") or {}),
-        "flow_per_junction_lps": event.get("flow_per_junction_lps", 0.0),
-        "damage_fraction": event["damage_fraction"],
-        "start_step": event["start_step"],
-        "duration_steps": event["duration_steps"],
-        "peak_fire_demand_lps": event["peak_fire_demand_lps"],
-        "peak_leakage_demand_lps": event["peak_leakage_demand_lps"],
-        "peak_total_demand_lps": event["peak_total_demand_lps"],
-    }
 
 
 def _print_tier_stats(manifest: List[dict], split: str) -> None:

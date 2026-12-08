@@ -1,10 +1,9 @@
 """Continuous per-scenario severity, and the conveyance bound that reads it.
 
-TIER IS A CAP, NOT A SIZE. The corpus assigns a tier from
-``fire.tier_overrides.<t>.max_affected_nodes`` (1 / 3 / 5 burning junctions), and
-a fire knocked down before its front reaches the cap burns fewer. Every burning
-junction draws the same 31.5 L/s, so a fire's size is its burning count, which
-the tier only caps. Stratifying by tier alone mixes fires of different size.
+TIER IS WEATHER, NOT A SIZE. The corpus draws a tier as the day's fire-danger
+class (moisture and wind, ``fire.chain.tiers``), and where the fire starts and
+how long it spreads decide how much of the network it reaches. Stratifying by
+tier alone mixes fires of very different size.
 
 :func:`scenario_severity` reports the continuous quantity beside the ordinal one.
 
@@ -39,7 +38,7 @@ def scenario_severity(spec: Any) -> Dict[str, Any]:
     ``fire_end_step`` and ``fire_active_steps``.
 
     ``fire_end_step`` is the last step the PROFILE scripts, not the burst's
-    ``t_end_step``: every propagation burst is written with ``t_end_step: 288``,
+    ``t_end_step``: every burst is written with ``t_end_step: 288``,
     and reading it as the fire's end overstates every duration.
     """
     d = _as_dict(spec)
@@ -157,6 +156,11 @@ def conveyance_labels(specs: Iterable[Any], inp_path: str | Path,
     SO IT IS A NECESSARY CONDITION FOR SERVICE AND ONLY A HEURISTIC FOR
     SURVIVAL, deliberately loose in the safe direction. Never read
     "everything unlabelled is winnable".
+
+    ``fire.impacts`` are not counted. Leaks only add demand and pump outages only
+    remove supply, so leaving them out keeps a positive label sound and makes the
+    certificate looser still. The domestic demand of lost structures, which the
+    base term still counts, is the one opposite effect, and it is small.
     """
     cap = supply_capacity(inp_path)
     out: Dict[str, Any] = {}

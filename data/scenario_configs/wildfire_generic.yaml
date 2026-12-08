@@ -1,113 +1,91 @@
-# Generic Wildfire-Water System Failure Cascade Configuration
-# ===========================================================
+# Wildfire scenario template: the impact chain (wds/fire/chain.py, docs/fire_impact_chain.md)
+# =========================================================================================
 #
-# TEMPLATE for onboarding new networks. All network-specific parameters are
-# marked with AUTO-CALIBRATED comments — the onboarding script
-# (scripts/data/onboard_network.py) fills these in automatically.
+#   hazard    Behave SURFACE + SIZE: Rothermel spread for a Scott & Burgan fuel
+#             model, Anderson elliptical shape, point ignition, constant wind.
+#   exposure  services along each junction's pipe catchment; pump stations.
+#   damage    lost structures -> open services draining through their meters
+#             (emitters) and lost domestic demand; pump power loss near the front.
+#   response  engines draw the ISO needed fire flow at reached junctions.
 #
-# Network-independent parameters (physical constants, curriculum design)
-# have sensible defaults that work across networks.
-#
-# Network-agnostic scenario configuration for wildfire-water system failure cascades.
+# onboard_network.py fills the AUTO-CALIBRATED fields and writes
+# data/networks/<name>/scenario_config.yaml, which generate_scenarios.py reads.
+# Every other number is SOURCED (cited) or an ASSUMPTION to calibrate or sweep;
+# the defaults were set for morganfield.
 
-# AUTO-CALIBRATED: Set by onboard_network.py
-inp_path: null  # e.g., data/networks/my_network/network.inp
-
-# Service-pressure floor: set in env.yaml as `env.service_pressure_min_m`.
-# No per-junction calibration is performed.
+# AUTO-CALIBRATED
+inp_path: null
 
 episode:
-  # AUTO-CALIBRATED by onboard_network.py from pattern timestep and length.
-  # Default: 5-min control interval, 288 steps = 24h episode.
+  # AUTO-CALIBRATED from the pattern timestep and length.
   dt_minutes: 5
   horizon_steps: 288
 
 generation:
   n_train: 5000
   n_eval: 300
-  n_stress: 50  # optional stress-test split (harder tier distribution)
+  n_stress: 50
   seed: 42
 
 fire:
-  # ---------------------------------------------------------------------------
-  # SPATIAL DISTRIBUTION
-  # ---------------------------------------------------------------------------
-  # AUTO-CALIBRATED: Fraction-based footprint sizing (network-agnostic).
-  # 4-13% of network junctions affected per event.
-  junction_count_fraction_range: [0.04, 0.13]
-  spatial_model: graph_bfs
-
-  # BFS seeds are sampled uniformly at random from the set of valid
-  # junctions.
-
-  # ---------------------------------------------------------------------------
-  # FIREFIGHTING DEMAND
-  # ---------------------------------------------------------------------------
-  min_flow_per_junction_lps: 2.0    # ~32 GPM — minimal hydrant use
-  max_flow_per_junction_lps: 40.0   # ~634 GPM — heavy multi-hydrant neighborhood suppression
-  duration_range_hours: [4, 14]
-  # AUTO-CALIBRATED: Derived from episode_hours to ensure fires have at least
-  # 8 hours of episode remaining when they start.
-  # start_range_hours: [0, 16]  # Omitted — auto-derived from episode_hours
-
-  # ---------------------------------------------------------------------------
-  # STRUCTURAL DAMAGE LEAKAGE
-  # ---------------------------------------------------------------------------
-  # Network-independent: physical damage model.
-  damage_fraction_range: [0.2, 0.8]
-  damage_onset_delay_hours: [1, 3]
-  damage_persistent: true
-
-  # ---------------------------------------------------------------------------
-  # SEVERITY TIERS
-  # ---------------------------------------------------------------------------
-  # Network-independent: curriculum design (fraction-based).
-  tier_distribution: [0.50, 0.35, 0.15]
-  tier_capacity_thresholds: [0.70, 1.00]
-  tier_overrides:
-    1:
-      n_events_range: [1, 2]
-    2:
-      n_events_range: [2, 4]
-    3:
-      n_events_range: [3, 5]
-
-  # ---------------------------------------------------------------------------
-  # FIRE RATIO FLOORS AND CAPS
-  # ---------------------------------------------------------------------------
-  # Network-independent: expressed as fractions of fire_headroom_lps.
-  tier_fire_ratio_floors:
-    1: 0.40
-    2: 0.85
-    3: 1.25
-  tier_fire_ratio_caps:
-    1: 0.60
-    2: 1.05
-    3: 1.60
-  max_fire_ratio: 1.6
-
-  # AUTO-CALIBRATED: Set by onboard_network.py from pump curve analysis.
-  # If present, overrides the value computed by generate_scenarios.py.
-  # fire_headroom_lps: null
-
-  # ---------------------------------------------------------------------------
-  # PRESSURE-BASED DELIVERY MODEL
-  # ---------------------------------------------------------------------------
   delivery:
-    model: pdd
-    # Minimum zone requirement (14m residential, AWWA M22).
+    # Minimum zone requirement (14 m residential, AWWA M22).
     required_pressure_m: 14.0
     minimum_pressure_m: 0.1
     pressure_exponent: 0.5
-
-# NO HYDRANT LISTS: every CONSUMER (J-*) junction is a hydrant site and draws
-# fire_flow_per_node_lps when it burns.
-
-env_hints:
-  disable_epanet_controls: true
-  log_overrides: false
+  # Tier = fire-danger class of the day's weather (sets moisture and wind).
+  tier_distribution: [0.5, 0.35, 0.15]
+  # AUTO-CALIBRATED from pump curves; a reported diagnostic only.
+  fire_headroom_lps: null
+  chain:
+    # SOURCED: Scott & Burgan (2005) moisture scenarios (1-h,10-h,100-h,herb,woody).
+    # ASSUMPTION: the class each tier maps to, and the 20-ft wind ranges.
+    tiers:
+      1: {moisture: D3L3, wind_20ft_m_s: [1.0, 4.0]}
+      2: {moisture: D2L2, wind_20ft_m_s: [4.0, 8.0]}
+      3: {moisture: D1L1, wind_20ft_m_s: [8.0, 12.0]}
+    # ASSUMPTION: one fuel model per fire, by these weights. Morganfield's box
+    # is 62 % NB3 cropland, read as cured GR2 (docs/fire_spread_model.md §7.4),
+    # and hardwood stands as TL6. Set per site from LANDFIRE FBFM40. One fuel
+    # everywhere also burns urban and cropland a real fire would skip.
+    fuel_models: {GR2: 0.7, TL6: 0.3}
+    # ASSUMPTION: ignition uniform in the consumer bounding box grown by this.
+    ignition_buffer_m: 2000.0
+    ignition_hours: [0.0, 12.0]
+    # BehavePlus projects constant-weather growth over a burning period; growth
+    # stops after this (containment or weather change). ASSUMPTION: range.
+    spread_duration_hours: [2.0, 8.0]
+    damage:
+      # ASSUMPTION: P(structure lost | front reaches it). No local data; the
+      # dominant uncertainty of the chain, sweep it.
+      structure_loss_prob: 0.1
+      # ASSUMPTION: time from front arrival to plumbing failure.
+      structure_burn_hours: [0.5, 2.0]
+      # SOURCED: a destroyed home's open plumbing drains through its meter.
+      # AWWA C700 5/8-in meter: max 15 psi loss at its 20 gpm safe maximum
+      # operating capacity, so Q = 20 gpm sqrt(p / 15 psi) (2.5 L/s at 40 m).
+      service_flow_gpm: 20.0
+      service_loss_psi: 15.0
+      # SOURCED: 82 gal/person/day (USGS 2015 public-supply domestic use) x 2.5
+      # persons = 205 gal/day = 0.009 L/s. Services per junction = base/this.
+      # CHECK: on morganfield this implies ~9,800 services (87.9 L/s base);
+      # set it so the total matches the system's SDWIS connection count.
+      household_demand_lps: 0.009
+      # ASSUMPTION: crews close curb stops this long after the leak starts.
+      isolation_delay_hours: [2.0, 8.0]
+      # ASSUMPTION: the station's supply line burns within this distance;
+      # power is back this long after.
+      power_loss_buffer_m: 100.0
+      power_restore_hours: [4.0, 24.0]
+    response:
+      # SOURCED: ISO needed fire flow, 1-2 family dwellings > 100 ft apart = 500 gpm.
+      building_spacing_ft: 101.0
+      # ASSUMPTION: engines working hydrants at once (local department, no mutual aid).
+      engines: 3
+      # SOURCED: NFPA 1720 rural response (6 staff within 14 min, 80 %).
+      response_minutes: [8.0, 14.0]
+      # ASSUMPTION: how long one site draws fire flow.
+      site_hours: [1.0, 3.0]
 
 output:
   dir: null  # AUTO-CALIBRATED: data/networks/{name}/scenarios
-  index_name: scenarios_index.json
-  write_fire_manifest: true
