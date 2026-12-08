@@ -18,7 +18,7 @@ scripts. Project rules and conventions are in [NOTES.md](NOTES.md).
 flowchart LR
     subgraph P1["Data preparation"]
         direction TB
-        s1["<b>1. Network model</b><br/>WDSRD model with<br/>5 pumps, 7 PRVs,<br/>synthetic demand<br/><code>build_network_demand.py</code>"]
+        s1["<b>1. Network model</b><br/>WDSRD model with<br/>5 pumps, 7 PRVs,<br/>synthetic demand<br/><code>morganfield.inp</code>"]
         s2["<b>2. Fire scenarios</b><br/>5000 train · 300 eval<br/>50 stress<br/><code>generate_scenarios.py</code>"]
         s3["<b>3. Data checks</b><br/><code>preflight_data.py</code>"]
         s1 --> s2 --> s3
@@ -51,13 +51,9 @@ identification comes from the `salhab_netmatch` matching of WDSRD models to KyGI
 lines. `scripts.common.NETWORKS` is a closed set holding only `morganfield`, and every
 config-resolution path rejects any other network name.
 
-- `data/inp/morganfield.inp`: the published WDSRD export.
-- `data/inp/morganfield_bare.inp`: the passive skeleton with synthetic demand written in.
-  `netprep.passive_model` removes every pump, valve and control and the raw-water intake;
-  a pump or valve whose flange nodes coincide is contracted to one junction, one whose
-  ends lie apart is bridged by an open pipe, so no demand node is lost. Tanks stay.
+- `data/inp/morganfield.inp`: the published WDSRD export, kept as the source record.
 - `data/networks/morganfield/morganfield.inp`: the actuated model the environment runs,
-  with 12 actuators described in `actuator_spec.yaml` beside it (5 pumps and 7 PRVs, two
+  with its synthetic demand written in and 12 actuators described in `actuator_spec.yaml` beside it (5 pumps and 7 PRVs, two
   of them held-closed isolators outside the action space; its `verified:` block records
   the band check over the 24 h cycle). Episodes start with the tanks full. The actuator
   design is produced outside this repository (see *Replacing the actuator design*).
@@ -68,22 +64,16 @@ between (`MA_*`, `MB_*`).
 
 ## Demand
 
-`netprep/` ports the network and demand code (`cl_wdn`) of the sibling research
-repository `salhab_tunable` with its RNG streams preserved, so for the same categories it
-reproduces that repository's generator bit for bit. The generator is a top-down
-cyclostationary NORTA model (Kossieris et al. 2019) with skewed-Gaussian category shapes
-of SIMDEUM lineage, per-node phase jitter, log-normal AR(1) noise and a CV aggregation
-scaling law: 288 steps of 5 minutes, seed 0, base demand reallocated by pipe length over
-every junction with the system total conserved. The shipped demand takes its categories
-(residential, commercial, industrial) from `data/fireflow/classes_morganfield.json`
-(`--category-map-dir`) instead of the generator's own draw.
-
-The realisation is keyed to the network name through `zlib.crc32`, and the name that
-reproduces `salhab_tunable`'s realisation is its id `Network-KY3`, not the local slug: resolve
-names through `netprep.tunable_id()` (`netprep.load()` does this).
-`scripts/data/build_network_demand.py` writes one 288-point pattern per junction plus base
-demands into the `.inp` and verifies them through WNTR. `tests/test_netprep.py` checks
-parity against `../salhab_tunable` when that repository sits beside this one.
+The demand is fixed data: base demands and one 288-point, 5-minute pattern per junction,
+written into `data/networks/morganfield/morganfield.inp`. It is one realisation of the
+synthetic generator of the sibling research repository `salhab_tunable` (`cl_wdn`, keyed
+to `Network-KY3`, seed 0): a top-down cyclostationary NORTA model (Kossieris et al. 2019)
+with skewed-Gaussian category shapes of SIMDEUM lineage, per-node phase jitter,
+log-normal AR(1) noise and a CV aggregation scaling law, with base demand reallocated by
+pipe length over every junction and the system total conserved. The categories
+(residential, commercial, industrial) come from `data/fireflow/classes_morganfield.json`.
+`data/networks/morganfield/network_provenance.json` records the generation (seed,
+category mix, totals and hashes); this repository does not regenerate it.
 
 ## Fire scenarios
 
@@ -156,14 +146,13 @@ share a machine, cap their thread pools with `OMP_NUM_THREADS=2` and
 ## Repository layout
 
 ```
-netprep/            network stripping (passive_model) and synthetic demand
 wds/envs/           env.py (WDSEnv, make_env), epanet_control.py, continuous.py,
                     catalog.py, mask.py, vector_env.py, observation helpers
 wds/scenarios/      scenario specs, JSONL libraries, severity labels
 rl/                 MLP/GNN actor-critics, PPO losses, rollout buffer and GAE
 scripts/            trainers, evaluators, common.py (network pin, config resolution,
                     hashing, fingerprints), config loader, EPS helpers, run logging
-scripts/data/       demand, onboarding, scenario generation and severity labels, action
+scripts/data/       onboarding, scenario generation and severity labels, action
                     catalogs and specs, fire-flow capacity, per-scenario baselines,
                     preflight
 scripts/validation/ reward-config check, feasibility gate, solver stress test
@@ -171,7 +160,7 @@ scripts/analysis/   post-run diagnostics and paired comparisons
 figures/            fig1/, fig2/ (simulation helpers), fig3/, fig_panel/ (fig3's hydraulics
                     cache), anim/, rl/ (multi-discrete run figures),
                     common.py, assets/ (actuator glyphs)
-data/inp/           published model and skeleton with demand
+data/inp/           published WDSRD model
 data/fireflow/      fire-flow capacity theory, demand classes, EPANET capacity sweep
 data/scenario_configs/  fire-scenario templates
 data/networks/morganfield/   actuated model, actuator_spec.yaml, scenario_config.yaml
@@ -179,7 +168,6 @@ data/networks/morganfield/   actuated model, actuator_spec.yaml, scenario_config
                     continuous c*_ and h1_*, baseline configs
     specs/          observation map, action catalogs, graph spec, continuous action specs
     scenarios/      train/, eval/, stress/
-data/pump_prv_networks/  six other WDSRD pump+PRV networks with demand (not loaded)
 docs/, references/  fire-spread model design note; reference papers
 tests/              pytest suite
 ```
@@ -193,7 +181,6 @@ are unchanged; `--force` redoes it.
 ```bash
 python scripts/data/preflight_data.py                     # data and contract checks
 python scripts/validation/validate_reward_config.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml
-python scripts/data/build_network_demand.py --category-map-dir data/fireflow   # -> data/inp/morganfield_bare.inp
 python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml
 python scripts/data/label_scenario_severity.py -n morganfield   # scenario_severity.json per split
 python scripts/data/compute_scenario_baselines.py --network morganfield   # train labels; continuous configs need them

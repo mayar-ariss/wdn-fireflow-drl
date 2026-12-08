@@ -45,14 +45,13 @@ fr-eval = "scripts.eval_policy:main"
 fr-baselines = "scripts.eval_baselines:main"
 fr-preflight = "scripts.data.preflight_data:main"
 fr-generate-scenarios = "scripts.data.generate_scenarios:main"
-fr-build-networks = "scripts.data.build_network_demand:main"
 
 [tool.setuptools]
 package-dir = {"" = "."}
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["rl*", "wds*", "scripts*", "netprep*"]
+include = ["rl*", "wds*", "scripts*"]
 
 [tool.pyright]
 venvPath = "."

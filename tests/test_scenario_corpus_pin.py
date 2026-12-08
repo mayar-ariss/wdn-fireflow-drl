@@ -110,16 +110,25 @@ def test_every_shipped_run_config_resolves_to_its_own_corpus(cfg_path):
         assert f"/networks/{net}/" in p.as_posix(), (cfg_path, split, p)
 
 
+def test_pin_accepts_the_shipped_network_and_rejects_foreign():
+    from scripts.common import NETWORKS as PINNED, network_name_from_inp
+    assert set(PINNED) == set(NETS)
+    for name in NETS:
+        assert network_name_from_inp(f"data/inp/{name}.inp") == name
+    with pytest.raises(ValueError):
+        network_name_from_inp("data/inp/ky10.inp")
+
+
 # =========================================================================
 # design fingerprint -- the paired comparison must be on ONE physical model
 # =========================================================================
 
 def test_design_fingerprint_separates_two_designs_of_one_network():
-    """The shipped morganfield design and the bare model it was placed on must not
-    hash alike.
+    """The shipped morganfield design and the published WDSRD model must not hash
+    alike.
 
-    They are the same network with the same demand and differ in their installed
-    design, which is exactly the difference the reward fingerprint cannot see.
+    They are the same network with different installed devices, which is exactly
+    the difference the reward fingerprint cannot see.
     """
     from scripts.common import design_fingerprint, design_mismatch
 
@@ -128,7 +137,7 @@ def test_design_fingerprint_separates_two_designs_of_one_network():
     assert a.startswith("inp:")
     assert design_mismatch(a, a) is None
 
-    other = {"inp_path": "data/inp/morganfield_bare.inp"}
+    other = {"inp_path": "data/inp/morganfield.inp"}
     b = design_fingerprint(other)
     assert b.startswith("inp:")
     msg = design_mismatch(a, b)
@@ -151,7 +160,7 @@ def test_reward_fingerprint_cannot_see_the_design():
     from scripts.common import design_fingerprint, reward_fingerprint
 
     base = {"in_band_bonus_weight": 2.0, "fire_reward_weight": 10.0}
-    one = dict(base, inp_path="data/inp/morganfield_bare.inp")
+    one = dict(base, inp_path="data/inp/morganfield.inp")
     two = dict(base, inp_path="data/networks/morganfield/morganfield.inp")
     assert reward_fingerprint(one) == reward_fingerprint(two)      # blind
     assert design_fingerprint(one) != design_fingerprint(two)      # not blind

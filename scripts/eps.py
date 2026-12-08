@@ -36,12 +36,11 @@ def real_junctions(wn) -> list[str]:
     """The real ``J-*`` service junctions — the nodes the band is scored on.
 
     Everything else in these KYPIPE models is an ASSEMBLY FLANGE, not a service point.
-    On morganfield the non-``J-`` junctions are exactly 5 ``I-Pump-*``, i.e. the
-    inlet flanges of the pump assemblies that :func:`netprep.passive_model` strips
-    (on other WDSRD models, also the air-valve and valve assembly flanges
-    ``I-AV-*`` / ``O-AV-*`` / ``I-V-*``). Holding a service band at a pump's suction
-    flange is not a meaningful requirement: on the bare model those five read -3.0 to
-    -0.04 m because no pump feeds them.
+    In the published morganfield model the non-``J-`` junctions are exactly 5
+    ``I-Pump-*``, i.e. the inlet flanges of its pump assemblies (on other WDSRD
+    models, also the air-valve and valve assembly flanges ``I-AV-*`` / ``O-AV-*`` /
+    ``I-V-*``). Holding a service band at a pump's suction flange is not a
+    meaningful requirement.
 
     TWO THINGS ABOUT THIS RULE ARE EASY TO GET WRONG:
 

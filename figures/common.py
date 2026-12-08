@@ -322,7 +322,7 @@ def floor_anchored_norm(field, center=P_MIN):
     RdBu is DIVERGING: its midpoint must sit where the polarity actually flips (the
     floor), not at the arithmetic middle of the range, which means nothing. Symmetric
     and unclipped so colour reads directly as below-floor against above-floor and the
-    full span of the passive field is visible.
+    full span of the pressure field is visible.
     """
     from matplotlib.colors import Normalize
     f = np.asarray(field, dtype=float)
