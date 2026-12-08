@@ -129,7 +129,7 @@ def input_paths() -> list[Path]:
         paths += [nd / f"{net}.inp", nd / "actuator_spec.yaml",
                   nd / "configs" / "env.yaml",
                   nd / "scenarios" / "eval" / "scenarios.jsonl",
-                  ROOT / "data" / "inp" / f"{net}_bare.inp"]
+                  ROOT / "data" / "inp" / f"{net}.inp"]
     return [p for p in paths if p.is_file()]
 
 
@@ -171,11 +171,11 @@ def col_a(net: str, store: Store) -> dict:
     # <host>_B, so the device link's own midpoint is the SPLIT POINT along the
     # pipe (the riser PRVs sit at 95 %), not the pipe's middle. Resolve the host
     # from the device id (PU_P-151 -> P-151, PRV_P-127_B -> P-127) against the
-    # BARE model, whose pipes are the unsplit edges, and take the midpoint of
-    # that edge's original endpoints. Every such endpoint still exists in the
-    # shipped model, so the coordinate table is the same one.
-    bare_wn = wntr.network.WaterNetworkModel(
-        str(ROOT / "data" / "inp" / f"{net}_bare.inp"))
+    # published WDSRD model, whose pipes are the unsplit edges, and take the
+    # midpoint of that edge's original endpoints. Every such endpoint still
+    # exists in the shipped model, so the coordinate table is the same one.
+    raw_wn = wntr.network.WaterNetworkModel(
+        str(ROOT / "data" / "inp" / f"{net}.inp"))
 
     def host_mid(link_name):
         host = link_name.split("_", 1)[1] if "_" in link_name else link_name
@@ -183,12 +183,12 @@ def col_a(net: str, store: Store) -> dict:
         while "_" in cands[-1]:
             cands.append(cands[-1].rsplit("_", 1)[0])
         for h in cands:
-            if h in bare_wn.pipe_name_list:
-                lk = bare_wn.get_link(h)
+            if h in raw_wn.pipe_name_list:
+                lk = raw_wn.get_link(h)
                 a, b = coords.get(lk.start_node_name), coords.get(lk.end_node_name)
                 if a is not None and b is not None:
                     return 0.5 * (np.asarray(a, float) + np.asarray(b, float))
-        print(f"    WARNING {net}/{link_name}: host pipe not in the bare model, "
+        print(f"    WARNING {net}/{link_name}: host pipe not in the published model, "
               "falling back to the device link's own midpoint")
         return link_mid(link_name)
 
@@ -224,7 +224,7 @@ def col_a(net: str, store: Store) -> dict:
         return np.asarray(rows, dtype=float).reshape(-1, 2) if rows else np.zeros((0, 2))
 
     store.put(f"{K}/pump_xy", _arr(pump_xy), "EPSG:3089 US survey feet",
-              "midpoint of each PUMP's HOST EDGE (the unsplit bare-model pipe)")
+              "midpoint of each PUMP's HOST EDGE (the unsplit published-model pipe)")
     store.put(f"{K}/prv_xy", _arr(prv_xy), "EPSG:3089 US survey feet",
               "midpoint of each ZONE PRV's host edge (isolating PRVs excluded)")
     store.put(f"{K}/isolator_xy", _arr(iso_xy), "EPSG:3089 US survey feet",

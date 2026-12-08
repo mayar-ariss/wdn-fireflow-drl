@@ -1,15 +1,16 @@
-"""Figure 1 panel (a): the shipped network, its demand, and its bare pressure field.
+"""Figure 1 panel (a): the shipped network, its demand, and its pressure field.
 
 A 1-row x 3-column panel, one row per shipped network, in the visual language of
 ``../salhab_tunable``'s Figure 1:
 
-  col 0  TOPOLOGY   pipes in navy over a desaturated satellite basemap (reproject
-                    EPSG:3089 -> Web Mercator; Esri -> Google tiles), fixed-head
-                    sources as black squares, ground-distance scale bar. Titled with
-                    the real town each system serves (salhab_netmatch identification),
-                    size in the subtitle. Same machinery as that repo's fig1a.
-  col 1  DEMAND     per-node 5-min demand traces over 24 h, coloured by demand
-                    category, log ordinate. Same construction as its fig1c column 1.
+  col 0  TOPOLOGY   pipes, pumps and valves in navy over a desaturated satellite
+                    basemap (reproject EPSG:3089 -> Web Mercator; Esri -> Google
+                    tiles), fixed-head sources as black squares, ground-distance
+                    scale bar. Titled with the real town each system serves
+                    (salhab_netmatch identification), size in the subtitle.
+  col 1  DEMAND     per-node 5-min demand traces over 24 h (base x pattern x
+                    multiplier, as baked into the shipped .inp), coloured by demand
+                    category, log ordinate.
   col 2  PRESSURE   DDA gauge-pressure heatmap over REAL "J-*" junctions only,
                     nodes sorted by mean pressure, diverging RdBu anchored on the
                     service floor (``figures.common.P_MIN``), so white reads as
@@ -18,24 +19,23 @@ A 1-row x 3-column panel, one row per shipped network, in the visual language of
                     and its OWN colorbar beside it, following figS1. Colours are not
                     comparable across rows.
 
-The pressure field is the BARE SKELETON — ``data/inp/<name>_bare.inp``, every pump
-and valve stripped, tanks retained — which is the baseline this package reports.
-Tank levels INTEGRATE over the 288-step EPS, so storage draws down.
+The pressure field is the SHIPPED MODEL ``data/networks/<name>/<name>.inp`` solved
+as written: pumps and PRVs at their design settings, tanks starting full as in the
+environment. Tank levels INTEGRATE over the 288-step EPS, so storage draws down.
 
-The solve is DEMAND-DRIVEN (DDA), matching salhab_tunable's fig1c, so infeasibility
-shows as negative pressure rather than being clipped — the panel shows the
-SPAN of the passive field.
+The model's own options make the solve DEMAND-DRIVEN (DDA), so infeasibility shows
+as negative pressure rather than being clipped.
 Nodes with placeholder coordinates are excluded from the extent, the pipes and the
 source markers so bad coordinates cannot collapse a panel. The pressure column is
 restricted to real "J-*" junctions: assembly-flange pseudo-nodes are not service
 points, and one stamped at a fictitious elevation would stretch the colour scale.
-The demand column keeps every demand-carrying node, since that is what the
-generator actually produces.
+The demand column keeps every demand-carrying node.
 
 Run:  python figures/fig1/make_fig1a.py
 """
 from __future__ import annotations
 
+import json
 import sys
 import time
 import warnings
@@ -55,57 +55,44 @@ import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection
 from matplotlib.lines import Line2D
 
-import netprep
 from figures import common as C
 
 HERE = Path(__file__).resolve().parent
 from scripts.common import NETWORKS as _NETWORKS  # noqa: E402
 NETWORKS = sorted(_NETWORKS)
-DT_SECONDS, DURATION_H, SEED = 300.0, 24.0, 0
+TOWNS = {"morganfield": "Morganfield"}
+DT_SECONDS, DURATION_H = 300.0, 24.0
 LBL, TTL = 13, 15
 
 
 def load_case(name):
-    """Array network + demand series + (n_nodes, T) bare-skeleton pressure field."""
+    """Shipped model + its (n_demand_nodes, T) demand + categories + (n_J, T) pressure."""
     import wntr
 
-    import dataclasses
-
-
-    # The load the SHIPPED model carries ([OPTIONS] DEMAND MULTIPLIER, 1.0 on
-    # morganfield), applied to the demand column AND the EPANET solve below.
-    mult = float(wntr.network.WaterNetworkModel(
-        str(ROOT / "data" / "networks" / name / f"{name}.inp")
-    ).options.hydraulic.demand_multiplier or 1.0)
-
-    net = netprep.reallocate_demand_by_length(netprep.load(name))
-    net = dataclasses.replace(net, demand_multiplier=float(mult))
-    # CAPACITY-CLASS categories: the shipped demand is
-    # built from data/fireflow/classes_<net>.json (theoretical fire-flow
-    # capacity bins), overriding the Dirichlet draw exactly as
-    # build_network_demand.py --category-map-dir does (flanges -> residential).
-    cats = netprep.assign_categories(net, seed=SEED)
-    _clsf = ROOT / "data" / "fireflow" / f"classes_{name}.json"
-    if _clsf.exists():
-        import json as _json
-        _cmap = _json.loads(_clsf.read_text(encoding="utf-8"))
-        cats = {k: _cmap.get(k, "residential") for k in cats}
-    ds = netprep.generate_demand(net, dt_seconds=DT_SECONDS, duration_hours=DURATION_H,
-                                 categories=cats,
-                                 seed=SEED)
-    inp = ROOT / "data" / "inp" / f"{name}_bare.inp"
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        wn = wntr.network.WaterNetworkModel(str(inp))
-        # TANKS START FULL: the env and the shipped .inp start tanks at max_level,
-        # and this panel must not disagree. The bare model's tank levels sit
-        # 3.05 / 6.10 / 7.62 m below their maxima, so without this the pressure
-        # column shows a day that starts part-drained from a state nothing in this
-        # package chose.
-        for _t in wn.tank_name_list:
-            _tank = wn.get_node(_t)
-            _tank.init_level = float(_tank.max_level)
-        wn.options.hydraulic.demand_multiplier = float(mult)
+        wn = wntr.network.WaterNetworkModel(
+            str(ROOT / "data" / "networks" / name / f"{name}.inp"))
+    mult = float(wn.options.hydraulic.demand_multiplier or 1.0)
+    T = int(round(DURATION_H * 3600.0 / DT_SECONDS))
+
+    # DEMAND exactly as the model carries it: base x pattern x multiplier per step.
+    t = np.arange(T) * DT_SECONDS
+    rows, ids = [], []
+    for j in wn.junction_name_list:
+        d = np.array([wn.get_node(j).demand_timeseries_list.at(s, multiplier=mult)
+                      for s in t])
+        if d.any():
+            rows.append(d)
+            ids.append(j)
+    # CAPACITY-CLASS categories (data/fireflow/classes_<net>.json, theoretical
+    # fire-flow capacity bins); nodes absent from the map (flanges) are residential.
+    clsf = ROOT / "data" / "fireflow" / f"classes_{name}.json"
+    cmap = json.loads(clsf.read_text(encoding="utf-8")) if clsf.exists() else {}
+    cats = [cmap.get(j, "residential") for j in ids]
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
         # Pin the EPANET scratch prefix. Without one WNTR writes `temp.inp/.bin/.rpt`
         # into the CWD, so two of these running at once -- or one running beside
         # another solve -- clobber each other's hydraulics file. That surfaces as
@@ -114,22 +101,18 @@ def load_case(name):
         # they are.
         _pre = os.path.join(tempfile.gettempdir(), f"fig1a_{name}_{os.getpid()}")
         res = wntr.sim.EpanetSimulator(wn).run_sim(file_prefix=_pre)
-    P = res.node["pressure"]
-    T = int(round(DURATION_H * 3600.0 / DT_SECONDS))
-    # Map EPANET junction pressures onto the array node order; sources -> NaN.
     # REAL "J-*" junctions only: assembly-flange pseudo-nodes are not service
     # points, and one stamped at a fictitious elevation reports fictitious gauge
     # pressure that stretches the colour scale and washes out the panel.
-    field = np.full((net.n_nodes, T), np.nan)
-    cols = set(P.columns)
-    for i, nid in enumerate(net.node_ids):
-        if nid in cols and not net.source_mask[i] and str(nid).startswith("J-"):
-            field[i] = P[nid].values[:T]
-    return net, ds, field, set(wn.tank_name_list)
+    J = [j for j in wn.junction_name_list if j.startswith("J-")]
+    field = res.node["pressure"][J].values[:T].T
+    return wn, np.asarray(rows), cats, field
 
 
-def draw_topology(ax, net, town, pnm_retry, tank_ids=()):
-    Cxy = np.asarray(net.coordinates, dtype=float)
+def draw_topology(ax, wn, town, pnm_retry):
+    nodes = wn.node_name_list
+    idx = {nid: i for i, nid in enumerate(nodes)}
+    Cxy = np.array([wn.get_node(nid).coordinates for nid in nodes], dtype=float)
     valid = C.valid_mask(Cxy)
     W = C.to_web_mercator(Cxy)
     ext = C.square_extent(W[valid, 0], W[valid, 1])
@@ -138,9 +121,10 @@ def draw_topology(ax, net, town, pnm_retry, tank_ids=()):
     if src is None:
         pnm_retry.append((ax, ext))
 
-    en = np.asarray(net.edge_nodes)
+    en = np.array([(idx[lk.start_node_name], idx[lk.end_node_name])
+                   for _, lk in wn.links()])
     edge_ok = valid[en[:, 0]] & valid[en[:, 1]]
-    n = net.n_nodes
+    n = len(nodes)
     lw = 0.7 if n < 400 else (0.45 if n < 1500 else 0.25)
     ax.add_collection(LineCollection(W[en[edge_ok]], colors=C.PIPE_COLOR, linewidths=lw,
                                      zorder=2))
@@ -148,10 +132,8 @@ def draw_topology(ax, net, town, pnm_retry, tank_ids=()):
     # A RESERVOIR is a solid square; a TANK is a capsule (see figures.common).
     # Keeping them distinct here matches the cycle
     # animation, so the same object never draws two different ways.
-    tank_ids = set(tank_ids or ())
-    src_mask = np.asarray(net.source_mask) & valid
-    is_tank = np.array([str(nid) in tank_ids for nid in net.node_ids]) & src_mask
-    is_res = src_mask & ~is_tank
+    is_tank = np.array([nid in set(wn.tank_name_list) for nid in nodes]) & valid
+    is_res = np.array([nid in set(wn.reservoir_name_list) for nid in nodes]) & valid
     ax.scatter(W[is_res, 0], W[is_res, 1], marker="s", s=18, c=C.SOURCE_COLOR,
                edgecolors="black", linewidths=0.3, zorder=4)
     if is_tank.any():
@@ -163,16 +145,17 @@ def draw_topology(ax, net, town, pnm_retry, tank_ids=()):
     C.add_scale_bar(ax, C.mercator_m_per_unit((ext[1] + ext[3]) / 2.0))
     ax.text(0.5, 1.055, town, transform=ax.transAxes, ha="center", va="bottom",
             fontsize=TTL)
+    n_j = sum(j.startswith("J-") for j in wn.junction_name_list)
+    n_prv = sum(wn.get_link(v).valve_type == "PRV" for v in wn.valve_name_list)
     ax.text(0.5, 1.006,
-            f"{int((~np.asarray(net.source_mask)).sum())} junctions, {net.n_edges} pipes",
+            f"{n_j} junctions, {wn.num_pipes} pipes, {wn.num_pumps} pumps, {n_prv} PRVs",
             transform=ax.transAxes, ha="center", va="bottom", fontsize=9, color="0.30")
 
 
-def draw_demand(ax, ds):
-    demand = np.asarray(ds.demand) * 1000.0          # m3/s -> L/s
-    cats = list(ds.categories)
+def draw_demand(ax, demand, cats):
+    demand = np.asarray(demand) * 1000.0             # m3/s -> L/s
     T = demand.shape[1]
-    t = np.arange(T) * ds.dt_seconds / 3600.0
+    t = np.arange(T) * DT_SECONDS / 3600.0
     rng = np.random.default_rng(0)
     idx = np.arange(demand.shape[0])
     if idx.size > 350:
@@ -241,12 +224,11 @@ def main():
                              squeeze=False,
                              gridspec_kw=dict(width_ratios=[1.0, 1.0, 1.15]))
     retry = []
-    for r, (name, net, ds, field, tanks) in enumerate(cases):
-        town = netprep.NETWORKS[name]["town"]
-        draw_topology(axes[r, 0], net, town, retry, tanks)
-        draw_demand(axes[r, 1], ds)
+    for r, (name, wn, demand, cats, field) in enumerate(cases):
+        draw_topology(axes[r, 0], wn, TOWNS[name], retry)
+        draw_demand(axes[r, 1], demand, cats)
         draw_pressure(axes[r, 2], field, fig)
-        print(f"  {name}: drawn ({net.n_nodes} nodes, {net.n_edges} edges)")
+        print(f"  {name}: drawn ({wn.num_nodes} nodes, {wn.num_links} links)")
 
     # tile fetches are flaky (intermittent egress timeouts): retry in rounds so a
     # transient outage cannot leave a grey panel a later minute would have served

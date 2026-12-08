@@ -279,15 +279,14 @@ def configure_logging(level: int = logging.INFO) -> None:
 
 # ---------------------------------------------------------------------------
 # Network pin: this package ships a CLOSED SET of Kentucky WDSRD networks
-# (de-anonymised via salhab_netmatch; see netprep.network.NETWORKS for the
-# town / PWSID / WDSRD-id provenance of each):
+# (de-anonymised via salhab_netmatch; network_provenance.json in each network
+# directory records its town / PWSID / WDSRD id):
 #
 #     morganfield   Morganfield Water Works, Union Co.          ky3
 #
 # Every config-resolution chokepoint below rejects paths that reference any
 # network outside this set. Widening the set is a deliberate act: add the
-# entry to netprep.network.NETWORKS, drop the raw .inp in data/inp/, and add
-# the name here. Paths outside data/networks/ (e.g. pytest tmp fixtures) are
+# network's data/networks/<name>/ directory and the name here. Paths outside data/networks/ (e.g. pytest tmp fixtures) are
 # not policed.
 # ---------------------------------------------------------------------------
 NETWORKS = frozenset({"morganfield"})
@@ -479,17 +478,15 @@ def network_name_from_inp(inp_path: str | Path) -> str:
 
     Examples:
         ``data/inp/morganfield.inp``         -> ``morganfield``
-        ``data/inp/morganfield_bare.inp``    -> ``morganfield``
         ``data/inp/morganfield_s00053.inp``  -> ``morganfield``
 
-    The function strips known suffixes (``_bare``, ``_demand``, ``_clean``,
+    The function strips known suffixes (``_demand``, ``_clean``,
     ``_sigmen``, ``_s\\d+``, ``.inp``)
     and then applies the positive network pin: any stem outside
     :data:`NETWORKS` (case-insensitive) is rejected.
     """
     import re
-    stem = Path(inp_path).stem                       # e.g. "morganfield_bare"
-    stem = re.sub(r"_bare$", "", stem, flags=re.I)    # strip "_bare"
+    stem = Path(inp_path).stem                       # e.g. "morganfield_s00053"
     stem = re.sub(r"_demand$", "", stem, flags=re.I)  # strip "_demand"
     stem = re.sub(r"_clean$", "", stem, flags=re.I)   # strip "_clean"
     stem = re.sub(r"_sigmen$", "", stem, flags=re.I)  # strip "_sigmen"

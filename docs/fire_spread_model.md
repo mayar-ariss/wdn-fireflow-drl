@@ -155,7 +155,6 @@ This is importance sampling, so stamp the acceptance rate and the weights. FSim 
 7. **Hydrant activation:** dispatch delay, residence time, and the cap on concurrent hydrants.
 8. **Coverage and hold-out:** the per-hydrant minimum N; eval/stress hold-out by ignition region and/or weather year; whether stress gets a harder tail.
 9. **Domain:** a 2 or 5 km buffer, the resolution, and where structure data come from beyond netmatch.
-10. **Network pin:** whether to widen it to the networks stored in `data/pump_prv_networks/` (ky6, ky9, ky10, ky11, ky12, ky15), and for those networks native WDSRD actuators vs the bare skeleton (the published model with every pump, valve and control stripped by `netprep.network.passive_model`).
 
 ## 8. Staged plan (smallest first, all on morganfield)
 0. **Fetch and measure.** Cache the inputs. Tabulate FBFM40 in developed cells and at building centroids. Check whether Kentucky FPA-FOD points are finer than PLSS sections.
@@ -171,7 +170,7 @@ This is importance sampling, so stamp the acceptance rate and the weights. FSim 
 3. **RL problem.** Run a do-nothing bar on the trial corpus, and compare survival and band deficit with the circular corpus.
 4. **Tests.** Split `test_fire_propagation.py` by model, and add tests for arrival determinism and filled `tier`/`ignition_junction`.
 5. **Other networks, only if the pin widens.** Prerequisites:
-   - the three pin edits (`NETWORKS` in `netprep/network.py` lists only ky3; `data/inp` and `data/fireflow` hold only morganfield);
+   - the pin edit (`NETWORKS` in `scripts/common.py` lists only morganfield; `data/inp` and `data/fireflow` hold only morganfield);
    - an external `.inp` plus an `actuator_spec.yaml` with rated duty and a `verified:` block;
    - onboarding and the catalog and continuous-spec builders (fire sites do not need `theoretical_fireflow.py`).
 

@@ -4,8 +4,7 @@ Deep reinforcement learning control of one Kentucky water distribution network (
 `ky3`) under wildfire fire-flow demand. EPANET, driven through WNTR's toolkit, simulates a 24 h day at 5-minute
 control steps; a PPO agent (JAX/Flax) commands the pump speeds and PRV setpoints of a shipped pump + PRV design, on
 a multi-discrete or a continuous action track, and is scored against the do-nothing operation of that design on a
-fixed corpus of generated fire scenarios. Code: `netprep/` (demand and bare-model port), `wds/` (environment,
-scenario specs), `rl/` (PPO, networks), `scripts/` (data pipeline, training, evaluation), `figures/`, `tests/`.
+fixed corpus of generated fire scenarios. Code: `wds/` (environment, scenario specs), `rl/` (PPO, networks), `scripts/` (data pipeline, training, evaluation), `figures/`, `tests/`.
 Data lives under `data/`; the trainers write to `runs/morganfield/` and create it when missing.
 
 ## 1. Scope and the network pin
@@ -16,34 +15,27 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
 - The pin checks membership; agreement is separate. `resolve_scenario_path` derives the corpus from the config's own
   `env.inp_path` and raises when an explicit `scenarios.<split>_path` names another network; `resolve_labels_path`
   does the same for `labels_path`. Route every corpus and label read through them.
-- Widening takes three edits (an entry in `netprep.network.NETWORKS`, the raw `.inp` in `data/inp/`, the name in
-  `scripts.common.NETWORKS`) plus entries in the per-network tables: `build_catalog_v11.py` (`NETWORKS`,
+- Widening takes the name in `scripts.common.NETWORKS` and the network's `data/networks/<name>/` directory, plus
+  entries in the per-network tables: `build_catalog_v11.py` (`NETWORKS`,
   `KNOWN_ISOLATORS`), `theoretical_fireflow.py`, `compute_scenario_baselines.py` (`DEFAULT_POSTURE_DELTA`) and the
   network tuples in `tests/`.
-- `data/pump_prv_networks/` (ky6, ky9, ky10, ky11, ky12, ky15; `scripts/data/build_pump_prv_networks.py`, from
-  `../salhab_netmatch`) sits outside the pin: stored data with assigned demand, loaded by nothing in the training stack.
 
 ## 2. Network model and data
 
-- `data/inp/morganfield.inp` is the raw WDSRD export. `data/inp/morganfield_bare.inp` is the bare skeleton written by
-  `scripts/data/build_network_demand.py` through `netprep.passive_model`: every pump, valve and control removed,
-  collocated flange pairs contracted, separated pairs bridged as open pipe, no demand node deleted, tanks kept as
-  tanks (`--keep-actuators` writes `<name>_demand.inp`, for comparison only).
+- `data/inp/morganfield.inp` is the raw WDSRD export (5 pumps, no PRVs), kept as the source record;
+  `compute_panel_data.py` reads its unsplit pipes to place the device glyphs. Nothing in this repo strips actuators
+  from a model or rebuilds one.
 - `data/networks/morganfield/morganfield.inp` is the shipped actuated design that the env, onboarding, catalog builders
   and scenario generator read: 298 junctions (259 `J-*`, 5 `I-*` pump flanges, 17 `MA_*` + 17 `MB_*` split nodes),
-  tanks T-1..T-3, reservoirs R-1..R-3, 5 pumps, 7 PRVs, no controls, `UNITS GPM`, `DEMAND MULTIPLIER 1`, and the same
-  `J-*` demand as the bare skeleton. Pipe `P-22_A` carries a real minor loss K = 14.5 that netprep's pure
-  Hazen-Williams resistance does not see.
-- Demand: base demand and patterns come from `netprep/`, a verbatim port of `../salhab_tunable`'s demand and network
-  machinery (never `salhab_data`'s zone templates). The realization is keyed by `zlib.crc32` to the salhab_tunable id:
-  resolve it with `netprep.tunable_id()` (`morganfield` -> `Network-KY3`); the local slug gives another realization.
-  The pipeline reallocates demand over every junction by pipe length (total conserved), generates 5-min diurnal series
-  (seed 0) and bakes base demands plus per-junction patterns into the `.inp`.
-- Categories come from `data/fireflow/classes_morganfield.json` via `--category-map-dir data/fireflow` (flanges default
-  residential). Without the flag the Dirichlet draw applies with `netprep.demand.RESIDENTIAL_FLOOR = 0.80` and the
-  `tests/test_netprep.py` demand checks break. The floor departs from salhab_tunable on purpose; the bit-for-bit parity
-  test (skipped when `../salhab_tunable` is absent) passes `residential_floor=0.0`. Categories set shape, never
-  magnitude (`preserve_daily_mean=True`): level comes only from base demand and `[OPTIONS] DEMAND MULTIPLIER`.
+  tanks T-1..T-3, reservoirs R-1..R-3, 5 pumps, 7 PRVs, no controls, `UNITS GPM`, `DEMAND MULTIPLIER 1`, and the synthetic
+  demand baked in. Pipe `P-22_A` carries a real minor loss K = 14.5.
+- Demand is fixed data in the shipped `.inp`: base demands times one 5-min pattern per junction, a realization of
+  `../salhab_tunable`'s generator (never `salhab_data`'s zone templates) keyed to its id `Network-KY3`, seed 0,
+  reallocated over every junction by pipe length with the total conserved. `network_provenance.json` records it.
+  Nothing in this repo regenerates it: changing demand makes a new model and stales every bar, label and run.
+- Categories (shape only, never magnitude) come from `data/fireflow/classes_morganfield.json`, flanges residential;
+  `figures/fig1/make_fig1a.py` reads it to colour the demand traces. Level comes only from base demand and
+  `[OPTIONS] DEMAND MULTIPLIER`.
 - `classes_morganfield.json` has no producer in this tree (a fixed input). `theory_morganfield.json`
   (`theoretical_fireflow.py`, `RESIDUAL_M = 25.0`) and `morganfield.json` (`fireflow_capacity.py`) are reference data
   the pipeline does not read.
@@ -296,7 +288,6 @@ stays required: its noop action advances the simulation.
 
 | task | command |
 |---|---|
-| Bare model + demand | `python scripts/data/build_network_demand.py --category-map-dir data/fireflow` |
 | Onboarding | `python scripts/data/onboard_network.py --inp data/networks/morganfield/morganfield.inp --output-dir data/networks/morganfield/ --scenario-config data/scenario_configs/morganfield_wildfire.yaml [--skip-scenarios]` |
 | MD catalogs | `python scripts/data/rebuild_md_catalogs.py`, then `screen_catalog_viability.py`, `build_catalog_v11.py` |
 | Continuous specs | `python scripts/data/build_continuous_spec.py [-n morganfield] [--scenario-baseline] [--prv-only --extra-features]` |
