@@ -527,7 +527,7 @@ def test_no_run_sim_call_writes_scratch_into_the_working_directory():
     bare = []
     for f in ROOT.rglob("*.py"):
         p = f.as_posix()
-        if "__pycache__" in p or "/attic" in p or ".bak" in p:
+        if "__pycache__" in p or "/attic" in p or ".bak" in p or "/site-packages/" in p:
             continue
         try:
             tree = _ast.parse(f.read_text(encoding="utf-8", errors="ignore"))

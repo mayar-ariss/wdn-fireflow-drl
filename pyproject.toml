@@ -22,6 +22,7 @@ dependencies = [
     "matplotlib>=3.7",
     "pandas>=2.0",
     "scipy>=1.10",
+    "six",  # wntr imports it without declaring it
 ]
 
 [project.optional-dependencies]
@@ -52,6 +53,10 @@ package-dir = {"" = "."}
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["rl*", "wds*", "scripts*", "netprep*"]
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
