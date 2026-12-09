@@ -11,12 +11,12 @@ marks the new fork. The trainers therefore search the forks with
 """
 from __future__ import annotations
 
-from scripts.common import find_completed_run, mark_done, should_skip
+from scripts.runs import find_completed_run, mark_done, should_skip
 
 
 def _run(out, name, h):
     """Simulate one completed run: resolve_run_dir's fork, then mark_done."""
-    from scripts.train_ppo import resolve_run_dir
+    from scripts.train_common import resolve_run_dir
 
     d = resolve_run_dir(out, name)
     (d / "checkpoints").mkdir(parents=True, exist_ok=True)

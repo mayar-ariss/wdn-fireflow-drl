@@ -76,7 +76,7 @@ def test_shipped_scenarios_put_fire_only_on_consumers(net: str) -> None:
             if not line.strip():
                 continue
             fire = json.loads(line).get("fire") or {}
-            if fire.get("mode") != "bursts":
+            if fire.get("mode") != "profile":
                 continue
             sites = {str(lk["junction"]) for lk in (fire.get("impacts") or {}).get("leaks", [])}
             for burst in fire.get("bursts") or []:
@@ -114,33 +114,25 @@ def test_generator_ignores_the_registry() -> None:
 
 @pytest.mark.parametrize("net", NETWORKS)
 def test_every_fire_site_draws_the_needed_fire_flow(net: str) -> None:
-    """Each engine draws the scenario's one ISO needed fire flow, at most
-    ``engines`` sites at a time."""
+    """Each engine draws the scenario's one ISO needed fire flow, at most the
+    scenario's ``n_engines`` sites at a time, drawn from the config's range."""
     import yaml
 
     net_dir = REPO / "data" / "networks" / net
     path = net_dir / "scenarios" / "train" / "scenarios.jsonl"
     if not path.exists():
         pytest.skip(f"{net} train scenarios not generated")
-    engines = int(yaml.safe_load((net_dir / "scenario_config.yaml").read_text(
-        encoding="utf-8"))["fire"]["chain"]["response"]["engines"])
+    eng = yaml.safe_load((net_dir / "scenario_config.yaml").read_text(
+        encoding="utf-8"))["fire"]["chain"]["response"]["engines"]
+    lo, hi = (eng[0], eng[1]) if isinstance(eng, list) else (eng, eng)
     with path.open(encoding="utf-8") as fh:
         for line in fh:
             fire = json.loads(line).get("fire") or {}
             nff = float(fire["metadata"]["needed_fire_flow_lps"])
+            engines = int(fire["metadata"]["n_engines"])
+            assert lo <= engines <= hi
+            assert fire.get("bursts"), "every scenario draws fire flow before the horizon"
             for burst in fire.get("bursts") or []:
                 for byj in (burst.get("per_step_requested_lps") or {}).values():
                     assert len(byj) <= engines
                     assert all(abs(float(q) - nff) < 1e-6 for q in byj.values())
-
-
-def test_registry_is_optional_for_onboarding() -> None:
-    """hydrant_registry.yaml must not be a required onboarding artifact."""
-    src = (REPO / "scripts" / "data" / "onboard_network.py").read_text(
-        encoding="utf-8"
-    )
-    start = src.index("required = {")
-    block = src[start : src.index("}", start)]
-    assert "hydrant_registry.yaml" not in block, (
-        "hydrant_registry.yaml is still a required artifact"
-    )

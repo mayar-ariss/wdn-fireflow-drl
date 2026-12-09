@@ -37,6 +37,28 @@ class TestActorCriticWithGNN:
         params = trunk.init(rng, obs)
         assert trunk.apply(params, obs, train=False).shape == (4, 32)
 
+    def test_readout_nodes_add_their_own_slots(self, dummy_graph_spec, dummy_obs_map):
+        """Each readout node keeps its own slot, so a change at one of them is
+        not averaged away by the pool."""
+        trunk = _trunk(dummy_graph_spec).clone(readout_nodes=(0, 3))
+        rng = jax.random.PRNGKey(42)
+        obs = jax.random.normal(rng, (4, 20))
+        params = trunk.init(rng, obs)
+        out = trunk.apply(params, obs)
+        assert out.shape == (4, 32 + 2 * trunk.readout_dim)
+        moved = trunk.apply(params, obs.at[:, 10].add(5.0))  # fire request at node 0
+        assert not jnp.allclose(out[:, 32:], moved[:, 32:])
+
+    def test_factory_requires_the_critical_mask(self, tmp_path, dummy_graph_spec, dummy_obs_map):
+        from rl.model_factory import build_actor_critic_md
+
+        del dummy_graph_spec["nodes"]["critical_mask"]
+        (tmp_path / "graph_spec.json").write_text(json.dumps(dummy_graph_spec))
+        (tmp_path / "observation_map.json").write_text(json.dumps(dummy_obs_map))
+        with pytest.raises(ValueError, match="critical_mask"):
+            build_actor_critic_md({"type": "gnn"}, n_actuators=K, max_levels=L,
+                                  action_nvec=None, spec_dir=tmp_path)
+
     def test_actor_critic_with_gnn(self, dummy_graph_spec, dummy_obs_map):
         from rl.networks import ActorCriticMD
 
@@ -82,7 +104,7 @@ class TestBuildActorCriticMD:
             normalize_network_config({"type": "mlp", **retired})
         normalize_network_config({"type": "mlp", "activation": "ReLU", "layer_norm": False, "use_node_attr": True})
 
-    @pytest.mark.parametrize("type_name", ["graph_gnn", "gnn", "hea_gnn"])
+    @pytest.mark.parametrize("type_name", ["graph_gnn", "gnn"])
     def test_build_gnn_network_with_files(self, tmp_path, dummy_graph_spec, dummy_obs_map, type_name):
         from rl.gnn import HEAGNNTrunk
         from rl.model_factory import build_actor_critic_md

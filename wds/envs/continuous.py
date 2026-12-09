@@ -1,51 +1,25 @@
-"""Continuous (Box) actuator control — the fine-control track.
+"""Continuous (Box) actuator control: the fine-control track.
 
-The agent fine-tunes PUMP SPEEDS to hit exact pressure targets, and PRVs need
-a CONTINUOUS space for the fine control the 5 m / 2.5 m lattices cannot
-express. This module is that action space.
-
-The parameterisation is a **slew-rate-limited POSITION**, referenced to the
-design setpoint::
+PRVs and pump speeds need finer control than the 5 m / 2.5 m lattices express.
+The action is a slew-rate-limited position, referenced to the design setpoint::
 
     a_k in [-1, 1]                              (policy output, one per actuator)
     target_k  = clip(design_k + a_k * scale_k,  lo_k, hi_k)
     current_k = current_k + clip(target_k - current_k, -step_k, +step_k)
 
-with ``scale_k = max(hi_k - design_k, design_k - lo_k)`` (so the whole range is
-addressable) and ``step_k`` the per-control-interval movement limit
-(``masking.rate_limits``: ``valve_max_delta`` metres for a PRV,
-``pump_max_delta`` relative speed for a pump). This is how an operator actually
-commands a regulator: you set a target and the device ramps to it.
+with ``scale_k = max(hi_k - design_k, design_k - lo_k)`` and ``step_k`` the
+per-interval limit from ``masking.rate_limits`` (``valve_max_delta`` metres for
+a PRV, ``pump_max_delta`` relative speed for a pump).
 
-**It is a position, not a delta.** A rate-limited DELTA action
-(``target = current + a * step``) makes every constant policy output an
-INTEGRATOR: a small constant bias ramps the actuator across its whole range over
-a 288-step episode and can walk the network into collapse. Under the position
-form a constant output is a constant POSTURE, and holding requires no active
-cancellation.
+It is a position, not a delta: a delta action integrates any constant bias
+across the whole range and can walk the network into collapse. So ``a = 0`` is
+the design setpoint and a fixed point, and the env (not a mask) enforces the
+rate limit, so every point of ``[lo_k, hi_k]`` is reachable.
 
-Three consequences:
-
-* **``a = 0`` is exactly the DESIGN setpoint, and it is a fixed point.** The
-  actor's mean head is ``tanh(...)`` initialised near zero, so an untrained
-  policy sits ON the verified design posture and STAYS there, with no
-  behaviour cloning needed to reach it.
-* **The rate limit is enforced by the ENV, not advised by a mask** — so every
-  point of ``[lo_k, hi_k]`` is reachable in finitely many steps and nothing is
-  walled off (a rate-limit mask over a non-uniform grid strands levels).
-* **There is no grid to miss.** A lattice that does not contain the design
-  setpoint (so any move destroys the operating point) is structurally
-  impossible: the design value is just a point on the interval.
-
-``[lo_k, hi_k]`` is taken from the SCREENED v11 catalog's own valid levels, so
-the continuous space inherits every empirical exclusion the discrete one earned
-(isolators dropped, viability-screen-lethal levels pruned, open-by-design valves
-handled) rather than re-deriving them from grid rules, which do not predict
-lethality.
-
-Observation: the wrapper appends its own coordinates — per-actuator
-``(current - design) / span`` and a BINARY network fire flag — because a
-posture-and-gating policy is a function of exactly those.
+``[lo_k, hi_k]`` comes from the screened catalog's valid levels, so the
+continuous space inherits the discrete one's exclusions. The wrapper appends
+per-actuator ``(current - design) / span`` and a binary fire flag to the
+observation.
 """
 from __future__ import annotations
 
@@ -57,42 +31,29 @@ import numpy as np
 
 from wds.envs.catalog import ACTUATOR_TYPE_PUMP, MultiDiscreteActionCatalog, write_setting
 
-#: A pump is never commanded below this relative speed. 0 (off) is inside the
-#: catalog's DEFAULT levels but is lethal on these zoned designs (low pump
-#: levels collapse the network); the MD pump grid starts at 0.85. The
-#: continuous range is [PUMP_SPEED_MIN, 1.0].
+#: Lowest commanded relative pump speed: low pump levels collapse these zoned designs.
 PUMP_SPEED_MIN = 0.80
 PUMP_SPEED_MAX = 1.0
 
-#: Observation segments THIS wrapper appends (in this order). Stripped from the
-#: map handed to the inner env, which fills only the core segments.
-_WRAPPER_SEGMENTS = frozenset({"actuator_delta", "fire_active", "scenario_baseline",
+#: Observation segments this wrapper appends; stripped from the inner env's map.
+_WRAPPER_SEGMENTS = frozenset({"actuator_delta", "fire_active",
                                "tank_state", "fire_phase", "prv_regime"})
 
-#: Scales for the EXTRA features, chosen so every feature is
-#: O(1) without a running normaliser. ``FIRE_DREQ_SCALE_LPS`` covers one hydrant
-#: igniting per step; ``PRV_REGIME_SCALE_M`` is the PRV action span.
-#:
-#: ``FIRE_REQ_SCALE_LPS`` is 400, ABOVE the largest peak draw a corpus can hold
-#: (5 burning junctions x 31.5 L/s = 157.7 L/s), because the
-#: feature is clipped to [0, 1] and the severest fires must stay distinguishable.
+#: Scales that keep the extra features O(1). ``FIRE_REQ_SCALE_LPS`` sits above the
+#: largest corpus peak (157.7 L/s) so severe fires stay distinct after the [0, 1] clip.
 FIRE_REQ_SCALE_LPS = 400.0
 FIRE_DREQ_SCALE_LPS = 50.0
 PRV_REGIME_SCALE_M = 20.0
 
-#: Smallest setting change that counts as an ACTUATION. Without it the exact
-#: float comparison never settles -- a target one ULP from the current setting
-#: writes the toolkit every step and reports every actuator as "changed", which
-#: is hydraulically a no-op but makes the control-activity statistic (printed by
-#: the evaluator) count a holding policy as acting. 1e-6 is far below any
-#: physical resolution: 1 micrometre of head, 1e-6 of relative pump speed.
+#: Smallest setting change that counts as an actuation, so a one-ULP move does not
+#: count a holding policy as acting. Far below any physical resolution.
 WRITE_EPS = 1e-6
 
 
 class ContinuousActionSpec:
     """Per-actuator continuous ranges, derived from a screened MD catalog.
 
-    ``lo``/``hi`` are the smallest/largest VALID non-hold level of each head
+    ``lo``/``hi`` are the smallest/largest valid non-hold level of each head
     (pumps are additionally clamped to ``[PUMP_SPEED_MIN, PUMP_SPEED_MAX]``),
     ``design`` is the setpoint the shipped model ships with, and ``step`` is the
     per-control-interval movement limit.
@@ -121,10 +82,8 @@ class ContinuousActionSpec:
     def scale(self) -> np.ndarray:
         """Half-range used to map ``a in [-1, 1]`` onto a target setpoint.
 
-        The LARGER of the two one-sided distances from the design value, so
-        ``a = +-1`` can reach whichever end is further away and every point of
-        ``[lo, hi]`` is addressable; the clip in :meth:`ContinuousWDSEnv.step`
-        handles the shorter side.
+        The larger one-sided distance from design, so all of ``[lo, hi]`` is
+        addressable; the clip in :meth:`ContinuousWDSEnv.step` handles the other side.
         """
         return np.maximum(np.maximum(self.hi - self.design, self.design - self.lo), 1e-9)
 
@@ -146,8 +105,7 @@ class ContinuousActionSpec:
             vals = [float(catalog.values[k, j]) for j in range(1, catalog.max_levels)
                     if catalog.valid_mask[k, j] and not np.isnan(catalog.values[k, j])]
             link = wn.get_link(aid)
-            # a PUMP's design point is its base speed (WNTR leaves
-            # `initial_setting` None on pumps); a PRV's is its initial setting
+            # WNTR leaves `initial_setting` None on pumps, so use base speed
             raw = link.base_speed if is_pump else link.initial_setting
             if raw is None:
                 raw = PUMP_SPEED_MAX if is_pump else (float(np.median(vals)) if vals else 20.0)
@@ -159,8 +117,7 @@ class ContinuousActionSpec:
                     a, b = PUMP_SPEED_MIN, PUMP_SPEED_MAX
                 step.append(float(pump_step))
             else:
-                # a PRV setting is a pressure in metres; the .inp stores psi and
-                # WNTR hands it back in metres already (SI model units)
+                # WNTR returns PRV settings in metres already
                 a = min(vals) if vals else max(d - 20.0, 2.0)
                 b = max(vals) if vals else d + 20.0
                 a, b = min(a, d), max(b, d)
@@ -172,12 +129,9 @@ class ContinuousActionSpec:
     def subset(self, keep: np.ndarray) -> "ContinuousActionSpec":
         """A spec over the actuators where ``keep`` is True (order preserved).
 
-        Used by the PRV-only track: the pump dims have ``design == hi == 1.0``
-        on the shipped design, so their only authority is DOWNWARD -- cutting
-        source flow that surfaces ~100 steps later through storage. Dropping
-        them leaves the PRVs, the only lever known to prevent a collapse.
-        Actuators outside the spec are never written and stay at their initial
-        setting (pumps: 1.0 under ``initial_actuation_mode: max``).
+        Used by the PRV-only track: pumps sit at ``design == hi``, so they could
+        only cut supply. Actuators outside the spec are never written and keep
+        their initial setting (pumps: 1.0 under ``initial_actuation_mode: max``).
         """
         keep = np.asarray(keep, dtype=bool)
         idx = np.flatnonzero(keep)
@@ -187,7 +141,6 @@ class ContinuousActionSpec:
 
     def to_json(self) -> Dict[str, Any]:
         return {
-            "version": 1,
             "actuator_ids": self.actuator_ids,
             "actuator_types": [int(t) for t in self.actuator_types],
             "lo": [float(x) for x in self.lo],
@@ -212,35 +165,26 @@ class ContinuousActionSpec:
 class ContinuousWDSEnv:
     """Gymnasium-style Box wrapper over a factored :class:`~wds.envs.env.WDSEnv`.
 
-    The action is a POSITION command referenced to the design setpoint (see the
-    module docstring); the wrapper slews each actuator toward it at no more than
-    ``spec.step`` per control interval. Everything except the action space and
-    the appended observation features passes through untouched;
-    ``info["action_mask"]`` is REMOVED (there is nothing to mask — the movement
-    limit is applied by the wrapper).
+    The action is a position command (see the module docstring), slewed at most
+    ``spec.step`` per interval. Everything but the action space and appended
+    features passes through; ``info["action_mask"]`` is removed.
     """
 
     #: appended features, in this order: per-actuator normalised
-    #: delta-from-design (K), a binary fire flag (1), and optionally the
-    #: scenario-paired do-nothing return (1).
+    #: delta-from-design (K), a binary fire flag (1), then the extra features.
 
     def __init__(self, inner, spec: ContinuousActionSpec, *, deadband: float = 0.0,
-                 scenario_baseline: Dict[str, Any] | None = None,
-                 action_cost: float = 0.0,
-                 deviation_cost: float = 0.0,
                  extra_features: bool = False):
         self.inner = inner
         self.spec = spec
         self.deadband = float(deadband)
-        #: Append the STATE THAT CAUSES COLLAPSE (a tank emptying after
-        #: ignition) and the fire PHASE, which the core observation does not
-        #: carry in usable form:
+        #: Tank drawdown and fire phase, which the core observation lacks:
         #:   tank_state  (2 x n_tanks): usable fraction, projected time-to-empty
         #:                              at the current drawdown (fraction of horizon)
         #:   fire_phase  (4): steps since first request / 288, total request /
         #:                    FIRE_REQ_SCALE, one-step change / FIRE_DREQ_SCALE, t/288
         #:   prv_regime  (n_prv): (setpoint - downstream pressure) / PRV_REGIME_SCALE,
-        #:                        which says whether a PRV dimension is LIVE
+        #:                        which says whether a PRV dimension is live
         self.extra_features = bool(extra_features)
         self._n_tanks = 0
         self._prv_idx: List[int] = []
@@ -248,27 +192,8 @@ class ContinuousWDSEnv:
         self._prev_req = 0.0
         self._onset_step: int | None = None
         self._t = 0
-        #: scaled reward charged per ACTUATOR THAT MOVED, per step. Penalises
-        #: CHURN. 0.0 = off, which is every shipped config.
-        self.action_cost = float(action_cost)
-        #: scaled reward charged per step, proportional to the mean absolute
-        #: DEVIATION of the commanded posture from the design, in action units.
-        #: Penalises BEING off-design. A churn cost does not reach it --
-        #: a policy can move once and sit off-design for free. 0.0 = off.
-        self.deviation_cost = float(deviation_cost)
-        # The per-scenario do-nothing return, as CONDITIONING information. The
-        # scenario lottery dwarfs every treatment effect, so a critic that
-        # cannot tell an easy scenario from a hard one spends its capacity on
-        # the draw instead of on the policy. The feature is independent of the policy, so it is
-        # unbiased; it just lets the value function subtract the lottery.
-        from wds.envs.env import load_scenario_baseline  # lazy: keeps this module free of gymnasium
-        self._sb_enabled = bool(scenario_baseline)
-        self._sb_map, self._sb_scale = load_scenario_baseline(scenario_baseline)
-        self._sb_value = 0.0
         self._cur = spec.design.astype(np.float64).copy()
-        # the wrapper writes through the SAME toolkit helper the MD decoder
-        # uses, so PRV/pump write semantics (no STATUS write on a PRV; STATUS
-        # before SETTING on a pump; m->psi conversion) cannot drift apart
+        # writes go through catalog.write_setting, shared with the MD decoder
         self._core = inner.core if hasattr(inner, "core") else inner
 
     # -- gymnasium surface ------------------------------------------------
@@ -280,12 +205,9 @@ class ContinuousWDSEnv:
 
     @property
     def n_extra_features(self) -> int:
-        n = self.spec.n + 1 + (1 if self._sb_enabled else 0)
+        n = self.spec.n + 1
         if self.extra_features:
-            # counts come from the SPEC and the model, not from state that only
-            # exists after the first reset -- `observation_space` is read by the
-            # trainer before any episode runs, and a wrong width there is a
-            # silent contract break rather than an error
+            # not from reset state: the trainer reads observation_space before any episode
             n_tanks = self._n_tanks or len(getattr(self._core, "_tank_ids", []) or [])
             if not n_tanks:
                 try:
@@ -316,13 +238,10 @@ class ContinuousWDSEnv:
 
     # -- features ---------------------------------------------------------
     def _features(self, info) -> np.ndarray:
-        """The policy's OWN coordinates: where each actuator sits
-        relative to its design value, and whether anything is burning."""
+        """Each actuator's offset from design, and whether anything is burning."""
         rel = (self._cur - self.spec.design) / self.spec.span
         fire = float(info.get("fire_req_total_lps", 0.0) or 0.0)
         feats = [rel, [1.0 if fire > 0.0 else 0.0]]
-        if self._sb_enabled:
-            feats.append([self._sb_value])
         if self.extra_features:
             feats.append(self._extra(info, fire))
         return np.concatenate(feats).astype(np.float32)
@@ -380,9 +299,8 @@ class ContinuousWDSEnv:
         return np.asarray(out, dtype=np.float32)
 
     def _resolve_prv_nodes(self) -> None:
-        """Toolkit node index of each PRV's END (downstream) node, once per
-        process. WNTR's ``ENepanet`` exposes no ``ENgetlinknodes``, so the end
-        node is read from the model file and resolved by name."""
+        """Toolkit index of each PRV's downstream node, resolved by name from the
+        model file (WNTR's ``ENepanet`` has no ``ENgetlinknodes``)."""
         if getattr(self, "_prv_dn_node", None):
             return
         self._prv_dn_node: Dict[str, int] = {}
@@ -402,9 +320,7 @@ class ContinuousWDSEnv:
                     continue
         except Exception:                       # noqa: BLE001
             self._prv_dn_node = {}
-        # A FEATURE THAT SILENTLY BECOMES A CONSTANT IS WORSE THAN NO FEATURE:
-        # the policy would see a column of zeros with nothing saying the regime
-        # signal is missing. Say it once, loudly.
+        # A silently constant feature is worse than none, so warn.
         _missing = [str(self.spec.actuator_ids[k]) for k in self._prv_idx
                     if str(self.spec.actuator_ids[k]) not in (self._prv_dn_node or {})]
         if _missing:
@@ -424,11 +340,9 @@ class ContinuousWDSEnv:
         self._t = 0
 
     def _read_settings(self) -> np.ndarray:
-        """Actual settings from the toolkit — the env's reset may have restored
-        the .inp values, so the wrapper never trusts its own cache across a reset."""
+        """Settings read from the toolkit, since reset may restore the .inp values."""
         allv = np.asarray(self.inner._read_current_settings(), dtype=np.float64)
-        # The spec may be a SUBSET of the inner catalog (the PRV-only track):
-        # select by actuator id, never by position.
+        # The spec may be a subset (PRV-only track): select by id, not position.
         ids = list(self.inner.catalog.actuator_ids)
         idx = [ids.index(str(a)) for a in self.spec.actuator_ids]
         return allv[idx]
@@ -439,10 +353,6 @@ class ContinuousWDSEnv:
         self._cur = np.clip(self._read_settings(), self.spec.lo, self.spec.hi)
         if self.extra_features:
             self._reset_extra_state()
-        if self._sb_enabled:
-            sid = self.inner.get_scenario().scenario_id
-            self._sb_value = self._sb_map.get(str(sid), 0.0) / self._sb_scale
-            info["scenario_baseline"] = self._sb_value
         info.pop("action_mask", None)
         obs = np.concatenate([np.asarray(obs, dtype=np.float32), self._features(info)])
         return obs, info
@@ -451,9 +361,7 @@ class ContinuousWDSEnv:
         a = np.clip(np.asarray(action, dtype=np.float64).reshape(-1), -1.0, 1.0)
         if a.shape != (self.spec.n,):
             raise ValueError(f"continuous action must be ({self.spec.n},), got {a.shape}")
-        # POSITION command referenced to the design, then slew-rate limited.
-        # a = 0 -> target = design, which is a FIXED POINT: a constant policy
-        # output is a constant posture, not a ramp (see the module docstring).
+        # Position referenced to the design, then slew-limited (see module docstring).
         want = np.clip(self.spec.design + a * self.spec.scale, self.spec.lo, self.spec.hi)
         move = np.clip(want - self._cur, -self.spec.step, self.spec.step)
         move = np.where(np.abs(move) < max(self.deadband, WRITE_EPS), 0.0, move)
@@ -468,30 +376,12 @@ class ContinuousWDSEnv:
             n_changed += 1
         self._cur = target
 
-        # the inner WDSEnv would decode an MD vector; an all-hold vector makes
-        # it a pure "advance the simulator" call, leaving the writes above as
-        # the only actuation this step
+        # all-hold: the inner step only advances the simulator
         hold = np.zeros(self.inner.catalog.n_actuators, dtype=np.int32)
         obs, reward, terminated, truncated, info = self.inner.step(hold)
         info.pop("action_mask", None)
         self._t += 1
-
-        # PER-ACTUATOR MOVEMENT COST (opt-in). Charged per actuator
-        # that actually moved this step, in SCALED reward units so it is
-        # commensurate with what the evaluator reports.
-        #
-        # A weight on band cannot express a preference over valve SUBSETS. A
-        # per-actuator charge makes holding free and each additional valve
-        # moved strictly costly, which is a preference over subsets expressible
-        # in a scalar reward.
-        if self.action_cost or self.deviation_cost:
-            _dev = float(np.mean(np.abs((want - self.spec.design) / self.spec.scale)))
-            cost = (float(self.action_cost) * float(n_changed)
-                    + float(self.deviation_cost) * _dev)
-            reward = float(reward) - cost
         info["n_actuators_changed"] = n_changed
-        if self._sb_enabled:
-            info["scenario_baseline"] = self._sb_value
         obs = np.concatenate([np.asarray(obs, dtype=np.float32), self._features(info)])
         return obs, reward, terminated, truncated, info
 
@@ -511,12 +401,10 @@ def make_continuous_env(cfg: Dict[str, Any], *, observation_map: Dict[str, Any] 
     movement limits unless ``spec`` is given. Picklable by construction,
     so ``functools.partial(make_continuous_env, cfg)`` is a valid VectorEnv factory.
     """
-    from scripts import ROOT
+    from wds.paths import ROOT
     from wds.envs.env import make_env
 
-    # The wrapper owns its synthetic segments (`actuator_delta`, `fire_active`,
-    # ...) and appends them in THAT order, so the inner WDSEnv must see the
-    # plain core map (make_env raises on a segment the core does not fill).
+    # make_env raises on segments the core does not fill, so strip the wrapper's.
     if observation_map is not None:
         feats = [f for f in observation_map.get("features", [])
                  if f.get("meta", {}).get("segment") not in _WRAPPER_SEGMENTS]
@@ -527,19 +415,11 @@ def make_continuous_env(cfg: Dict[str, Any], *, observation_map: Dict[str, Any] 
         core_map["obs_dim"] = len(feats)
     else:
         core_map = None
-    # scenario_baseline is this wrapper's feature: the inner env must not see it (make_env rejects it).
-    inner_env = {k: v for k, v in cfg.get("env", {}).items() if k != "scenario_baseline"}
-    inner = make_env({**cfg, "env": inner_env}, observation_map=core_map)
+    inner = make_env(cfg, observation_map=core_map)
     if spec is None:
         p = Path(cfg["action_space"]["continuous_spec"])
         spec = ContinuousActionSpec.from_json(p if p.is_absolute() else ROOT / p)
-    sb_cfg = cfg.get("env", {}).get("scenario_baseline")
     return ContinuousWDSEnv(inner, spec,
                             deadband=float(cfg.get("action_space", {}).get("deadband", 0.0)),
-                            scenario_baseline=sb_cfg,
-                            action_cost=float(cfg.get("action_space", {})
-                                              .get("action_cost", 0.0)),
-                            deviation_cost=float(cfg.get("action_space", {})
-                                                 .get("deviation_cost", 0.0)),
                             extra_features=bool(cfg.get("action_space", {})
                                                 .get("extra_features", False)))

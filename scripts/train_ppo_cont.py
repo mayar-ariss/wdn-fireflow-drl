@@ -1,34 +1,19 @@
 #!/usr/bin/env python3
-"""Train the CONTINUOUS-action PPO agent on a Kentucky water network.
+"""Train the continuous-action PPO agent on a Kentucky water network.
 
-The continuous track: the policy commands a slew-rate-limited POSITION per
-actuator, referenced to the design setpoint --
-``want = clip(design + a * scale, lo, hi)``, then the move to it is clipped to
-one rate-limit step -- so pump speeds and PRV setpoints are fine-tuned to exact
-values rather than snapped to a lattice. See :mod:`wds.envs.continuous` for why
-that parameterisation is the one that makes this benchmark trainable
-(``a = 0`` IS the verified design and is a fixed point, env-enforced rate
-limits, no grid to miss).
+The policy commands a slew-rate-limited position per actuator, referenced to
+the design setpoint: ``want = clip(design + a * scale, lo, hi)``, with the move
+clipped to one rate-limit step (see :mod:`wds.envs.continuous`). Not a delta:
+``target = current + a * step`` integrates any constant output and walks the
+actuators into collapse. Everything else is shared through ``scripts/train_common.py``.
 
-**NOT A DELTA.** The increment form ``target = clip(current + a * step, lo,
-hi)`` makes every constant policy output an INTEGRATOR, which walks the
-actuators across their whole range and collapses the network.
-
-Everything not action-space-specific is SHARED with the multi-discrete trainer
-(``scripts/train_ppo.py``): the scenario cursor and its shuffled sweep, the
-winnable-distribution sampling, episode bookkeeping, the optimizer and its
-schedules and the run-artifact contract. The loop
-differs only where masks and categorical heads would appear.
-
-Selection discipline: the training curve MIS-RANKS checkpoints on this
-benchmark, so never select by ``episode_return_mean``. This trainer runs a
-periodic GREEDY paired probe on a fixed scenario subset and logs
-``probe_delta_vs_dn`` into ``metrics.jsonl`` as a collapse tripwire; select
-checkpoints on the paired evaluation (see :func:`_probe_scenarios`).
+The training curve mis-ranks checkpoints, so never select on
+``episode_return_mean``; the periodic greedy probe (``probe_delta_vs_dn``) is a
+collapse tripwire. Select on the paired evaluation (see :func:`_probe_scenarios`).
 
 Usage::
 
-    python scripts/train_ppo_cont.py --config data/networks/morganfield/configs/c1_mlp_cont.yaml
+    python scripts/train_ppo_cont.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml
 """
 from __future__ import annotations
 
@@ -39,11 +24,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import argparse
 import functools
-import hashlib
 import json
 import logging
 import os
-import pickle
 import time
 from typing import Any, Dict, List
 
@@ -54,30 +37,15 @@ import numpy as np
 import yaml
 
 from scripts import ROOT
-from scripts.common import (
-    resolve_labels_path,
-    configure_logging,
-    load_config,
-    mark_done,
-    network_name_from_config,
-    resolve_num_workers,
-    runs_dir_for_config,
-    apply_seed_override,
-    find_completed_run,
-    training_provenance,
-    graph_spec_hash,
-)
-from scripts.train_ppo import (
-    EpisodeStats,
-    ScenarioCursor,
-    apply_sampling,
-    build_optimizer,
-    build_ppo_config,
-    load_scenario_split,
-    ppo_epochs,
-    resolve_run_dir,
+from scripts.common import configure_logging, load_config
+from scripts.provenance import graph_spec_hash, training_provenance
+from scripts.train_common import (
+    EpisodeStats, ReturnNormalizer, ScenarioCursor, apply_cli_overrides, apply_sampling,
+    assert_truncation_is_bootstrapped, build_optimizer, build_ppo_config, finish_run,
+    load_labels, load_scenario_split, ppo_update, prepare_run, resolve_run_dir, save_checkpoint,
     scenario_hashes_for,
 )
+from wds.paths import network_name_from_config, resolve_labels_path
 
 logger = logging.getLogger("train_ppo_cont")
 
@@ -93,58 +61,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                         "RESOLVED config only and is BLIND TO CODE, so an env/reward/trainer "
                         "correctness fix cannot invalidate it and the re-run silently no-ops. "
                         "Equivalent manual lever: delete "
-                        "<run-dir>/checkpoints/.run_hash, or scripts.common.purge_run_dir.")
+                        "<run-dir>/checkpoints/.run_hash, or scripts.runs.purge_run_dir.")
     return p.parse_args(argv)
-
-
-def _labels_dn_is_comparable(cfg: Dict[str, Any]) -> bool:
-    """Is the labels file's ``dn_return`` on THIS run's reward scale?
-
-    ``scenario_labels.json`` carries do-nothing returns under the indicator
-    income reward. A run under any other reward (the graded quantile, the
-    demand-weighted hinge) that subtracts it is differencing two scales.
-    """
-    env = cfg.get("env") or {}
-    return (str(env.get("band_score_mode", "indicator")) == "indicator"
-            and float(env.get("fire_reward_weight", 10.0)) != 0.0)
-
-
-def _assert_truncation_is_bootstrapped(cfg: Dict[str, Any], ppo_cfg,
-                                       *, implements_bootstrap: bool = True) -> None:
-    """Refuse a config where ENDING THE EPISODE EARLY is the argmax.
-
-    ``env.solver_failure_is_truncation`` removes the absorbing charge from a
-    solver failure; ``rl.buffer.compute_gae`` zeroes the bootstrap on every done
-    row and both trainers fold ``truncated`` into ``done``. With a reward
-    bounded above by 0 (the demand-weighted hinge) the two together make a crashed solve
-    score exactly 0 for every remaining step -- better than any surviving
-    continuation. ``ppo.bootstrap_truncation`` is what makes the flag sound.
-    """
-    if not bool((cfg.get("env") or {}).get("solver_failure_is_truncation", False)):
-        return
-    if not implements_bootstrap:
-        # The MULTI-DISCRETE trainer reads `bootstrap_truncation` into PPOConfig
-        # and applies it nowhere, so telling its operator to set the flag would
-        # silence this guard and change nothing -- leaving exactly the hazard
-        # the guard exists to prevent.
-        raise ValueError(
-            "env.solver_failure_is_truncation is set, but this trainer does not "
-            "implement the truncation bootstrap (only scripts/train_ppo_cont.py "
-            "does). Setting ppo.bootstrap_truncation here would silence this "
-            "check and add nothing: an un-charged early exit would still score 0 "
-            "for every remaining step and beat surviving. Turn the env flag off "
-            "so a solver failure pays the absorbing charge, or train on the "
-            "continuous track.")
-    if getattr(ppo_cfg, "bootstrap_truncation", False):
-        return
-    raise ValueError(
-        "env.solver_failure_is_truncation is set but ppo.bootstrap_truncation is not. "
-        "A truncation is folded into `done` and GAE zeroes the bootstrap there, so an "
-        "un-charged early exit scores 0 for every remaining step -- under a reward "
-        "bounded above by 0 that is better than surviving, and the policy is rewarded "
-        "for crashing the hydraulic solver. Set ppo.bootstrap_truncation: true (adds "
-        "gamma * V(final_obs) to the truncated transition) or turn the env flag off so "
-        "a solver failure pays the absorbing charge.")
 
 
 def continuous_spec_dir(cfg: Dict[str, Any]) -> Path:
@@ -152,7 +70,7 @@ def continuous_spec_dir(cfg: Dict[str, Any]) -> Path:
 
     There is no default: raises ``ValueError`` when ``env.spec_dir`` is unset.
     """
-    from scripts.common import _guard_network_path
+    from wds.paths import _guard_network_path
 
     p = cfg.get("env", {}).get("spec_dir")
     if not p:
@@ -170,48 +88,6 @@ def continuous_action_spec_path(cfg: Dict[str, Any]) -> Path:
     return p if p.is_absolute() else ROOT / p
 
 
-def _warm_start_bias(cfg: Dict[str, Any], action_spec):
-    """Initial commanded position, in action units, from ``ppo.warm_start``.
-
-    ``{prv_delta_m: -5.0, pump_speed: 1.0}`` initialises the policy AT that
-    static posture -- starting from a known-good policy with no behaviour-cloning
-    pipeline, because reference postures are constants in exactly these
-    coordinates. Absent -> ``None`` -> start at the verified DESIGN, which
-    is correct on every network where no static posture beats do-nothing.
-    """
-    ws = cfg.get("ppo", {}).get("warm_start")
-    if not ws:
-        return None
-    bias = np.zeros(action_spec.n, dtype=np.float64)
-    d_m = ws.get("prv_delta_m")
-    spd = ws.get("pump_speed")
-    for k in range(action_spec.n):
-        if action_spec.is_pump[k]:
-            if spd is not None:
-                bias[k] = (float(spd) - action_spec.design[k]) / action_spec.scale[k]
-        elif d_m is not None:
-            bias[k] = float(d_m) / action_spec.scale[k]
-    bias = np.clip(bias, -0.99, 0.99)
-    logger.info("warm start: %s -> mean init bias %s", ws, np.round(bias, 3).tolist())
-    return bias
-
-
-def save_checkpoint(path: Path, params, opt_state, rng, env_step: int, update_count: int,
-                    provenance: Dict[str, Any] | None = None) -> None:
-    """Write a checkpoint, STAMPED with the design and corpus it was trained on.
-
-    ``provenance`` is :func:`scripts.common.training_provenance`. It travels
-    inside the pickle so a checkpoint carries its own answer to "what was this
-    trained on", independently of whether its run directory is still intact.
-    Optional; readers must treat an absent stamp as UNVERIFIED, never as
-    matching.
-    """
-    with open(path, "wb") as f:
-        pickle.dump({"params": params, "opt_state": opt_state, "rng": rng,
-                     "env_step": env_step, "update_count": update_count,
-                     "action_space": "continuous", "provenance": provenance}, f)
-
-
 def save_run_artifacts(run_dir: Path, cfg, obs_map, action_spec, params, scenario_hashes) -> None:
     import platform
 
@@ -223,8 +99,7 @@ def save_run_artifacts(run_dir: Path, cfg, obs_map, action_spec, params, scenari
 
     (run_dir / "observation_map.json").write_text(json.dumps(obs_map, indent=2))
     (run_dir / "action_spec_cont.json").write_text(json.dumps(action_spec.to_json(), indent=2))
-    # THE GRAPH IS PART OF THE MODEL on a GNN trunk, so it travels with the run
-    # like the observation map and the action spec.
+    # the graph is part of a GNN model, so it travels with the run
     _gs = graph_spec_file(continuous_spec_dir(cfg))
     if _gs.exists():
         (run_dir / "graph_spec.json").write_bytes(_gs.read_bytes())
@@ -235,13 +110,13 @@ def save_run_artifacts(run_dir: Path, cfg, obs_map, action_spec, params, scenari
         config=cfg,
         contracts={"obs_contract_hash": obs_map.get("contract_hash", ""),
                    "action_spec_cont_hash": action_spec.hash(),
-                   # The observation CONDITIONING actually applied ("none" when
-                   # off); an absent stamp is not the same as matching.
+                   # observation conditioning applied ("none" when off);
+                   # an absent stamp is not matching
                    "graph_spec_hash": graph_spec_hash(continuous_spec_dir(cfg)),
                    "observation_norm_fingerprint": observation_norm_fingerprint(
                        bool((cfg.get("env", {}).get("observation_norm") or {}).get("enabled", False)),
                        obs_map),
-                   # DESIGN + CORPUS CONTENT; see `training_provenance`.
+                   # design + corpus content; see `training_provenance`
                    **training_provenance(cfg, scenario_hashes)},
         runtime={"jax": jax.__version__, "platform": platform.platform(),
                  "python": platform.python_version()},
@@ -263,42 +138,25 @@ def save_run_artifacts(run_dir: Path, cfg, obs_map, action_spec, params, scenari
 # Greedy paired probe (a collapse tripwire)
 # =============================================================================
 
-def _probe_scenarios(cfg, train_scenarios, n: int) -> List[Any]:
-    """A FIXED subset, rescuable-death-first when labels exist.
+def _probe_scenarios(labels: Dict[str, Any] | None, train_scenarios, n: int) -> List[Any]:
+    """A fixed probe subset, rescuable deaths first when labels exist.
 
-    A probe on quiet scenarios cannot separate policies (every posture survives
-    them); the rescuable deaths are where the whole treatment effect lives, so
-    they go first and the remainder is a deterministic slice for coverage.
+    Quiet scenarios cannot separate policies, so rescuable deaths go first and the
+    rest is a deterministic slice.
 
-    **THIS IS A TRIPWIRE, NOT A SELECTOR.** It can rank checkpoints BACKWARDS
-    against the reported paired endpoint.
-
-    TWO COMPOUNDING CAUSES, and neither is fixed by a bigger ``n``. Its standard
-    error at a handful of scenarios is far larger than the between-checkpoint
-    spread, i.e. **too coarse for the signal it is asked to resolve**; and it
-    scores TRAIN scenarios the policy is simultaneously training on, so a
-    checkpoint that has fit them recently looks better than one that generalises.
-    SELECT ON THE PAIRED EVALUATION over a shortlist of checkpoints; use this to
-    notice a collapse between checkpoints, which is what it CAN do.
+    This is a TRIPWIRE, NOT A SELECTOR: its SE dwarfs the between-checkpoint
+    spread and it scores train scenarios, so it can rank checkpoints backwards.
+    Select on the paired evaluation.
     """
-    labels_path = resolve_labels_path(cfg)   # network-pinned
-    if not labels_path or n <= 0:
-        return list(train_scenarios[:n])
-    try:
-        labels = json.loads(Path(labels_path).read_text(encoding="utf-8"))
-    except Exception:
+    if not labels or n <= 0:
         return list(train_scenarios[:n])
     def sid_of(sp):
         return str(sp.scenario_id if hasattr(sp, "scenario_id") else sp.get("scenario_id"))
-    # rescue-first, then DEATHS, then the rest: a probe on quiet scenarios
-    # cannot separate policies. When `rescuable` is empty (see the sampling
-    # note in main), the death set is what carries the signal.
+    # rescue-first, then deaths (the signal when `rescuable` is empty), then the rest
     def _rank(sp):
         lab = labels.get(sid_of(sp), {})
         return 0 if lab.get("rescuable") else (1 if lab.get("died") else 2)
-    # DEDUPLICATE: `train_scenarios` is the oversampled SLOT LIST (deaths x2),
-    # so a positional slice would put the same scenario in the probe twice and
-    # spend probe budget on nothing.
+    # deduplicate: `train_scenarios` is the oversampled slot list
     seen: set = set()
     uniq = []
     for sp in train_scenarios:
@@ -316,16 +174,8 @@ def _greedy_probe(cfg, obs_map, action_spec, network, params, scenarios, labels,
                   apply_jit=None, reference=None) -> Dict[str, float]:
     """Greedy rollouts on the probe set: mean return, mean paired delta vs do-nothing.
 
-    ``apply_jit`` is the caller's JITTED ``apply_fn``. Pass it. Without it this
-    falls back to an EAGER ``network.apply`` at batch 1, once per step, whose
-    dispatch cost dwarfs the jitted call and can dominate total training wall
-    clock.
-
-    The fallback is kept so the function still runs standalone, but the trainer
-    always passes the jitted one.
-
-    NOT A GPU PROBLEM: the jitted policy forward is a small fraction of the
-    EPANET solve in each training step.
+    Pass ``apply_jit`` (the caller's jitted ``apply_fn``): the eager fallback runs
+    a batch-1 ``network.apply`` per step and can dominate training wall clock.
     """
     import jax.numpy as jnp
 
@@ -365,14 +215,10 @@ def _greedy_probe(cfg, obs_map, action_spec, network, params, scenarios, labels,
             lens.append(n_steps)
             moved.append(changes / max(n_steps, 1))
             if reference is None:
-                # THE LABELS' dn_return IS AN INDICATOR-INCOME RETURN.
-                # Subtracting it under any other reward differences two scales,
-                # so it is only emitted when this run's reward matches (see
-                # _labels_dn_is_comparable).
-                if _labels_dn_is_comparable(cfg):
-                    dn = labels.get(sid, {}).get("dn_return")
-                    if dn is not None:
-                        deltas.append(ret - float(dn))
+                # fallback: the labels' do-nothing return (measured under h1_bar)
+                dn = labels.get(sid, {}).get("dn_return")
+                if dn is not None:
+                    deltas.append(ret - float(dn))
             elif sid in reference:
                 deltas.append(ret - float(reference[sid]["return"]))
     finally:
@@ -384,15 +230,10 @@ def _greedy_probe(cfg, obs_map, action_spec, network, params, scenarios, labels,
     if deltas:
         out["probe_delta_vs_dn"] = float(np.mean(deltas))
         out["probe_delta_win_rate"] = float(np.mean([d > 0 for d in deltas]))
-        # WHICH do-nothing this was subtracted from: the run reference or the
-        # labels' `dn_return`. A reader (or `summarize_cont_runs.py`) cannot
-        # tell the two apart from the number, so the source is written beside it.
+        # the number alone does not say which do-nothing it was subtracted from
         out["probe_delta_source"] = "run_reference" if reference else "labels_dn_return"
     if reference:
-        # REWARD-FREE paired endpoints against a do-nothing
-        # reference measured at run start on the SAME scenarios under the SAME
-        # env. `probe_delta_vs_dn` above is then a same-reward return delta;
-        # these two are the objective's own units.
+        # reward-free paired endpoints against the run-start do-nothing reference
         dd = [float(reference[s]["band_deficit_horizon"]) - float(rows[s]["band_deficit_horizon"])
               for s in rows if s in reference]
         db = [float(rows[s]["band_horizon"]) - float(reference[s]["band_horizon"])
@@ -415,10 +256,8 @@ def _episode_endpoints(ret: float, n_steps: int, defs, bands, horizon: int, cap:
                        reason: str) -> Dict[str, float]:
     H = float(max(horizon, 1))
     survived = (reason == "horizon") and n_steps >= horizon
-    # A SOLVER FAILURE IS NEITHER. Under `solver_failure_is_truncation` the
-    # reward does not charge it, so pricing its remaining steps at the cap and
-    # counting it as a collapse would make the probe disagree with the objective
-    # it is selecting on. Reported, excluded from both counts.
+    # a solver failure is neither survival nor collapse: the reward may not charge
+    # it, so it is reported and excluded from both counts
     truncated = (reason == "pda_failure")
     return {"return": float(ret), "length": int(n_steps),
             "survived": bool(survived), "solver_truncated": bool(truncated),
@@ -429,14 +268,11 @@ def _episode_endpoints(ret: float, n_steps: int, defs, bands, horizon: int, cap:
 
 
 def _probe_reference(cfg, obs_map, action_spec, scenarios, run_dir: Path) -> Dict[str, Dict[str, float]]:
-    """Do-nothing (``a = 0`` = the verified design) on the probe scenarios,
-    under THIS run's env, cached in the run dir.
+    """Do-nothing (``a = 0``, the verified design) on the probe scenarios under
+    this run's env, cached in the run dir.
 
-    Why not the labels' ``dn_return``: those are returns under the indicator
-    income reward, so under any other reward the probe would subtract two
-    different scales. A reference measured here is reward-matched by
-    construction, and the band-deficit / survival endpoints it carries are
-    reward-FREE.
+    Unlike the labels' ``dn_return`` (measured under h1_bar's env), this is
+    reward-matched by construction.
     """
     from wds.envs.continuous import make_continuous_env
 
@@ -477,76 +313,28 @@ def _probe_reference(cfg, obs_map, action_spec, scenarios, run_dir: Path) -> Dic
 
 
 # =============================================================================
-# PPO update
-# =============================================================================
-
-def ppo_update(params, opt_state, rng, *, buffer, last_obs, ppo_cfg, apply_fn,
-               update_step_jit):
-    """One PPO phase over a full buffer (continuous batches carry no mask)."""
-    import jax.numpy as jnp
-
-    from rl.buffer import ppo_batch_cont_to_jax
-
-    last_value = np.asarray(apply_fn(params, jnp.asarray(last_obs), train=False).value.squeeze(-1))
-    buffer.compute_returns_and_advantages(last_value=last_value, gamma=ppo_cfg.gamma,
-                                          gae_lambda=ppo_cfg.gae_lambda)
-    return ppo_epochs(
-        params, opt_state, rng, buffer=buffer, ppo_cfg=ppo_cfg, update_step_jit=update_step_jit,
-        to_jax=ppo_batch_cont_to_jax)
-
-
-# =============================================================================
 # Main
 # =============================================================================
 
 def main(argv=None) -> None:
     configure_logging()
     args = parse_args(argv)
-    cfg = load_config(Path(args.config))
-    collection = cfg.setdefault("collection", {})
-    if args.num_envs is not None:
-        collection["num_envs"] = args.num_envs
-    if collection.get("num_envs") in (None, 0, "auto"):
-        collection["num_envs"] = resolve_num_workers()
-    if args.max_env_steps is not None:
-        collection["max_env_steps"] = args.max_env_steps
+    cfg = apply_cli_overrides(load_config(Path(args.config)), args)
     network_name_from_config(cfg)  # network pin, before anything else runs
 
-    # `env:` and `scenarios:` come in through `!include`, so the continuous
-    # track's two overrides are applied here rather than duplicating those two
-    # files per track: the spec dir (the AUGMENTED observation map lives there)
-    # and the winnable-distribution sampling block.
+    # `env:` and `scenarios:` come in through `!include`, so this track's spec dir
+    # and sampling overrides are applied here instead of duplicating those files.
     acfg = cfg.get("action_space", {})
     if acfg.get("spec_dir"):
         cfg.setdefault("env", {})["spec_dir"] = acfg["spec_dir"]
     if cfg.get("scenario_sampling"):
         cfg.setdefault("scenarios", {})["sampling"] = cfg["scenario_sampling"]
-    if cfg.get("env_scenario_baseline"):
-        cfg.setdefault("env", {})["scenario_baseline"] = cfg["env_scenario_baseline"]
 
-    _sc_seed = collection.get("scenario_seed", collection.get("base_seed"))
-    if _sc_seed is None:
-        _sc_seed = int(cfg.get("seed", 42))
-    collection["scenario_seed"] = int(_sc_seed)
-    collection["scenario_shuffle"] = bool(collection.get("scenario_shuffle", True))
-
-    # --seed MUST reach the hashed config and the run NAME, not just the PRNG.
-    # Every shipped continuous config pins `collection.base_seed`, which is the
-    # mode where, without this, a second `--seed` would SILENTLY NO-OP on the
-    # first seed's checkpoints. See `scripts.common.apply_seed_override`.
-    run_name, seed = apply_seed_override(cfg, args.seed, "ppo_cont_run")
-    run_cfg = cfg.get("run", {})
-    run_output_dir = Path(run_cfg.get("output_dir", str(runs_dir_for_config(cfg))))
-    train_hash = hashlib.sha256(json.dumps(cfg, sort_keys=True, default=str).encode("utf-8")).hexdigest()
-    # Look across the base dir AND its numeric forks: `resolve_run_dir` may have
-    # forked a previous run, and `mark_done` stamps the FORK, so checking only
-    # the base name misses a completed identical run forever (see
-    # `scripts.common.find_completed_run`).
-    _done = find_completed_run(run_output_dir, run_name, train_hash)
-    if _done is not None and not args.force:
-        print(f"  Up-to-date ({_done.name}) — skipping; pass --force to re-train "
-              f"(the key does not cover the trainer CODE)")
+    prepared = prepare_run(cfg, args, "ppo_cont_run")
+    if prepared is None:
         return
+    run_name, seed, run_output_dir, train_hash = prepared
+    collection = cfg["collection"]
 
     np.random.seed(seed)
 
@@ -554,7 +342,7 @@ def main(argv=None) -> None:
     import jax.numpy as jnp
 
     from scripts.logger import JsonlLogger
-    from rl.buffer import RolloutBufferCont
+    from rl.buffer import RolloutBufferCont, ppo_batch_cont_to_jax
     from rl.model_factory import build_actor_critic_cont
     from rl.networks_cont import make_rollout_step_cont
     from rl.ppo import make_ppo_update_step
@@ -573,11 +361,9 @@ def main(argv=None) -> None:
                 int((~action_spec.is_pump).sum()))
 
     train_scenarios, train_path = load_scenario_split(cfg, "train")
-    # The corpus AS LOADED, before the sampling block rewrites `train_scenarios`
-    # into an oversampled slot list. Needed for `train_corpus_hash`.
+    # the corpus as loaded, before sampling rewrites it (for `train_corpus_hash`)
     _raw_train_scenarios = list(train_scenarios)
-    # log the RESOLVED corpus: a run scored against the wrong network's fires is
-    # otherwise indistinguishable in the log from a correct one
+    # log the resolved corpus, or a run on the wrong network's fires looks correct
     logger.info("Loaded %d training scenarios from %s",
                 len(train_scenarios), train_path)
 
@@ -585,15 +371,9 @@ def main(argv=None) -> None:
     sampling = cfg.get("scenarios", {}).get("sampling")
     _lp = resolve_labels_path(cfg)   # network-pinned
     if sampling and _lp is not None and Path(_lp).exists():
-        labels = json.loads(Path(_lp).read_text(encoding="utf-8"))
-        # WHICH scenarios get oversampled. `rescuable` means "a STATIC
-        # posture at +-delta rescued this do-nothing death", and that set can
-        # be EMPTY on a design whose floor is set by the source grade rather
-        # than by the valves (a uniform PRV lift moves the mean but not the
-        # network MINIMUM); oversampling it would then boost nothing.
-        # `deaths` is the honest target for a policy that is not
-        # cloning a posture: those are the episodes where control can change
-        # the outcome, whether or not a static lift could.
+        labels = load_labels(cfg, _raw_train_scenarios)
+        # default `deaths`: `rescuable` (a static posture rescued it) can be empty
+        # on this design, and deaths are where control can change the outcome
         train_scenarios = apply_sampling(cfg, train_scenarios, labels,
                                          str(sampling.get("oversample", "deaths")))
     elif sampling and _lp is not None:
@@ -614,23 +394,20 @@ def main(argv=None) -> None:
     logger.info("Output directory: %s", run_dir)
 
     ppo_cfg = build_ppo_config(cfg)   # refuses per_head_clipping and the other unimplemented options
-    _assert_truncation_is_bootstrapped(cfg, ppo_cfg)
-    # WHAT THE CONFIG RESOLVES TO, not what it declares (see
-    # rl.model_factory.describe_network_config).
+    assert_truncation_is_bootstrapped(cfg, ppo_cfg)
+    # log what the config resolves to, not what it declares
     from rl.model_factory import describe_network_config
     logger.info("network resolves to: %s", describe_network_config(cfg))
     network = build_actor_critic_cont(
         cfg.get("network", {}), n_actions=action_spec.n, spec_dir=spec_dir,
         init_log_std=float(cfg.get("ppo", {}).get("init_log_std", -1.2)),
-        min_log_std=float(cfg.get("ppo", {}).get("min_log_std", -1.9)),
-        mean_init_bias=_warm_start_bias(cfg, action_spec))
+        min_log_std=float(cfg.get("ppo", {}).get("min_log_std", -1.9)))
     rng, init_rng = jax.random.split(jax.random.PRNGKey(seed))
     params = network.init(init_rng, jnp.zeros((1, obs_dim)))
     logger.info("Network initialized: %s parameters",
                 f"{sum(x.size for x in jax.tree_util.tree_leaves(params)):,}")
     save_run_artifacts(run_dir, cfg, obs_map, action_spec, params, scenario_hashes)
-    # Same stamp the run_spec carries, travelling INSIDE every checkpoint so a
-    # .pkl answers "what design and corpus was this trained on" on its own.
+    # the run_spec's provenance stamp, also stored inside every checkpoint
     _provenance = training_provenance(cfg, scenario_hashes)
 
     optimizer, max_env_steps = build_optimizer(cfg, ppo_cfg)
@@ -641,30 +418,15 @@ def main(argv=None) -> None:
 
     update_step_jit = jax.jit(make_ppo_update_step(
         ppo_cfg=ppo_cfg, apply_fn=apply_fn, optimizer=optimizer, loss_fn=ppo_loss_cont))
-    # The gradient path above is jitted; these jit the two other hot paths --
-    # the per-step rollout forward+sample (fused into one dispatch) and the
-    # once-per-rollout GAE bootstrap value. `apply_fn` itself stays UNJITTED
-    # for `make_ppo_update_step`, which traces it inside the outer jit;
-    # jitting it there would only nest.
+    # `apply_fn` stays unjitted for `make_ppo_update_step`, which traces it inside
+    # its own jit; the rollout step and GAE bootstrap value are jitted here.
     rollout_step_jit = make_rollout_step_cont(apply_fn)
     apply_fn_jit = jax.jit(apply_fn, static_argnames=("train",))
 
     num_envs = int(collection.get("num_envs", 8))
     buffer = RolloutBufferCont(ppo_cfg.rollout_steps, num_envs, obs_dim, action_spec.n)
 
-    _ret_acc = np.zeros(num_envs, dtype=np.float64)
-    _rn = {"count": 1e-4, "mean": 0.0, "m2": 1.0}
-
-    def _rn_update(x: np.ndarray) -> None:
-        n = x.size
-        if n == 0:
-            return
-        bm, bv = float(x.mean()), float(x.var())
-        d = bm - _rn["mean"]
-        tot = _rn["count"] + n
-        _rn["mean"] += d * n / tot
-        _rn["m2"] += bv * n + d * d * _rn["count"] * n / tot
-        _rn["count"] = tot
+    normalizer = ReturnNormalizer(num_envs, ppo_cfg)
 
     env = VectorEnv(
         functools.partial(make_continuous_env, cfg, observation_map=obs_map, spec=action_spec),
@@ -673,14 +435,12 @@ def main(argv=None) -> None:
                             shuffle=bool(collection["scenario_shuffle"]))
 
     checkpoint_every = int(cfg.get("checkpoint", {}).get("every_env_steps", 50000))
-    probe_scenarios = _probe_scenarios(cfg, train_scenarios,
+    probe_scenarios = _probe_scenarios(labels, train_scenarios,
                                        int(cfg.get("checkpoint", {}).get("probe_scenarios", 12)))
     # a reward-matched, reward-free do-nothing reference for the probe
     probe_reference: Dict[str, Dict[str, float]] = {}
     if probe_scenarios:
-        # SAY WHAT THE PROBE IS AND IS NOT, in the run's own log: it is scored on
-        # TRAIN scenarios the policy is training on, and it can rank checkpoints
-        # backwards against the paired endpoint (see _probe_scenarios).
+        # say in the run log what the probe is (see _probe_scenarios)
         logger.warning(
             "probe: %d TRAIN scenarios -- a COLLAPSE TRIPWIRE, not a checkpoint "
             "selector (it can rank checkpoints inversely to the paired endpoint, "
@@ -704,8 +464,6 @@ def main(argv=None) -> None:
                 max_env_steps, ppo_cfg.entropy_coef,
                 float(cfg.get("ppo", {}).get("init_log_std", -1.2)), len(probe_scenarios))
 
-    _n_clipped = 0
-    _n_terminal_over = 0
     _crashed = False
     _interrupted = False
     obs, infos = env.reset(options=cursor.next_options(num_envs))
@@ -725,25 +483,11 @@ def main(argv=None) -> None:
                 next_obs, reward, terminated, truncated, infos = env.step(action_np)
                 done = terminated | truncated
 
-                # BOOTSTRAP A SOLVER-FAILURE TRUNCATION (opt-in). `compute_gae`
-                # zeroes the bootstrap on every done row, so without this an
-                # un-charged early exit scores 0 for all remaining steps --
-                # which, under a reward bounded above by 0, beats surviving.
-                # Add gamma * V(s_final) using the FINAL observation, i.e.
-                # before `reset_subset` overwrites it below.
-                #
-                # THE MASK IS THE ENV'S OWN FLAG, NOT `truncated & ~terminated`.
-                # `WDSEnv` reports the natural 288-step HORIZON as `truncated`
-                # too, so that mask would select every SURVIVING episode's last
-                # step and bootstrap none of the solver failures. Bootstrapping
-                # the horizon is wrong on this MDP twice over -- the day
-                # genuinely ends (the reward charges a death as
-                # `-C x (horizon - step)`, i.e. finite-horizon) and the clock IS
-                # observed (`fire_phase` carries t/288), which is the textbook
-                # argument against bootstrapping a time limit -- and it would
-                # inject gamma*V at a state that never appears as a buffer row,
-                # so V there is unconstrained extrapolation landing on
-                # SURVIVORS ONLY.
+                # BOOTSTRAP A SOLVER-FAILURE TRUNCATION (opt-in): GAE zeroes done rows,
+                # so an uncharged early exit would score 0 and beat surviving. Uses the
+                # final obs, before `reset_subset` overwrites it. Mask on the env's own
+                # flag: the 288-step horizon is also `truncated`, but the day really
+                # ends and the clock is observed, so it must not be bootstrapped.
                 _solver_trunc = np.array(
                     [bool((infos[i] or {}).get("solver_failure_truncated", False))
                      for i in range(num_envs)], dtype=bool)
@@ -754,38 +498,7 @@ def main(argv=None) -> None:
                         params, jnp.asarray(next_obs[_trunc_idx]), train=False).value.squeeze(-1))
                     _boot[_trunc_idx] = ppo_cfg.gamma * _vf
 
-                # THE VecNormalize REWARD CLIP, WITH TERMINAL ROWS EXEMPT.
-                #
-                # `EpanetControlEnv._assert_absorbing_dominance` RAISES a ValueError to
-                # guarantee that dying can never beat surviving. Clipping terminal rows
-                # here would apply a NON-AFFINE transform the env cannot see and destroy
-                # that ordering: every early enough death would store the identical
-                # clipped value, so a collapse at step 70 and one at step 162 would be
-                # byte-identical to the optimiser.
-                #
-                # The clip's PURPOSE is bounding the per-step variance the running
-                # normaliser has to absorb, and the absorbing charge is not a per-step
-                # reward -- it is a one-shot lump many times the per-step scale. Exempting
-                # terminal rows keeps the variance control on live steps, where it belongs,
-                # and lets the charge through at its true magnitude, which is the ONLY way
-                # the env's assertion survives into the buffer. `reward_clip` is a
-                # PPOConfig field so the bound is explicit and stamped rather than a
-                # literal; `None` disables the clip entirely.
-                if ppo_cfg.normalize_returns:
-                    _ret_acc[:] = _ret_acc * ppo_cfg.gamma + reward
-                    _rn_update(_ret_acc)
-                    _rn_std = float(np.sqrt(max(_rn["m2"] / _rn["count"], 1e-8)))
-                    _scaled = np.asarray(reward, dtype=np.float64) / (_rn_std + 1e-8)
-                    _live = ~np.asarray(done, dtype=bool)
-                    buffer_reward = _scaled.copy()
-                    if ppo_cfg.reward_clip is not None:
-                        _c = float(ppo_cfg.reward_clip)
-                        buffer_reward[_live] = np.clip(_scaled[_live], -_c, _c)
-                        _n_clipped += int((np.abs(_scaled[_live]) > _c).sum())
-                        _n_terminal_over += int((np.abs(_scaled[~_live]) > _c).sum())
-                    _ret_acc[np.asarray(done)] = 0.0
-                else:
-                    buffer_reward = reward
+                buffer_reward = normalizer(reward, done)
                 # the critic predicts NORMALISED returns, so the bootstrap is
                 # added after the normalisation, in the same units
                 if _boot.any():
@@ -806,17 +519,10 @@ def main(argv=None) -> None:
 
             params, opt_state, rng, agg, n_updates = ppo_update(
                 params, opt_state, rng, buffer=buffer, last_obs=obs, ppo_cfg=ppo_cfg,
-                apply_fn=apply_fn_jit, update_step_jit=update_step_jit)
+                apply_fn=apply_fn_jit, update_step_jit=update_step_jit, to_jax=ppo_batch_cont_to_jax)
             update_count += n_updates
             if agg:
-                # WHAT THE REWARD CLIP TOUCHED. `reward_clip_terminal_over` must
-                # stay 0 by construction (terminal rows are exempt); it is logged
-                # so the exemption is verifiable from the artifact rather than
-                # trusted.
-                agg["reward_clip_live_events"] = int(_n_clipped)
-                agg["reward_clip_terminal_over"] = int(_n_terminal_over)
-                if ppo_cfg.normalize_returns:
-                    agg["return_norm_std"] = float(np.sqrt(max(_rn["m2"] / _rn["count"], 1e-8)))
+                normalizer.log_into(agg)
                 agg.update({"env_step": env_step, "update_count": update_count,
                             "elapsed_s": time.time() - t0, "action_space": "continuous"})
                 agg.update(cursor.coverage())
@@ -836,7 +542,8 @@ def main(argv=None) -> None:
 
             if env_step - last_checkpoint_step >= checkpoint_every:
                 save_checkpoint(run_dir / "checkpoints" / f"step_{env_step}.pkl",
-                                params, opt_state, rng, env_step, update_count, provenance=_provenance)
+                                params, opt_state, rng, env_step, update_count,
+                                action_space="continuous", provenance=_provenance)
                 last_checkpoint_step = env_step
                 if probe_scenarios:
                     try:
@@ -863,30 +570,11 @@ def main(argv=None) -> None:
         logger.exception("Training FAILED with an unhandled exception")
         raise
     finally:
-        # env.close() must run on EVERY path -- it removes this run's
-        # TEMP/wdsrl_epanet_ctl_* workdir.
-        try:
-            cov = cursor.coverage()
-            logger.info("Scenarios seen %d/%d (%.1f%%)", cov["scenarios_seen"],
-                        cov["scenarios_total"], 100.0 * cov["scenario_coverage"])
-        finally:
-            env.close()
-
-        # A CRASHED RUN MUST NOT LOOK COMPLETE -- see train_ppo.py for the rationale.
-        if _crashed:
-            logger.error(
-                "Run CRASHED at env_step %s -- NOT writing final.pkl and NOT marking done. "
-                "The run dir %s is incomplete; inspect logs/metrics.jsonl.",
-                f"{env_step:,}", run_dir)
-        else:
-            save_checkpoint(run_dir / "checkpoints" / "final.pkl", params, opt_state, rng,
-                            env_step, update_count, provenance=_provenance)
-            if _interrupted:
-                logger.info("Interrupted at step %s: final.pkl written, run NOT marked done.",
-                            f"{env_step:,}")
-            else:
-                logger.info("Training complete. Final step: %s", f"{env_step:,}")
-                mark_done(run_dir / "checkpoints", train_hash)
+        finish_run(run_dir, train_hash, env=env, cursor=cursor, crashed=_crashed,
+                   interrupted=_interrupted,
+                   checkpoint=dict(params=params, opt_state=opt_state, rng=rng, env_step=env_step,
+                                   update_count=update_count, action_space="continuous",
+                                   provenance=_provenance))
 
 
 if __name__ == "__main__":

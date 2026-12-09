@@ -12,12 +12,12 @@ import pytest
 
 from scripts import ROOT
 
-CFG_PATH = ROOT / "data" / "networks" / "morganfield" / "configs" / "1_mlp_ppo_small_md.yaml"
+CFG_PATH = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_bar.yaml"
 MD_CAT_PATH = ROOT / "data" / "networks" / "morganfield" / "specs" / "multi_discrete" / "action_catalog_md.json"
 
 pytestmark = pytest.mark.skipif(
     not CFG_PATH.exists() or not MD_CAT_PATH.exists(),
-    reason="morganfield not onboarded (config or multi-discrete catalog missing)",
+    reason="morganfield config or multi-discrete catalog missing",
 )
 
 

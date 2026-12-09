@@ -132,7 +132,7 @@ class TestBaselineIntegration:
         from scripts.eval_baselines import POLICIES, load_scenarios_from_path, run_episode
         from wds.envs.env import make_env
 
-        config_path = ROOT / "data" / "networks" / "morganfield" / "configs" / "1_mlp_ppo_small_md.yaml"
+        config_path = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_bar.yaml"
         if not config_path.exists():
             pytest.skip("Multi-discrete config not found")
 

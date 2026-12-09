@@ -14,8 +14,7 @@ Usage:
     python scripts/eval_policy.py --run-dir runs/<net>/<run_name>              # all scenarios
     python scripts/eval_policy.py --run-dir runs/<net>/<run_name> --scenario-set stress
 
-Writes ``<run_dir>/eval_md_<scenario_set>.json`` (the layout
-``figures/rl/make_rl_figures.py`` reads).
+Writes ``<run_dir>/eval_md_<scenario_set>.json``.
 """
 from __future__ import annotations
 
@@ -37,20 +36,21 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from scripts import ROOT
-from scripts.common import (
-    NETWORK, _assert_pinned_network, _guard_network_path, compute_input_hash,
-    configure_logging, mark_done, network_name_from_config, resolve_checkpoint,
-    design_fingerprint, design_mismatch, resolve_scenario_path, resolve_spec_dir,
-    reward_fingerprint, should_skip, code_fingerprint, code_mismatch,
-    training_provenance, provenance_drift,
-    eval_stack_files
+from scripts.paired_stats import (do_nothing_strata, paired_delta_stats, paired_endpoints,
+                                  severity_strata)
+from scripts.common import configure_logging
+from scripts.provenance import (
+    design_fingerprint, design_mismatch, reward_fingerprint, code_fingerprint, code_mismatch,
+    training_provenance, provenance_drift, eval_stack_files
+)
+from scripts.runs import compute_input_hash, mark_done, resolve_checkpoint, should_skip
+from wds.paths import (
+    NETWORK, _assert_pinned_network, _guard_network_path, network_name_from_config,
+    resolve_scenario_path, resolve_spec_dir
 )
 
-#: Source whose content defines what an eval artifact CONTAINS. Stamped, never
-#: put in the cache key -- see `code_fingerprint`. It MUST be the shared
-#: `eval_stack_files()` tuple and not this script alone: the baseline this is
-#: compared against is stamped by eval_baselines.py, so a per-script surface
-#: would never match and the warning would fire on every pairing.
+#: Stamped, never keyed (see `code_fingerprint`). Shared with eval_baselines.py
+#: so the paired stamps match.
 _CODE_FILES = eval_stack_files()
 
 
@@ -152,9 +152,8 @@ class EpisodeTracker:
         bf = info.get("band_fraction")
         if bf is not None:
             self.band_fractions.append(float(bf))
-            # band on QUIET steps only -- the days that needed no action are where
-            # a discrimination experiment lives, and a band mean over fire steps
-            # is dominated by whether the fire was servable at all
+            # quiet steps only: over fire steps the band mean mostly measures
+            # whether the fire was servable
             if not (fire_req and float(fire_req) > 0):
                 self.band_quiet.append(float(bf))
         if info.get("termination_reason"):
@@ -175,10 +174,8 @@ class EpisodeTracker:
             "has_fire": len(self.fire_ratios) > 0,
             "band_full": band_full,
             "band_quiet": float(np.mean(self.band_quiet)) if self.band_quiet else None,
-            # objective endpoints. HORIZON-NORMALISED so a dying episode is not scored
-            # over fewer (and easier) steps than a surviving one: dead steps
-            # count as OUT of band (band_horizon) and at the hinge cap
-            # (band_deficit_horizon, metres).
+            # horizon-normalised so a dying episode is not scored over fewer steps:
+            # dead steps count as out of band and at the hinge cap (metres)
             "band_horizon": (band_full * self.ep_len / H) if band_full is not None else None,
             "band_deficit_live": float(np.mean(self.deficits)) if self.deficits else None,
             "band_deficit_horizon": ((float(np.sum(self.deficits))
@@ -199,192 +196,11 @@ class EpisodeTracker:
 _LAST_EPISODES: List[Dict[str, Any]] = []
 
 
-def _sign_test_p(wins: int, n: int) -> float:
-    """Two-sided exact binomial p-value for `wins` of `n` paired comparisons.
-
-    THE MEAN IS THE WRONG STATISTIC WHEN THE DELTAS ARE HEAVY-TAILED, and here
-    they are: one solver-collapse episode or a few large rescues can carry most
-    of a mean whose CI spans zero while the sign test is decisive.
-
-    Computed with `math.comb` rather than scipy so the eval path keeps its
-    dependencies. Ties are counted as losses by the caller, which is
-    conservative for a "did it beat the baseline" question.
-    """
-    if n <= 0:
-        return float("nan")
-    tail = sum(math.comb(n, k) for k in range(min(wins, n - wins) + 1))
-    return min(1.0, 2.0 * tail / (2.0 ** n))
-
-
-def _paired_delta_stats(vals) -> Dict[str, Any] | None:
-    """Mean/CI/median + BOTH sign-test conventions with explicit direction.
-
-    Ties matter (a warm-started policy ties on many scenarios): ties-as-losses
-    answers "on a random scenario, does it win?", ties-excluded answers "given
-    that it deviated, was it better?". Both are reported; the primary
-    convention in this tree is ties-as-losses.
-    """
-    v = np.asarray(vals, dtype=np.float64)
-    if v.size == 0:
-        return None
-    se_v = float(v.std(ddof=1) / np.sqrt(v.size)) if v.size > 1 else 0.0
-    wins = int((v > 0).sum())
-    losses = int((v < 0).sum())
-    ties = int(v.size) - wins - losses
-    p_uncond = _sign_test_p(wins, int(v.size))
-    p_cond = _sign_test_p(wins, wins + losses) if wins + losses else float("nan")
-    return {"n_paired": int(v.size), "delta_mean": float(v.mean()),
-            "delta_ci_low": float(v.mean() - 1.96 * se_v),
-            "delta_ci_high": float(v.mean() + 1.96 * se_v),
-            "delta_median": float(np.median(v)),
-            "win_rate": float(wins / v.size),
-            "wins": wins, "losses": losses, "ties": ties,
-            "tie_fraction": float(ties / v.size),
-            "sign_test_p": p_uncond,
-            "sign_test_direction": ("for" if wins > v.size - wins else "against"),
-            "sign_test_p_ties_excluded": p_cond,
-            "sign_test_direction_ties_excluded": ("for" if wins > losses else "against")}
-
-
-def _survived(row: Dict[str, Any], horizon: int = 288) -> bool | None:
-    """Survival from whichever field the row carries; None if undecidable.
-
-    ``termination_reason`` OUTRANKS a stored ``survived`` flag when the two
-    disagree, and a SOLVER FAILURE is undecidable rather than a death: under
-    ``solver_failure_is_truncation`` the reward does not charge it, so counting
-    it as a collapse would make the headline endpoint disagree with the
-    objective it is meant to report.
-    """
-    reason = str(row.get("termination_reason") or "")
-    if reason == "pda_failure":
-        return None
-    if reason:
-        return reason == "horizon"
-    if row.get("survived") is not None:
-        return bool(row["survived"])
-    if row.get("early_termination") is not None:
-        return not bool(row["early_termination"])
-    n = row.get("episode_length", row.get("steps"))
-    if n is not None:
-        return int(n) >= int(horizon)
-    return None
-
-
-def paired_endpoints(policy_rows: List[Dict[str, Any]], baseline_rows: List[Dict[str, Any]],
-                     horizon: int = 288, exclude_ids: set | None = None) -> Dict[str, Any]:
-    """The endpoints the OBJECTIVE is stated on, paired by scenario id -- not
-    the return.
-
-    * ``band_deficit_horizon`` -- demand-weighted band deficit (metres), dead
-      steps at the hinge cap; delta = baseline - policy so POSITIVE = better.
-    * ``band_horizon`` -- two-sided count compliance x L/horizon (dead steps
-      out of band); delta = policy - baseline.
-    * ``survival`` -- exact McNemar on the discordant pairs.
-    * ``zero_violation_days`` -- count of days fully in band AND survived.
-    * ``band_full_both_survive`` -- band_full on the scenarios BOTH sides
-      survive (equal lengths, so no conditioning artifact).
-
-    An endpoint the baseline does not carry is reported as UNAVAILABLE with the
-    re-measurement instruction, never silently skipped.
-    """
-    ref = {str(r.get("scenario_id")): r for r in baseline_rows if r.get("scenario_id") is not None}
-    out: Dict[str, Any] = {"n_baseline": len(ref), "horizon": int(horizon)}
-    # THE SAME ONE-SIDED EXCLUSION THE RETURN PATH APPLIES. A baseline episode
-    # whose solve failed is a broken REFERENCE, and scoring it as a death hands
-    # the policy up to a full cap of deficit delta plus a phantom rescue on that
-    # scenario. A failed POLICY episode is a real outcome and is KEPT.
-    _drop = {str(s) for s in (exclude_ids or set())}
-    _drop |= {sid for sid, r in ref.items() if _survived(r, horizon) is None}
-    pairs = [(p, ref[str(p.get("scenario_id"))]) for p in policy_rows
-             if str(p.get("scenario_id")) in ref and str(p.get("scenario_id")) not in _drop]
-    out["n_paired"] = len(pairs)
-    out["baseline_failures_excluded"] = len(
-        _drop & {str(p.get("scenario_id")) for p in policy_rows} & set(ref))
-    if not pairs:
-        out["skipped"] = ("no scenario ids in common" if not ref else
-                          "every paired scenario was excluded as a broken baseline reference")
-        return out
-
-    def _bh(r):
-        v = r.get("band_horizon")
-        if v is None:
-            bf = r.get("band_full")
-            n = r.get("episode_length", r.get("steps"))
-            if bf is not None and n is not None and not (isinstance(bf, float) and np.isnan(bf)):
-                return float(bf) * int(n) / float(horizon)
-        return None if v is None or (isinstance(v, float) and np.isnan(v)) else float(v)
-
-    def _why(vals, field: str, how: str) -> Dict[str, str]:
-        """An honest reason: too few PAIRS is not the same as a bar that lacks
-        the field, and reporting the second when the first is true sends a
-        reader to re-measure a bar that is fine."""
-        if len(pairs) < 5:
-            return {"unavailable": f"only {len(pairs)} paired scenario(s)"}
-        if not vals:
-            return {"unavailable": f"one side carries no {field} -- {how}"}
-        return {"unavailable": f"only {len(vals)} of {len(pairs)} pairs carry {field}"}
-
-    d_band = [(_bh(p) - _bh(b)) for p, b in pairs if _bh(p) is not None and _bh(b) is not None]
-    out["band_horizon"] = (_paired_delta_stats(d_band) if len(d_band) >= 5 else
-                           _why(d_band, "band_full/band_horizon",
-                                "re-run eval_baselines.py --force"))
-
-    def _dh(r):
-        v = r.get("band_deficit_horizon")
-        return None if v is None or (isinstance(v, float) and np.isnan(v)) else float(v)
-    d_def = [(_dh(b) - _dh(p)) for p, b in pairs if _dh(p) is not None and _dh(b) is not None]
-    out["band_deficit_horizon"] = (_paired_delta_stats(d_def) if len(d_def) >= 5 else
-                                   _why(d_def, "band_deficit_horizon",
-                                        "re-run eval_baselines.py --force under this env"))
-    if len(d_def) >= 5:
-        out["band_deficit_horizon"]["policy_mean_m"] = float(np.mean([_dh(p) for p, _ in pairs if _dh(p) is not None]))
-        out["band_deficit_horizon"]["baseline_mean_m"] = float(np.mean([_dh(b) for _, b in pairs if _dh(b) is not None]))
-
-    sv = [(_survived(p, horizon), _survived(b, horizon)) for p, b in pairs]
-    sv = [(a, b) for a, b in sv if a is not None and b is not None]
-    if sv:
-        pol_only = sum(1 for a, b in sv if a and not b)
-        base_only = sum(1 for a, b in sv if b and not a)
-        both = sum(1 for a, b in sv if a and b)
-        neither = sum(1 for a, b in sv if not a and not b)
-        k = pol_only + base_only
-        out["survival"] = {
-            "n": len(sv), "policy_survivors": pol_only + both, "baseline_survivors": base_only + both,
-            "policy_only": pol_only, "baseline_only": base_only, "both": both, "neither": neither,
-            # exact two-sided McNemar on the discordants == exact binomial sign test
-            "mcnemar_p": _sign_test_p(pol_only, k) if k else float("nan"),
-            "direction": ("for" if pol_only > base_only else ("against" if base_only > pol_only else "tie")),
-            # the smallest p attainable with k discordants all one way; a row
-            # with p at its floor is UNDERPOWERED, not negative
-            "attainable_p_floor": (min(1.0, 2.0 / (2.0 ** k)) if k else float("nan")),
-        }
-        # band_full on scenarios BOTH survive: equal lengths, so the comparison
-        # is not conditioned on how long each side lived
-        both_bf = [(float(p["band_full"]) - float(b["band_full"])) for p, b in pairs
-                   if _survived(p, horizon) and _survived(b, horizon)
-                   and p.get("band_full") is not None and b.get("band_full") is not None]
-        out["band_full_both_survive"] = (_paired_delta_stats(both_bf) if len(both_bf) >= 5
-                                         else {"unavailable": f"only {len(both_bf)} both-survive pairs"})
-        # a POLICY episode that ended in a solver failure is neither a survival
-        # nor a collapse; it is reported, never silently counted as either
-        out["policy_solver_truncations"] = sum(
-            1 for p, _ in pairs if str(p.get("termination_reason") or "") == "pda_failure")
-    zv_p = [p.get("zero_violation_day") for p, _ in pairs]
-    zv_b = [b.get("zero_violation_day") for _, b in pairs]
-    if any(x is not None for x in zv_p) or any(x is not None for x in zv_b):
-        out["zero_violation_days"] = {
-            "policy": int(sum(1 for x in zv_p if x)),
-            "baseline": (int(sum(1 for x in zv_b if x)) if any(x is not None for x in zv_b) else None),
-            "n": len(pairs)}
-    return out
-
-
 def default_baseline_path(cfg: Dict[str, Any]):
     """``runs/<net>/baselines_md/baseline_results_md_full.json``, or None.
 
-    NOT CWD-relative: resolved by the caller against :data:`ROOT`. Left
-    CWD-relative, an eval launched from any other directory would write a JSON
-    whose paired block is empty, indistinguishable from "no baseline".
+    Relative to the repo root; the caller resolves it against :data:`ROOT`, since a
+    CWD-relative path would silently leave the paired block empty.
     """
     try:
         return Path("runs") / network_name_from_config(cfg) / "baselines_md" / "baseline_results_md_full.json"
@@ -392,75 +208,17 @@ def default_baseline_path(cfg: Dict[str, Any]):
         return None
 
 
-def _severity_strata(episodes: List[Dict[str, Any]], sev: Dict[str, Any]) -> Dict[str, Any]:
-    """Outcome by CONTINUOUS severity band and by the overload label.
-
-    Bands are on peak fire draw in L/s. Under the uniform 500 gpm per-node draw
-    they mostly reproduce the tiers on eval, and only fires knocked down before
-    reaching their cap fall between them.
-
-    The ``conveyance_limited`` row is the OVERLOAD STRATUM. Those scenarios are
-    kept in the evaluation and reported separately rather than dropped, so
-    behaviour under genuine overload -- where no schedule can serve the request
-    -- stays visible as evidence of graceful degradation.
-    """
-    import numpy as _np
-
-    bands = [(0, 60), (60, 120), (120, 200), (200, 1e9)]
-    out: Dict[str, Any] = {"by_peak_draw_lps": {}, "overload": {}}
-    for lo, hi in bands:
-        ids = [e for e in episodes
-               if lo <= float((sev.get(str(e.get("scenario_id"))) or {}).get("peak_draw_lps") or 0.0) < hi]
-        if not ids:
-            continue
-        rets = [float(e.get("episode_return", 0.0)) for e in ids]
-        lens = [int(e.get("episode_length", 0)) for e in ids]
-        out["by_peak_draw_lps"][f"{lo:.0f}-{'inf' if hi > 1e8 else f'{hi:.0f}'}"] = {
-            "n": len(ids), "return_mean": float(_np.mean(rets)),
-            "return_median": float(_np.median(rets)),
-            "length_mean": float(_np.mean(lens)),
-            # via _survived: termination_reason outranks a stored flag, and a
-            # SOLVER FAILURE is undecidable (None) rather than a death -- a bare
-            # length comparison would hard-code the horizon and score every one
-            # as a death
-            "survived": int(sum(1 for e in ids if _survived(e) is True))}
-    for flag in (True, False):
-        ids = [e for e in episodes
-               if bool((sev.get(str(e.get("scenario_id"))) or {}).get("conveyance_limited")) is flag]
-        if not ids:
-            continue
-        out["overload"]["conveyance_limited" if flag else "within_supply"] = {
-            "n": len(ids),
-            "return_mean": float(_np.mean([float(e.get("episode_return", 0.0)) for e in ids])),
-            # via _survived: termination_reason outranks a stored flag, and a
-            # SOLVER FAILURE is undecidable (None) rather than a death -- a bare
-            # length comparison would hard-code the horizon and score every one
-            # as a death
-            "survived": int(sum(1 for e in ids if _survived(e) is True))}
-    return out
-
-
 def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any],
                          baseline_path: str = "", catalog_hash: str = "",
                          env_cfg: Dict[str, Any] | None = None,
-                         corpus_hash: str = "",
-                         corpus_path: str = "") -> Dict[str, Any]:
+                         corpus_hash: str = "") -> Dict[str, Any]:
     """Common-random-numbers comparison: policy return minus do-nothing return,
     joined PER SCENARIO ID against a do-nothing ``*_full.json``.
 
-    The scenario lottery is the dominant return-variance term; pairing subtracts
-    it, so the crossing criterion becomes a paired test instead of a difference
-    of noisy means.
-
-    IT IS ALSO THE ONLY HONEST COMPARISON HERE. A policy evaluated on a prefix
-    of the eval set and a bar measured on the full set describe different tier
-    mixes, so a difference of their means can reverse sign. Joining by id cannot
-    make that mistake.
-
-    THE BASELINE MUST BE MEASURED UNDER THE SAME REWARD. Returns are not
-    comparable across rewards, and ``runs/<net>/baselines_md/`` is whatever was
-    measured last. Pass ``--baseline`` explicitly when that directory is not the
-    bar measured under this run's reward.
+    Pairing subtracts the scenario lottery, the dominant variance term, and
+    cannot compare different tier mixes as a difference of means can. The
+    baseline must be measured under the same reward; pass ``--baseline`` when
+    ``runs/<net>/baselines_md/`` holds another.
 
     Never returns a silent ``{}``: when it cannot pair, it says why, so an
     unpopulated block is visible instead of looking like "no baseline exists".
@@ -471,10 +229,6 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
     if not episode_results:
         return {"skipped": "no episodes"}
     try:
-        # `scripts.common`, not a bare `import common`: the bare form only
-        # resolves when this file is run AS A SCRIPT (its own directory ends up
-        # on sys.path), so importing the module — from a test, or from another
-        # script — silently disables the pairing.
         net = network_name_from_config(cfg)
     except Exception as exc:                                    # noqa: BLE001
         return {"skipped": f"cannot resolve network from config: {exc}"}
@@ -490,117 +244,54 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
     except Exception as exc:                                    # noqa: BLE001
         return {"skipped": f"cannot read {base}: {exc}", "baseline_file": str(base)}
 
-    # REWARD GUARD. Returns are not comparable across rewards, and
-    # eval_policy replays the run's FROZEN config while eval_baselines uses
-    # whatever env.yaml says when it runs, so the two can describe different
-    # rewards. This warns rather than refuses, so a bar without the stamp stays
-    # usable.
+    # The eval replays the run's frozen config while the bar uses the current
+    # env_hinge.yaml, so the rewards can differ. Warns rather than refuses.
     warnings: list = []
-    # NOTES are conditions a reader should know about that are NOT evidence of a
-    # problem: either provably harmless here, or simply UNCHECKABLE. Keeping
-    # them out of `warnings` is what stops the warning list from becoming
-    # something everyone skips -- and an ABSENT stamp is the single largest
-    # source of that noise, since an artifact produced without a stamp lacks it
-    # and would otherwise fire on every pairing forever. "Absent is not matching"
-    # still holds: the condition is REPORTED, just not as a detected mismatch.
+    # Notes: harmless or uncheckable conditions (mostly absent stamps), kept out
+    # of `warnings` so warnings stay worth reading.
     notes: list = []
     want_rf = (reward_fingerprint(env_cfg or {}, cfg.get("action_space"))
                if env_cfg is not None else None)
     got_rf = doc.get("reward_fingerprint")
-    if want_rf is not None:
-        if got_rf is None:
-            notes.append("baseline predates reward_fingerprint; generation match UNVERIFIED "
-                         "-- re-run eval_baselines.py to stamp it")
-        elif got_rf != want_rf:
-            # "<keyset>:<payload>". A differing KEYSET means the two stamps were
-            # produced by different versions of REWARD_FINGERPRINT_KEYS and simply
-            # cannot be compared -- that is not evidence of a different reward.
-            want_ks = want_rf.split(":")[0] if ":" in want_rf else None
-            got_ks = got_rf.split(":")[0] if ":" in got_rf else None
-            if want_ks is None or got_ks is None or want_ks != got_ks:
-                warnings.append(f"reward fingerprints NOT COMPARABLE (different keyset: "
-                                f"policy {want_rf} vs baseline {got_rf}) -- re-stamp the "
-                                "baseline with the current eval_baselines.py to check the "
-                                "generation; this is NOT itself evidence of a mismatch")
-            else:
-                warnings.append(f"REWARD GENERATION MISMATCH: policy {want_rf} vs baseline "
-                                f"{got_rf} -- these returns are on different scales, the "
-                                "delta is meaningless")
-    # THE DESIGN IS NOT PART OF THE REWARD FINGERPRINT. Two artifacts measured
-    # on different physical models of the same network carry identical reward
-    # stamps and pair silently, which counts design differences as rescues.
+    if want_rf is not None and got_rf != want_rf:
+        # "<keyset>:<payload>". A differing keyset (or no stamp) means the two
+        # cannot be compared -- that is not evidence of a different reward.
+        want_ks = want_rf.split(":")[0] if ":" in want_rf else None
+        got_ks = got_rf.split(":")[0] if got_rf and ":" in got_rf else None
+        if want_ks is None or got_ks is None or want_ks != got_ks:
+            warnings.append(f"reward fingerprints NOT COMPARABLE (different keyset: "
+                            f"policy {want_rf} vs baseline {got_rf}) -- re-stamp the "
+                            "baseline with the current eval_baselines.py to check the "
+                            "generation; this is NOT itself evidence of a mismatch")
+        else:
+            warnings.append(f"REWARD GENERATION MISMATCH: policy {want_rf} vs baseline "
+                            f"{got_rf} -- these returns are on different scales, the "
+                            "delta is meaningless")
+    # The reward fingerprint does not cover the design; see `design_fingerprint`.
     _got_df = doc.get("design_fingerprint")
     dm = design_mismatch(design_fingerprint(env_cfg or {}), _got_df)
     if dm:
-        # An ABSENT stamp is unverifiable, not wrong. A DETECTED difference is
-        # wrong, and only that is a warning.
+        # An absent stamp is a note; only a detected difference is a warning.
         (notes if not _got_df else warnings).append(dm)
-    # NEITHER FINGERPRINT SEES THE CODE. The eval cache key covers config +
-    # checkpoint + baseline only, so a correctness fix to the stamping or metric
-    # logic leaves every stored artifact stale and a re-run silently no-ops.
-    # This does not gate anything -- it makes the staleness visible so a reader
-    # knows which side to re-run with --force.
+    # Neither fingerprint sees the code; this makes stale artifacts visible.
     _got_cf = doc.get("code_fingerprint")
     cm = code_mismatch(code_fingerprint(*_CODE_FILES), _got_cf)
     if cm:
         (notes if not _got_cf else warnings).append(cm)
 
-    # THE CORPUS THE TWO SIDES SCORED. `paired_vs_do_nothing` joins by scenario
-    # id, and ids are not unique ACROSS corpora: two different corpora that both
-    # use `eval_00215` pair silently. The join key cannot detect that; a content
-    # hash on both sides can.
-    # THE DEMAND MODEL IS PART OF THE DYNAMICS. PDA and DDA bars of the same
-    # design and corpus differ sharply in survival on this network;
-    # `REWARD_FINGERPRINT_DYNAMICS_DEFAULTS` separates them in the fingerprint,
-    # and this reports it in words as well.
-    _want_dm = str((env_cfg or {}).get("demand_model", "PDA")).upper()
-    _got_dm = doc.get("demand_model")
-    if _got_dm is None:
-        notes.append("baseline carries no demand_model stamp; PDA vs DDA agreement is "
-                     "UNVERIFIED -- re-run eval_baselines.py --force to stamp it")
-    elif str(_got_dm).upper() != _want_dm:
-        warnings.append(f"DEMAND MODEL MISMATCH: policy scored {_want_dm}, baseline scored "
-                        f"{str(_got_dm).upper()}. Do-nothing survival differs sharply between "
-                        "PDA and DDA on this design, so this pairing reports the demand "
-                        "model as a treatment effect.")
+    # Scenario ids repeat across corpora, so only a content hash detects a
+    # corpus mismatch.
     _got_ch = doc.get("scenario_corpus_hash")
-    if corpus_hash and _got_ch and corpus_hash != _got_ch:
+    if corpus_hash and corpus_hash != _got_ch:
         warnings.append(
             f"SCENARIO CORPUS MISMATCH: policy scored {corpus_hash[:23]}..., baseline "
-            f"scored {_got_ch[:23]}.... Scenario ids are shared across corpora, so this "
+            f"scored {str(_got_ch)[:23]}.... Scenario ids are shared across corpora, so this "
             f"pairing joined rows that are not the same scenario. Re-measure the bar on "
             f"{doc.get('scenario_corpus_path') or 'this corpus'}.")
-    elif corpus_hash and not _got_ch:
-        # An unstamped bar carries no hash, so agreement cannot be CHECKED --
-        # only assumed. That assumption is defensible when the policy scored the
-        # network's canonical corpus, because that is what an unstamped bar
-        # scored. It is NOT defensible when the policy scored a VARIANT corpus
-        # (a truncated-horizon or re-generated one): the ids are identical, the
-        # join succeeds on every row, and the two sides describe different
-        # episodes. A truncated horizon also rescales both the absorbing charge
-        # and the live income, so the delta is in different units.
-        _pp = str(corpus_path or "").replace("\\", "/")
-        _canon = "/scenarios/" in _pp or _pp.endswith("/scenarios")
-        if _pp and not _canon:
-            warnings.append(
-                "SCENARIO CORPUS UNVERIFIABLE AND THE POLICY SCORED A VARIANT CORPUS "
-                f"({_pp}): the baseline predates scenario_corpus_hash, so agreement "
-                "cannot be checked, and a variant corpus shares scenario ids with the "
-                "canonical one -- the join will succeed on rows that are not the same "
-                "episode. Re-measure the bar on this corpus before reading the delta.")
-        else:
-            notes.append("baseline predates scenario_corpus_hash; the two sides are "
-                         "assumed to have scored the same corpus but this is UNVERIFIED")
     if catalog_hash and doc.get("action_catalog_md_hash") not in (None, catalog_hash):
-        # This function pairs against the DO-NOTHING arm, which is all-hold
-        # (level index 0 on every head) and therefore never reads a level
-        # VALUE. Its only catalog dependence is the NUMBER of heads, and a
-        # different head count comes from a different design -- which `dm`
-        # above already checks. So with the designs agreeing this difference
-        # cannot reach the bar, and it is a note rather than a warning; a
-        # warning on every paired block is one every reader learns to skip.
-        # NOT true of max_pumps_valves, which selects the TOP level of each
-        # head and is fully catalog-dependent.
+        # The do-nothing bar is all-hold, so its only catalog dependence is the
+        # head count, which matching designs fix: a note then, not a warning.
+        # Not true of max_pumps_valves, which is fully catalog-dependent.
         msg = (f"action catalog differs: policy {catalog_hash[:16]} vs "
                f"baseline {str(doc.get('action_catalog_md_hash'))[:16]}")
         if dm is None:
@@ -619,22 +310,10 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
                 "baseline_file": str(base)}
 
     tier_of = {str(e.get("scenario_id")): e.get("tier") for e in details}
-    # A BASELINE CONVERGENCE FAILURE MAKES ITS EPISODE UNCOMPARABLE. EPANET's PDA
-    # solve is numerically unreliable below the baseline's own
-    # `convergence_failure_threshold` (-20 m), and eval_baselines already excludes
-    # such episodes from its headline `return_mean`. A failed baseline episode
-    # scores very negative and hands the policy a large delta for doing nothing
-    # special, which moves the paired mean and inflates its CI while the median
-    # and win rate barely move -- they are robust, the mean is not.
-    #
-    # THE EXCLUSION IS ONE-SIDED, deliberately. A failed BASELINE is a broken
-    # reference and its episode is dropped; a failed POLICY is a real outcome and
-    # its episode is KEPT, penalty and all. Dropping both would let a policy erase
-    # its own collapses.
-    # A bar stamped `convergence_failure_threshold: None` was measured with
-    # the SOLVER'S OWN STATUS as the failure rule; no pressure threshold is
-    # applied to it (under DDA a real collapse reads far below -20 m and the
-    # threshold would discard real deaths as "failures").
+    # A failed baseline episode is a broken reference that would hand the policy
+    # a free delta, so it is dropped from `clean`. One-sided: a failed policy
+    # episode is a real outcome and is kept. A bar stamped
+    # `convergence_failure_threshold: None` uses the solver's status, no threshold.
     _thr_raw = doc.get("convergence_failure_threshold", -20.0)
     thr = float(_thr_raw) if _thr_raw is not None else None
     base_failed = {str(e.get("scenario_id")) for e in details
@@ -662,9 +341,7 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
                            f"have a baseline twin in {base.name}",
                 "baseline_file": str(base), "n_baseline_episodes": len(ref)}
 
-    # PER TIER, because an aggregate can hide a reversal: a policy can gain on
-    # tier 1 and lose on tiers 2 and 3 while the aggregate, carried by the easy
-    # fires, reads positive.
+    # Per tier, because an aggregate can hide a reversal.
     per_tier = {}
     for t, vals in sorted(by_tier.items(), key=lambda kv: (kv[0] is None, kv[0])):
         v = np.asarray(vals, dtype=np.float64)
@@ -675,17 +352,19 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
     return {
         "warnings": warnings,
         "notes": notes,
-        # The endpoints the OBJECTIVE is stated on -- band deficit, band
-        # compliance, survival -- paired by scenario id. The return delta below
-        # is kept, but it is NOT the headline under a collapse-avoidance-by-band
-        # objective: a positive return delta can coexist with band BELOW
-        # do-nothing on nearly every quiet day.
+        # The objective's endpoints, paired by scenario id. The return delta is
+        # not the headline: it can be positive while band is worse.
         "endpoints": paired_endpoints(
             episode_results, details,
             horizon=int((env_cfg or {}).get("horizon_steps", 288)),
             exclude_ids=base_failed),
-        # The HEADLINE figure: baseline-convergence-failure episodes removed.
-        "clean": _paired_delta_stats(clean),
+        # The same endpoints by what do-nothing did on each scenario: the severity strata.
+        "by_do_nothing_outcome": do_nothing_strata(
+            episode_results, details,
+            horizon=int((env_cfg or {}).get("horizon_steps", 288)),
+            exclude_ids=base_failed),
+        # The headline figure: baseline-convergence-failure episodes removed.
+        "clean": paired_delta_stats(clean),
         "convergence": {"threshold_m": thr,
                         "baseline_failures_excluded": len(base_failed & set(ref) &
                                                           {str(r.get("scenario_id"))
@@ -695,12 +374,9 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
         "n_policy_episodes": len(episode_results),
         "n_baseline_episodes": len(ref),
         "n_unmatched": int(unmatched),
-        # The ALL-EPISODES figure (baseline convergence failures included),
-        # from the same helper as `clean` above. Restricted to these six keys
-        # deliberately: the artifact does not carry wins/losses/ties or the
-        # sign tests at the TOP level, and widening it here would change the
-        # schema of every stored eval JSON rather than simplify anything.
-        **{k: v for k, v in _paired_delta_stats(deltas).items()
+        # The all-episodes figure (baseline failures included); six keys only,
+        # to keep the stored schema.
+        **{k: v for k, v in paired_delta_stats(deltas).items()
            if k in ("n_paired", "delta_mean", "delta_ci_low", "delta_ci_high",
                     "delta_median", "win_rate")},
         "baseline_file": str(base),
@@ -814,14 +490,6 @@ def load_eval_scenarios(root: Path) -> list:
     return load_scenarios(root)
 
 
-def _warm_start_bias_from_cfg(cfg: Dict[str, Any], action_spec):
-    """Mirror of ``scripts.train_ppo_cont._warm_start_bias`` (imported lazily so
-    the evaluator does not pull in the trainer's module-level JAX setup)."""
-    from scripts.train_ppo_cont import _warm_start_bias
-
-    return _warm_start_bias(cfg, action_spec)
-
-
 def load_policy_cont(ckpt_path: Path, cfg: Dict[str, Any], action_spec):
     """``(params, apply_fn, action_fn)`` for a CONTINUOUS checkpoint.
 
@@ -833,30 +501,14 @@ def load_policy_cont(ckpt_path: Path, cfg: Dict[str, Any], action_spec):
 
     with open(ckpt_path, "rb") as f:
         params = pickle.load(f)["params"]
-    flat = params.get("params", params)
     network = build_actor_critic_cont(
         cfg.get("network", {}), n_actions=action_spec.n, spec_dir=resolve_spec_dir(cfg),
         init_log_std=float(cfg.get("ppo", {}).get("init_log_std", -1.2)),
-        min_log_std=float(cfg.get("ppo", {}).get("min_log_std", -1.9)),
-        # the warm-start bias is part of the MODULE, not the parameters, so the
-        # evaluator must rebuild with the same one or the policy it scores is
-        # not the policy that trained
-        mean_init_bias=_warm_start_bias_from_cfg(cfg, action_spec),
-        use_embedding_norm="embedding_norm" in flat,
-        use_critic_skip="obs_compress" in flat)
+        min_log_std=float(cfg.get("ppo", {}).get("min_log_std", -1.9)))
 
-    # JITTED. Evaluation calls this once per env step at batch 1, where eager
-    # dispatch of the MLP costs about 10x the jitted call.
-    #
-    # IT IS NOT BIT-IDENTICAL TO THE EAGER PATH. XLA contracts operations the
-    # eager path rounds separately, so returns shift by ~1e-7 relative.
-    #
-    # WHY IT IS ACCEPTABLE HERE: greedy evaluation takes the Gaussian MEAN, not a
-    # sample, so no RNG path is involved, and paired deltas are compared at
-    # whole-point resolution against a between-checkpoint noise floor five orders
-    # of magnitude larger. THE RESIDUAL RISK IS EPISODE LENGTH: a last-bit
-    # difference near the termination threshold could end an episode one step
-    # earlier or later, which the absorbing charge magnifies.
+    # Jitted: ~10x faster than eager at batch 1. Not bit-identical (~1e-7
+    # relative, far below checkpoint noise), but near the termination threshold
+    # it can move an episode's end by one step.
     import jax as _jax
 
     _applied = _jax.jit(lambda p, obs: network.apply(p, obs, train=False))
@@ -880,24 +532,12 @@ def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog):
     with open(ckpt_path, "rb") as f:
         params = pickle.load(f)["params"]
 
-    # Feature flags are read off the parameter tree so older checkpoints load.
-    params_flat = params.get("params", params)
-    has_embedding_norm = "embedding_norm" in params_flat
-    has_critic_skip = "obs_compress" in params_flat
-    has_per_type_heads = any(k.startswith("policy_logits_nv") for k in params_flat)
-    if not has_embedding_norm:
-        print("Note: Checkpoint predates embedding_norm, using legacy mode")
-    if not has_critic_skip:
-        print("Note: Checkpoint predates critic skip connection, using legacy mode")
-
     network = build_actor_critic_md(
         cfg.get("network", {}),
         n_actuators=catalog.n_actuators,
         max_levels=catalog.max_levels,
-        action_nvec=catalog.action_nvec if has_per_type_heads else None,
+        action_nvec=catalog.action_nvec,
         spec_dir=resolve_spec_dir(cfg),
-        use_embedding_norm=has_embedding_norm,
-        use_critic_skip=has_critic_skip,
     )
 
     def apply_fn(p, obs):
@@ -976,10 +616,8 @@ def main(argv=None) -> None:
                              "survives. Equivalent manual lever: delete "
                              "<run-dir>/.<output-stem>.hash")
     parser.add_argument("--checkpoint", default="", help="Specific checkpoint path (defaults to final.pkl / latest).")
-    # DEFAULT IS ALL SCENARIOS, deliberately: the eval prefix is not
-    # representative of the full set's tier mix, so a prefix evaluated against
-    # a full-set do-nothing bar is biased and can reverse sign. Evaluate the
-    # whole set, or pair per scenario id -- see `paired_vs_do_nothing`.
+    # Default 0 = all scenarios: a prefix has a different tier mix than the
+    # full-set bar and can reverse sign.
     parser.add_argument("--n-episodes", type=int, default=0, help="Episodes to evaluate (0 = all scenarios, the default).")
     parser.add_argument("--scenario-set", default="eval", choices=["eval", "stress", "train"])
     parser.add_argument("--baseline", default="",
@@ -994,11 +632,8 @@ def main(argv=None) -> None:
     if not run_dir.exists():
         raise FileNotFoundError(f"Run directory not found: {run_dir}")
 
-    # A NON-DEFAULT CHECKPOINT GETS ITS OWN FILE. Writing every evaluation to
-    # eval_md_<set>.json means evaluating an earlier checkpoint silently DESTROYS
-    # the final's result, and the two are then indistinguishable in the tree.
-    # The suffixed name is the convention the summariser expects
-    # (eval_md_<set>_<step>.json).
+    # A non-default checkpoint gets its own file (eval_md_<set>_<step>.json, the
+    # summariser's convention) so it cannot overwrite the final's result.
     if args.output:
         output_path = Path(args.output)
     else:
@@ -1013,22 +648,15 @@ def main(argv=None) -> None:
     run_spec = json.loads(run_spec_path.read_text(encoding="utf-8"))
     cfg = run_spec.get("config", {})
 
-    # Resolve the checkpoint and the baseline BEFORE the fingerprint, and resolve
-    # the baseline against ROOT rather than the CWD -- every other path in this
-    # file does, and a CWD-relative default silently produces an empty paired
-    # block for anyone who runs from elsewhere.
+    # Resolve both before the fingerprint; the baseline against ROOT, not the CWD.
     ckpt_path = resolve_checkpoint(run_dir, args.checkpoint or None, algorithm="ppo")
     baseline_path = Path(args.baseline) if args.baseline else default_baseline_path(cfg)
     if baseline_path is not None and not baseline_path.is_absolute():
         baseline_path = ROOT / baseline_path
 
-    # Skip if the results are newer than the inputs. THE EVAL PARAMETERS AND THE
-    # BASELINE'S BYTES ARE PART OF THE FINGERPRINT: without the parameters,
-    # changing --n-episodes hits the cache and the re-run silently does nothing;
-    # without the baseline's CONTENT, re-measuring do-nothing into the same path
-    # leaves every eval paired against the previous bar. `ckpt_path`, not
-    # `sorted(glob)[-1]`, because the lexicographically last checkpoint is
-    # usually not the one being evaluated.
+    # The eval parameters and the baseline's bytes are keyed, so changing
+    # --n-episodes or re-measuring the bar re-runs. `ckpt_path`, not the
+    # lexicographically last checkpoint.
     eval_hash = hashlib.sha256(
         "|".join([compute_input_hash(run_dir / "config.yaml", ckpt_path,
                                      *( [baseline_path] if baseline_path else [] )),
@@ -1083,14 +711,8 @@ def main(argv=None) -> None:
     eval_scenarios = scenarios[: args.n_episodes] if args.n_episodes > 0 else scenarios
     print(f"Scenarios: {len(scenarios)} available, evaluating {len(eval_scenarios)}")
 
-    # THE CORPUS CONTENT IS AN INVISIBLE INPUT unless it is hashed here. The
-    # eval cache key covers config + checkpoint + baseline, and the config names
-    # the corpus by PATH -- so a corpus regenerated in place changes the result
-    # while every stamp and key stays put. The trainers compute exactly this
-    # hash; this is its sibling on the evaluation side. STAMPED, not keyed:
-    # putting it in the cache key would change the key FORMULA and invalidate
-    # every stored evaluation at once, the same reason `code_fingerprint` and
-    # `train_hash` are not keyed on content.
+    # The config names the corpus by path, so hash its content. Stamped, not
+    # keyed, like `code_fingerprint`.
     from wds.scenarios.library import scenario_list_hash
     _corpus = {"scenario_corpus_path": str(scenario_root),
                "scenario_corpus_hash": scenario_list_hash(scenarios),
@@ -1099,21 +721,15 @@ def main(argv=None) -> None:
                                                   if len(eval_scenarios) != len(scenarios)
                                                   else scenario_list_hash(scenarios))}
 
-    # CONTINUOUS SEVERITY BESIDE THE ORDINAL TIER. Tier CAPS burning nodes, and a
-    # fire knocked down before its front reaches the cap burns fewer, so the
-    # draw a tier asks for still varies within the tier. A result stratified by
-    # tier alone mixes fires of different size.
-    #
-    # `conveyance_limited` rides along as the OVERLOAD STRATUM: kept in the
-    # evaluation rather than filtered out of it, so graceful degradation under
-    # genuine overload stays visible instead of being silently excluded.
+    # Continuous severity beside the tier, since the draw still varies within a
+    # tier. `conveyance_limited` marks the overload stratum, kept, not filtered.
     from wds.scenarios.severity import scenario_severity
+    from wds.scenarios.library import load_stamped
     _sev = {}
-    try:
-        _sevfile = (scenario_root if scenario_root.is_dir() else scenario_root.parent) / "scenario_severity.json"
-        _stored = (json.loads(_sevfile.read_text(encoding="utf-8")) or {}).get("scenarios", {})             if _sevfile.is_file() else {}
-    except Exception:                                           # noqa: BLE001
-        _stored = {}
+    _sevfile = (scenario_root if scenario_root.is_dir() else scenario_root.parent) / "scenario_severity.json"
+    # refused when computed from another corpus: it would label other fires
+    _stored = (load_stamped(_sevfile, _corpus["scenario_corpus_hash"]).get("scenarios", {})
+               if _sevfile.is_file() else {})
     for _sp in eval_scenarios:
         _d = _sp.to_dict() if hasattr(_sp, "to_dict") else _sp
         _sid = str(_d.get("scenario_id"))
@@ -1121,19 +737,15 @@ def main(argv=None) -> None:
                       **{k: v for k, v in (_stored.get(_sid) or {}).items()
                          if k in ("supply_ratio", "conveyance_limited", "supply_ratio_flow")}}
 
-    # WERE THESE WEIGHTS TRAINED ON THE DESIGN AND CORPUS NOW ON DISK? The run's
-    # frozen config names both by path, so if either is rewritten in place a
-    # run directory can re-serve checkpoints trained on the old content with
-    # nothing in the artifact saying so.
+    # Were these weights trained on the design and corpus now on disk? The
+    # frozen config names both only by path.
     _drift = provenance_drift(
         (run_spec.get("contracts") or {}),
         training_provenance(cfg, {f"{args.scenario_set}_scenarios_hash":
                                   _corpus["scenario_corpus_hash"],
                                   f"{args.scenario_set}_corpus_hash":
                                   _corpus["scenario_corpus_hash"]}))
-    # UNVERIFIED and DRIFT are different claims and must not print alike: a run
-    # dir without the design stamp cannot be checked, and treating "cannot
-    # check" as a warning would train readers to ignore the line that matters.
+    # Drift prints as [!], unverified as [.]: "cannot check" is not a mismatch.
     for _m in _drift:
         _hard = ("DRIFT" in _m)
         print(f"  {'[!]' if _hard else '[.]'} {_m}")
@@ -1154,8 +766,7 @@ def main(argv=None) -> None:
 
     paired = paired_vs_do_nothing(_LAST_EPISODES, cfg, str(baseline_path) if baseline_path else "",
                                   catalog_hash=catalog.hash(), env_cfg=cfg.get("env", {}),
-                                  corpus_hash=_corpus["scenario_corpus_hash"],
-                                  corpus_path=str(_corpus.get("scenario_corpus_path") or ""))
+                                  corpus_hash=_corpus["scenario_corpus_hash"])
     output = {
         "run_dir": str(run_dir),
         "algorithm": "ppo",
@@ -1170,17 +781,14 @@ def main(argv=None) -> None:
         "reward_fingerprint": reward_fingerprint(cfg.get("env", {}), cfg.get("action_space")),
         "code_fingerprint": code_fingerprint(*_CODE_FILES),
         "design_fingerprint": design_fingerprint(cfg.get("env", {})),
-        "demand_model": str(cfg.get("env", {}).get("demand_model", "PDA")).upper(),
         **_corpus,
-        # What the CHECKPOINT was trained on, and how it differs from what this
+        # What the checkpoint was trained on, and how it differs from what this
         # evaluation just ran on. Empty list == verified agreement.
         "training_provenance": (run_spec.get("contracts") or {}),
         "provenance_drift": _drift,
         "results": results.to_dict(),
         "paired_vs_do_nothing": paired,
-        # band_full / band_quiet / termination_reason: without them a band
-        # experiment's PRIMARY endpoint is not recoverable from this file, and
-        # survival would have to be inferred from episode_length.
+        # per-episode endpoints, so band and survival are recoverable from this file
         "per_episode": [{"scenario_id": r.get("scenario_id"),
                          "episode_return": r.get("episode_return"),
                          "episode_length": r.get("episode_length"),
@@ -1201,7 +809,7 @@ def main(argv=None) -> None:
                          "supply_ratio": _sev.get(str(r.get("scenario_id")), {}).get("supply_ratio"),
                          "conveyance_limited": _sev.get(str(r.get("scenario_id")), {}).get("conveyance_limited")}
                         for r in _LAST_EPISODES],
-        "severity_strata": _severity_strata(_LAST_EPISODES, _sev),
+        "severity_strata": severity_strata(_LAST_EPISODES, _sev),
     }
     output_path.write_text(json.dumps(output, indent=2))
     mark_done(output_path, eval_hash)
@@ -1211,12 +819,10 @@ def main(argv=None) -> None:
     if np.isfinite(results.mean_actions_changed_per_step):
         n_heads = action_spec.n if is_cont else catalog.n_actuators
         extra += ["\nControl Activity:", f"  Actions changed/step: {results.mean_actions_changed_per_step:.1f} / {n_heads}"]
-    # The PAIRED delta is the crossing criterion, so print it: an unpaired
-    # difference of means across mismatched scenario subsets can reverse sign,
-    # and a number left only in the JSON goes unread.
+    # Print the paired delta, the crossing criterion; a number left only in the
+    # JSON goes unread.
     if paired.get("n_paired"):
-        # The VERDICT is read off the CLEAN set: a baseline that failed to
-        # converge is a broken reference, not a win for the policy.
+        # The verdict uses the clean set: a failed baseline is a broken reference.
         head = paired.get("clean") or paired
         conv = paired.get("convergence", {})
         crossed = "CROSSED" if head["delta_ci_low"] > 0 else (
@@ -1236,9 +842,7 @@ def main(argv=None) -> None:
             f"  baseline: {paired['baseline_file']}",
         ]
         if conv.get("baseline_failures_excluded"):
-            # `threshold_m` is None on a bar whose rule is the solver's own
-            # status. Formatting None with :g raises, which would kill the whole
-            # printed block after the JSON is already written.
+            # `threshold_m` is None under the solver-status rule; :g on None raises.
             _rule = (f"< {conv['threshold_m']:g} m" if conv.get("threshold_m") is not None
                      else "solver status: termination_reason == pda_failure")
             extra += [
@@ -1288,6 +892,14 @@ def main(argv=None) -> None:
             if zv:
                 extra.append(f"    zero-violation days: policy {zv['policy']} vs do-nothing "
                              f"{zv['baseline']} of {zv['n']}")
+            extra.append("  by do-nothing outcome (severity strata):")
+            for g, d in (paired.get("by_do_nothing_outcome") or {}).items():
+                dd, sv = d.get("band_deficit_horizon") or {}, d.get("survival") or {}
+                extra.append(
+                    f"    {g:8s} n={d.get('n_paired', 0):3d}  band deficit delta "
+                    + (f"{dd['delta_mean']:+.4f} m [{dd['delta_ci_low']:+.4f}, {dd['delta_ci_high']:+.4f}]"
+                       if "delta_mean" in dd else dd.get("unavailable", "n/a"))
+                    + (f"  survival {sv['policy_survivors']} vs {sv['baseline_survivors']}" if sv else ""))
         for w in paired.get("warnings", []):
             extra.append(f"  WARNING: {w}")
         for n in paired.get("notes", []):

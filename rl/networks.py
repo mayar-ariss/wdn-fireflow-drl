@@ -179,26 +179,14 @@ def collect_action_md(
 
 
 def make_rollout_step_md(apply_fn) -> Any:
-    """Return a **jitted** fused rollout step: RNG split + forward + sampling.
+    """Return a jitted fused rollout step: RNG split + forward + sampling.
 
-    Calling ``apply_fn`` and :func:`collect_action_md` eagerly would dispatch
-    the trunk's matmuls, the masked ``log_softmax`` and the per-head
-    ``categorical`` to XLA one primitive at a time on every environment step.
-    Fusing them into a single ``jax.jit`` gives one dispatch and one kernel
-    launch sequence per step. The gradient path is jitted separately
-    (``jax.jit(make_ppo_update_step(...))``).
-
-    The returned callable takes ``(params, obs, mask, rng)`` and returns
-    ``(action, log_prob, per_head_log_prob, value, logits, next_rng)``. The RNG
-    is split INSIDE the jit and threaded out, preserving the caller's stream
-    exactly: ``next_rng, action_rng = split(rng)`` in that order.
-    Threefry is integer arithmetic, so the key stream is bit-identical under
-    jit. The float path is bit-identical to the eager one on THIS track,
-    because a categorical draw is a comparison on bit-identical logits. The
-    continuous track is not; see :func:`rl.networks_cont.make_rollout_step_cont`.
-
-    Shapes are static across a run (``num_envs`` x ``n_actuators`` x
-    ``max_levels``), so this compiles exactly once.
+    One XLA dispatch per env step instead of one per primitive. Takes
+    ``(params, obs, mask, rng)``, returns ``(action, log_prob, per_head_log_prob,
+    value, logits, next_rng)``. The RNG is split inside the jit as
+    ``next_rng, action_rng = split(rng)``, so keys and sampled actions are
+    bit-identical to the eager path (the continuous track is not; see
+    :func:`rl.networks_cont.make_rollout_step_cont`).
     """
     @jax.jit
     def rollout_step_md(params, obs, mask, rng):

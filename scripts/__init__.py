@@ -1,5 +1,3 @@
 """scripts package — entry points and utilities for WDS-RL."""
 
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parent.parent  # repo root, independent of file depth
+from wds.paths import ROOT  # noqa: F401  (repo root; re-exported for `from scripts import ROOT`)

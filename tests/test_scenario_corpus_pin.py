@@ -19,7 +19,8 @@ import re
 import pytest
 
 from scripts import ROOT
-from scripts.common import load_config, resolve_scenario_path
+from scripts.common import load_config
+from wds.paths import resolve_scenario_path
 
 NETS = ("morganfield",)
 
@@ -46,7 +47,7 @@ def test_directory_form_follows_the_configs_network(net):
 
 def test_cross_network_path_is_rejected(monkeypatch):
     """An explicit path naming another network raises instead of substituting."""
-    import scripts.common as common
+    import wds.paths as paths
 
     cfg = _cfg("morganfield")
     cfg["scenarios"] = {
@@ -54,7 +55,7 @@ def test_cross_network_path_is_rejected(monkeypatch):
     with pytest.raises(ValueError, match="ships networks"):        # the pin
         resolve_scenario_path(cfg, "eval")
     # widened, as adding a network would: the AGREEMENT check must still refuse
-    monkeypatch.setattr(common, "NETWORKS", common.NETWORKS | {"fountain_run"})
+    monkeypatch.setattr(paths, "NETWORKS", paths.NETWORKS | {"fountain_run"})
     with pytest.raises(ValueError, match="points at network 'fountain_run'.*'morganfield'"):
         resolve_scenario_path(cfg, "eval")
 
@@ -74,7 +75,7 @@ def test_config_without_a_network_raises():
 def _is_run_config(path) -> bool:
     """A RUN config, as opposed to an include FRAGMENT.
 
-    A list of fragment NAMES (``env.yaml``, ``scenarios.yaml``, ...) would break
+    A list of fragment NAMES (``env_hinge.yaml``, ...) would break
     whenever a fragment is added under a new name: the test would fail on a file
     it was never meant to check, a false alarm in the guard that exists to catch
     real corpus mismatches. A fragment is precisely a file with no ``env``
@@ -82,7 +83,7 @@ def _is_run_config(path) -> bool:
     ``env.inp_path`` and has nothing to work with otherwise.
 
     Detected on the RAW TEXT rather than by parsing: a run config's ``env``
-    arrives as ``env: !include env.yaml`` and ``yaml.safe_load`` rejects the
+    arrives as ``env: !include env_hinge.yaml`` and ``yaml.safe_load`` rejects the
     unknown tag, so parsing would classify every real config as a fragment.
     """
     txt = path.read_text(encoding="utf-8")
@@ -111,7 +112,7 @@ def test_every_shipped_run_config_resolves_to_its_own_corpus(cfg_path):
 
 
 def test_pin_accepts_the_shipped_network_and_rejects_foreign():
-    from scripts.common import NETWORKS as PINNED, network_name_from_inp
+    from wds.paths import NETWORKS as PINNED, network_name_from_inp
     assert set(PINNED) == set(NETS)
     for name in NETS:
         assert network_name_from_inp(f"data/networks/{name}/{name}.inp") == name
@@ -143,7 +144,7 @@ def test_design_fingerprint_separates_two_designs_of_one_network(tmp_path):
     They are the same network with differently set devices, which is exactly the
     difference the reward fingerprint cannot see.
     """
-    from scripts.common import design_fingerprint, design_mismatch
+    from scripts.provenance import design_fingerprint, design_mismatch
 
     shipped = {"inp_path": SHIPPED_INP}
     a = design_fingerprint(shipped)
@@ -159,7 +160,7 @@ def test_design_fingerprint_separates_two_designs_of_one_network(tmp_path):
 
 def test_design_fingerprint_reports_unverifiable_rather_than_failing():
     """An absent stamp says the check could not run, which is not a match."""
-    from scripts.common import design_fingerprint, design_mismatch
+    from scripts.provenance import design_fingerprint, design_mismatch
 
     assert design_fingerprint({}) == "missing"
     assert design_fingerprint({"inp_path": "data/inp/not_a_real_file.inp"}
@@ -170,9 +171,9 @@ def test_design_fingerprint_reports_unverifiable_rather_than_failing():
 
 def test_reward_fingerprint_cannot_see_the_design(tmp_path):
     """Why the design stamp has to exist: the reward stamp is blind to it."""
-    from scripts.common import design_fingerprint, reward_fingerprint
+    from scripts.provenance import design_fingerprint, reward_fingerprint
 
-    base = {"in_band_bonus_weight": 2.0, "fire_reward_weight": 10.0}
+    base = {"in_band_bonus_weight": 1.0, "hinge_cap_m": 25.0}
     one = dict(base, inp_path=_other_design(tmp_path))
     two = dict(base, inp_path=SHIPPED_INP)
     assert reward_fingerprint(one) == reward_fingerprint(two)      # blind
@@ -194,12 +195,12 @@ def test_sign_test_reports_counts_ties_and_direction():
     """
     import numpy as np
 
-    from scripts.eval_policy import _sign_test_p
+    from scripts.paired_stats import sign_test_p
 
     wins, losses, ties = 126, 65, 109
     n = wins + losses + ties
-    p_uncond = _sign_test_p(wins, n)                 # ties counted as losses
-    p_cond = _sign_test_p(wins, wins + losses)       # ties excluded
+    p_uncond = sign_test_p(wins, n)                 # ties counted as losses
+    p_cond = sign_test_p(wins, wins + losses)       # ties excluded
 
     assert p_uncond < 0.05 and wins < n - wins, "unconditional test runs AGAINST"
     assert p_cond < 0.05 and wins > losses, "conditional test runs FOR"
@@ -212,9 +213,10 @@ def test_sign_test_reports_counts_ties_and_direction():
     # is INLINED there and breaks on a refactor that changes nothing about the
     # artifact. Asserting the emitted keys is both stronger (a mention is not an
     # emission) and refactor-proof.
-    from scripts.eval_policy import _paired_delta_stats, paired_vs_do_nothing
+    from scripts.eval_policy import paired_vs_do_nothing
+    from scripts.paired_stats import paired_delta_stats
 
-    stats = _paired_delta_stats([1.0] * wins + [-1.0] * losses + [0.0] * ties)
+    stats = paired_delta_stats([1.0] * wins + [-1.0] * losses + [0.0] * ties)
     for field in ("wins", "losses", "ties", "tie_fraction",
                   "sign_test_direction", "sign_test_p_ties_excluded"):
         assert field in stats, f"paired block does not report {field}"
@@ -225,4 +227,4 @@ def test_sign_test_reports_counts_ties_and_direction():
 
     # and `paired_vs_do_nothing` must route its two blocks through it
     import inspect
-    assert "_paired_delta_stats" in inspect.getsource(paired_vs_do_nothing)
+    assert "paired_delta_stats" in inspect.getsource(paired_vs_do_nothing)

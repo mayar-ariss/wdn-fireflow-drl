@@ -54,6 +54,7 @@ def dummy_graph_spec():
             "node_ids": [f"J{i}" for i in range(n_nodes)],
             "node_attr": node_attr.tolist(),
             "node_types": ["tank", "pump", "pump", "valve"] + ["junction"] * 6,
+            "critical_mask": [True] * 4 + [False] * 6,
         },
         "edges": {
             "senders": senders.tolist(),
@@ -115,7 +116,7 @@ def core_env(net, inp_path=None, **kw):
     ``inp_path`` (a modified copy of it) with the same ``<net>`` specs.
 
     5 min x 288 steps matches the shipped INPs' 0:05 hydraulic timestep (dt=60
-    against a 5-min INP would misalign the pattern cache); seed 42, PDA. Each test
+    against a 5-min INP would misalign the pattern cache); PDA. Each test
     passes its own reward and initial-state keywords.
     """
     from wds.envs.epanet_control import EpanetControlEnv
@@ -123,8 +124,7 @@ def core_env(net, inp_path=None, **kw):
     specs = _Path(f"data/networks/{net}/specs")
     return EpanetControlEnv(
         inp_path=inp_path or f"data/networks/{net}/{net}.inp",
-        dt_minutes=5, horizon_steps=288, seed=42, demand_model="PDA",
-        action_catalog_path=str(specs / "action_catalog.json"),
+        dt_minutes=5, horizon_steps=288,
         customer_junctions_path=str(specs / "customer_junctions.json"),
         **kw,
     )
@@ -135,7 +135,7 @@ def burst_scenario(sid, fire_lps, junction="J-53", dt=5):
     return {
         "scenario_id": sid, "seed": 42, "dt_minutes": dt, "horizon_steps": 288,
         "demand": {"type": "none"}, "controls": {},
-        "fire": {"mode": "bursts", "bursts": [{
+        "fire": {"mode": "profile", "bursts": [{
             "burst_id": "t", "junction_ids": [junction],
             "fire_fighting_end_step": 287,
             "per_step_requested_lps": {str(t): {junction: fire_lps}

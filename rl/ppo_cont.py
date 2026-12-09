@@ -1,28 +1,18 @@
 """PPO loss for the continuous (Box) action track.
 
-Reuses :class:`rl.ppo.PPOConfig` and :func:`rl.ppo._ppo_core_loss` verbatim, so
-the clipped surrogate, the value loss, the advantage normalisation and every
-metric key are IDENTICAL to the multi-discrete loss.
-Only the distribution changes: a diagonal Gaussian in place of K categoricals.
+Reuses :class:`rl.ppo.PPOConfig` and :func:`rl.ppo._ppo_core_loss`, so the
+surrogate, value loss, advantage normalisation and metric keys match the
+multi-discrete loss; only the distribution changes (a diagonal Gaussian).
 
-Two notes:
-
-* **The ratio is the JOINT one, always.** Per-head clipping removes the joint
-  trust region (clipping each head bounds nothing about their product). The
-  continuous track therefore has ONE ratio — ``exp(sum_k (new - old))`` — and
-  ``build_ppo_config`` refuses ``per_head_clipping`` on both tracks.
-* **Joint-ratio dispersion still grows with K**, for the same reason (a sum of
-  K log-ratios). The lever that works on a Gaussian and has no categorical
-  analogue is the policy's own scale: ``log_std`` is a learned parameter, so a
-  too-large initial std inflates the ratio spread directly. ``ratio_std`` and
-  ``joint_ratio_std`` are logged in the same keys as the MD track so
-  ``scripts/analysis/run_health.py`` reads both tracks unchanged.
+The ratio is always the joint one, ``exp(sum_k (new - old))``: per-head
+clipping bounds nothing about the product, so ``build_ppo_config`` refuses it.
+Ratio spread grows with K and with ``log_std``; the ratio metrics keep the MD
+keys so ``scripts/analysis/run_health.py`` reads both tracks.
 """
 from __future__ import annotations
 
 from typing import Any, Callable, Dict, Tuple
 
-import jax
 import jax.numpy as jnp
 
 from rl.networks_cont import recompute_log_prob_and_entropy_cont
@@ -35,7 +25,6 @@ def ppo_loss_cont(
     cfg: PPOConfig,
     *,
     apply_fn: Callable[[Any, jnp.ndarray, bool], Any],
-    bc_ref_params: Any = None,
     coef_scales: jnp.ndarray | None = None,
 ) -> Tuple[jnp.ndarray, Dict[str, jnp.ndarray]]:
     """PPO loss on a batch of continuous transitions.
@@ -43,11 +32,10 @@ def ppo_loss_cont(
     ``batch`` keys: ``obs`` (B, D); ``action`` (B, K) float32; ``old_log_prob``
     (B,); ``advantage`` (B,); ``returns`` (B,). The buffer also supplies
     ``value`` (B,), which the loss does not read.
-    ``coef_scales`` (2,) = ``[entropy_scale, bc_kl_scale]``, always ones, kept
+    ``coef_scales`` (1,) = ``[entropy_scale]``, always ones, kept
     as a runtime input for the reason given in :func:`rl.ppo.ppo_loss_md`.
     """
     ent_scale = coef_scales[0] if coef_scales is not None else 1.0
-    kl_scale = coef_scales[1] if coef_scales is not None else 1.0
 
     obs = batch["obs"]
     actions = batch["action"]
@@ -65,21 +53,8 @@ def ppo_loss_cont(
         new_log_probs, entropy_joint, values, old_log_probs,
         batch["advantage"], batch["returns"], cfg, entropy_scale=ent_scale)
 
-    # Gaussian analogue of the MD anchor: KL(pi_ref || pi_new) between two
-    # diagonal Gaussians, closed form, frozen reference, no gradient into it.
-    bc_kl = jnp.zeros(())
-    if bc_ref_params is not None and cfg.bc_kl_coef > 0.0:
-        ref = jax.lax.stop_gradient(apply_fn(bc_ref_params, obs, train=False))
-        r_mu, r_ls = ref.mean, ref.log_std
-        bc_kl = jnp.mean(jnp.sum(
-            log_std - r_ls
-            + (jnp.exp(2.0 * r_ls) + (r_mu - mean) ** 2) / (2.0 * jnp.exp(2.0 * log_std))
-            - 0.5, axis=-1))
-        loss = loss + cfg.bc_kl_coef * kl_scale * bc_kl
-
     std = jnp.exp(log_std)
     metrics["loss"] = loss
-    metrics["bc_kl"] = bc_kl
     # Same key names as the MD track so run_health.py and the metrics readers
     # need no branch. In the continuous track "per head" == "per action dim".
     per_dim_ratio = jnp.exp(per_dim_lp - (old_log_probs[:, None] / K))

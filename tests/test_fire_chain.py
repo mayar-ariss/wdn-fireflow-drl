@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from conftest import INP_PATH, burst_scenario, core_env
-from wds.fire.chain import (EllipseFire, build_chain_fire, impact_tensors, iso_needed_fire_flow_lps,
+from wds.fire.chain import (EllipseFire, build_chain_fire, iso_needed_fire_flow_lps,
                             load_geometry, meter_coef_si)
 from wds.fire.surface import FTMIN_PER_MS, KW_PER_M_PER_BTU_FT_S, surface_fire
 
@@ -92,25 +92,59 @@ def test_chain_scenario_is_deterministic_and_consistent(chain_setup):
         assert p["pump"] in geo.pumps and p["start_step"] < p["end_step"]
     meta = a["metadata"]
     assert meta["n_reached_junctions"] >= 1 and meta["fire_model"] == "chain"
-    engines = cfg["response"]["engines"]
+    engines = meta["n_engines"]
+    eng = cfg["response"]["engines"]
+    assert (eng[0] <= engines <= eng[1]) if isinstance(eng, list) else engines == eng
     for row in a["bursts"][0]["per_step_requested_lps"].values():
         assert len(row) <= engines
-    t = impact_tensors(a, geo, 288, 5)
-    assert t["node"].shape == (288, len(geo.junctions), 5)
-    assert t["edge"].shape == (288, len(geo.pipes), 2)
-    burned = t["node"][..., 0]
-    assert np.all(np.diff(burned, axis=0) >= -1e-12) and burned.max() <= 1.0 + 1e-12
-    assert np.all((t["node"][..., 4] >= -1e-12) & (t["node"][..., 4] <= 1.0))
+
+
+def test_services_add_up_to_the_sdwis_connection_count(chain_setup):
+    cfg, geo = chain_setup
+    base = geo.base_lps[geo.consumer]
+    per = base.sum() / cfg["damage"]["service_connections"]
+    total = sum(max(1, round(float(b) / per)) for b in base)
+    assert abs(total - cfg["damage"]["service_connections"]) <= 0.02 * cfg["damage"]["service_connections"]
+
+
+def test_engines_never_start_after_the_site_burned_out_and_pumps_trip_at_first_contact(chain_setup):
+    cfg, geo = chain_setup
+    dt_s, step = 300.0, lambda t: int(math.ceil(t / 300.0 - 1e-9))
+    pts = np.vstack(geo.catch_pts)
+    splits = np.cumsum([len(c) for c in geo.catch_pts])[:-1]
+    idx = {j: i for i, j in enumerate(geo.junctions)}
+    th = np.linspace(0.0, 2.0 * math.pi, 20000, endpoint=False)
+    buf = cfg["damage"]["power_loss_buffer_m"]
+    rim = buf * np.c_[np.sin(th), np.cos(th)]
+    late = step(max(cfg["damage"]["structure_burn_hours"]) * 3600.0) + 1      # rounding of arrival + burn
+    n_pumps = 0
+    for seed in range(40):
+        out = build_chain_fire(np.random.default_rng(seed), cfg, 3, geo, 288, 5)
+        h = out["metadata"]["hazard"]
+        fire = EllipseFire(**{k: h[k] for k in EllipseFire.__dataclass_fields__})
+        first = [a.min() for a in np.split(fire.arrival_s(pts), splits)]
+        start = {}
+        for s, row in out["bursts"][0]["per_step_requested_lps"].items():
+            for j in row:
+                start[j] = min(start.get(j, 288), int(s))
+        for j, s in start.items():
+            assert s - step(first[idx[j]]) <= late, (seed, j)
+        got = {p["pump"]: p["start_step"] for p in out["impacts"]["pumps"]}
+        for p, xy in zip(geo.pumps, geo.pump_xy):
+            t = (fire.t0_s if math.hypot(fire.x0 - xy[0], fire.y0 - xy[1]) <= buf
+                 else float(fire.arrival_s(xy + rim).min()))
+            assert got.get(p) == (step(t) if t < 288 * dt_s else None), (seed, p)
+            n_pumps += p in got
+    assert n_pumps > 0                       # tier 3 on 40 seeds trips some station
 
 
 # ---------------------------------------------------------------------------
 # env
 # ---------------------------------------------------------------------------
 def _env():
-    if not Path("data/networks/morganfield/specs/action_catalog.json").exists():
+    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
         pytest.skip("morganfield specs not generated")
-    return core_env("morganfield", service_pressure_min_m=20.0, initial_actuation_mode="max",
-                    initial_tank_mode="full", step_penalty_clip=30.0)
+    return core_env("morganfield", service_pressure_min_m=20.0, initial_tank_mode="full", step_penalty_clip=30.0)
 
 
 def _a_pump(env):
@@ -120,7 +154,7 @@ def _a_pump(env):
 
 def _with_impacts(sid, impacts):
     sc = burst_scenario(sid, 0.0)
-    sc["fire"] = {"mode": "bursts", "bursts": [], "impacts": impacts}
+    sc["fire"] = {"mode": "profile", "bursts": [], "impacts": impacts}
     return sc
 
 
@@ -136,7 +170,7 @@ def test_env_leak_is_c_sqrt_p_and_replaces_domestic_demand():
         i = env._junction_index["J-53"]
         node = int(env._junction_node_idx[i])
         for step in (1, 2, 3):
-            _, _, _, _, info = env.step(0)
+            _, _, _, info = env.step()
             p = float(info["junction_pressure_m"][i])
             demand_lps = env._q_to_si(env._tk.ENgetnodevalue(node, int(EN.DEMAND))) * 1000.0
             leak = coef * math.sqrt(max(p, 0.0)) * 1000.0 if step < 3 else 0.0
@@ -166,14 +200,14 @@ def test_env_pump_outage_holds_the_command_and_restores_it():
 
         before = setting()
         assert before > 0.0
-        env.step(0)
+        env.step()
         assert setting() == before and env._pumps_out == {}
-        env.step(0)                                   # power lost
+        env.step()                                   # power lost
         assert setting() == 0.0 and env._pumps_out == {pump: before}
         write_setting(env, pump, ACTUATOR_TYPE_PUMP, 0.8)   # the agent commands it meanwhile
         assert setting() == 0.0 and env._pumps_out[pump] == 0.8
-        env.step(0)
-        _, _, _, _, info = env.step(0)                # power back: the latest command
+        env.step()
+        _, _, _, info = env.step()                # power back: the latest command
         assert setting() == pytest.approx(0.8) and info["n_pumps_out"] == 0
     finally:
         env.close()
@@ -188,7 +222,7 @@ def test_env_reuse_after_impacts_leaks_nothing():
         # EN.DEMAND where the leak was: a stale emitter flow shows up only there
         env.reset_with_scenario(sc)
         node = int(env._junction_node_idx[env._junction_index["J-53"]])
-        return [(env.step(0)[1], env._tk.ENgetnodevalue(node, int(EN.DEMAND))) for _ in range(n)]
+        return [(env.step()[1], env._tk.ENgetnodevalue(node, int(EN.DEMAND))) for _ in range(n)]
 
     try:
         ref = run(env_fresh, burst_scenario("B", 3.0))

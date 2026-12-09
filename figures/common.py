@@ -1,15 +1,8 @@
 """Shared figure machinery: satellite basemaps, scale bars, pressure colour scale.
 
-Ported from ``../salhab_tunable`` so this repo's figures render in
-the same visual language as that repo's Figure 1:
-
-  ``_draw_satellite_basemap``  scripts/plot_network_maps.py  (the salhab_netmatch method)
-  ``add_scale_bar`` / ``mercator_m_per_unit``  src/cl_wdn/plotting.py
-  ``squeezed_cmap`` / ``floor_anchored_norm``  manuscript/figures/fig1/make_fig1c.py
-
-The Kentucky ``.inp`` models are geo-referenced in EPSG:3089 (Kentucky Single Zone,
-US survey feet). Maps reproject to Web Mercator, fetch satellite tiles, desaturate
-and fade them, and draw the network on top.
+Ported from ``../salhab_tunable`` so these figures match that repo's Figure 1.
+The ``.inp`` models are in EPSG:3089 (Kentucky Single Zone, US survey feet); maps
+reproject to Web Mercator and draw the network over faded satellite tiles.
 """
 from __future__ import annotations
 
@@ -35,13 +28,9 @@ CAT_COLOR = {"residential": "#0072B2", "commercial": "#E69F00", "industrial": "#
              "institutional": "#CC79A7", "mixed": "#999999"}
 
 P_MIN = 25.0            # service floor [m] — the diverging midpoint. THIS IS THE
-                        # CONTRACT FLOOR and must match configs/env.yaml.
-                        # floor_anchored_norm centres RdBu here, so a stale value
-                        # makes white read as "at the floor" at a pressure that
-                        # is not the floor.
-BAND_CEIL = 55.0        # the band CAP; must match configs/env.yaml and stay above
-                        # P_MIN. Several figure scripts import this module, so a
-                        # floor and cap edited apart corrupt all of them at once.
+                        # CONTRACT FLOOR and must match configs/env_hinge.yaml.
+BAND_CEIL = 55.0        # the band CAP; must match configs/env_hinge.yaml and stay above
+                        # P_MIN.
 P_CMAP = "RdBu"         # diverging with a NEUTRAL midpoint (RdYlBu puts a hue there)
 PALE_GAMMA = 0.70       # <1 narrows the neutral band; 1.0 = stock RdBu
 
@@ -91,7 +80,7 @@ def _nice_scale_length(span_m, frac):
 
 def add_scale_bar(ax, m_per_unit, *, length_m="auto", frac=0.28, loc="lower right",
                   color="black", fontsize=7):
-    """Anchored, self-labelled ground-distance scale bar. Call AFTER the limits are final.
+    """Anchored, self-labelled ground-distance scale bar. Call after the limits are final.
 
     ``length_m="auto"`` is the house standard: 3 km where the visible span carries
     it (>= 6 km across), 1 km on the small towns.
@@ -165,16 +154,10 @@ def draw_satellite_basemap(ax, ext, alpha=0.32, desat=0.35, zoom="auto"):
 # --------------------------------------------------------------------------
 # actuator glyphs — the ../salhab_tunable device convention
 # --------------------------------------------------------------------------
-# Ported from that repo's ``src/cl_wdn/plotting.py``, which is the single source of
-# the actuator encoding used by its Supplementary Fig. S4 (activity keyframes) and
-# main-text Figs. 3-4. Three rules, in its own words: the icon SHAPE distinguishes
-# pump from valve, magnitude is encoded by COLOUR INTENSITY along a per-class
-# sequential ramp, and every mapping carries its own colorbar so the two scales stay
-# readable side by side.
-#
-# The ramps are truncated away from white at ``GLYPH_LO`` so the faintest drawn
-# actuator stays visible, and the valve (blue) ramp is capped below pure navy at
-# ``VALVE_HI`` so a strong valve never reads as the dark source SQUARE.
+# From that repo's ``src/cl_wdn/plotting.py``: icon shape is the device class, colour
+# intensity on a per-class ramp is magnitude, and each mapping gets its own colorbar.
+# Ramps start at ``GLYPH_LO`` so the faintest actuator stays visible; the valve ramp
+# stops at ``VALVE_HI`` so a strong valve never reads as the dark source square.
 
 PUMP_CMAP_NAME, VALVE_CMAP_NAME = "Reds", "Blues"
 GLYPH_LO = 0.32
@@ -231,12 +214,8 @@ def _parse_transform(spec):
 def icon_marker(name):
     """Parse an SVG in ``figures/assets/`` into a matplotlib Path usable as a scatter marker.
 
-    Normalised to a unit box centred on the origin and y-flipped, so it behaves like
-    any other marker: ``s`` is area in points squared and the glyph scales with it.
-
-    Needs ``svgpath2mpl`` (declared in the ``figures`` extra). The icons are copied
-    into this repo rather than read from ``../salhab_tunable`` so the figures build
-    with the sibling repo absent — see ``figures/assets/README.md``.
+    Normalised to a unit box centred on the origin and y-flipped, so ``s`` is area in
+    points squared as for any marker. Needs ``svgpath2mpl`` (the ``figures`` extra).
     """
     import xml.etree.ElementTree as ET
 
@@ -287,8 +266,8 @@ def glyph_rgba(color, fractions, alpha=GLYPH_ALPHA):
 
 
 def activity_cmap(color, alpha=GLYPH_ALPHA, n=256):
-    """The ramp the glyphs actually render as: the class colour over white, at the
-    same opacity range. A mapping gets a colorbar, and this is the mapping."""
+    """The ramp the glyphs render as (class colour over white, same opacity range),
+    for their colorbar."""
     from matplotlib.colors import ListedColormap, to_rgba
 
     f = np.linspace(0.0, 1.0, n)
@@ -319,10 +298,8 @@ def squeezed_cmap(name=P_CMAP, gamma=PALE_GAMMA, n=512):
 def floor_anchored_norm(field, center=P_MIN):
     """Symmetric Normalize centred on the service floor.
 
-    RdBu is DIVERGING: its midpoint must sit where the polarity actually flips (the
-    floor), not at the arithmetic middle of the range, which means nothing. Symmetric
-    and unclipped so colour reads directly as below-floor against above-floor and the
-    full span of the pressure field is visible.
+    RdBu's midpoint must sit where polarity flips (the floor), not mid-range.
+    Unclipped, so the full span of the pressure field stays visible.
     """
     from matplotlib.colors import Normalize
     f = np.asarray(field, dtype=float)
@@ -356,15 +333,11 @@ def use_latex(force=None):
                                     "font.serif": ["DejaVu Serif"]})
         return False
 
-# --- source symbols: a reservoir is NOT a tank -------------------------------
-# A RESERVOIR is infinite head at fixed grade — no state, so it draws as the solid
-# square salhab_tunable uses. A TANK is finite storage, drawn as a CAPSULE: the
-# stadium a ground storage tank actually is in elevation, and a shape whose fill
-# reads linearly as stored volume. Classify by the model's node type, never by
-# name: a source named `T-*` can be a RESERVOIR, and then it is a square.
-#
-# `figures/anim/make_zoned_animation.py` carries its own copy of this geometry
-# because it also needs the filled outline, not just the marker path.
+# --- source symbols: a reservoir is not a tank -------------------------------
+# A reservoir (fixed head, no state) is a solid square; a tank (finite storage) is a
+# capsule whose fill reads linearly as volume. Classify by node type, never by name:
+# a source named `T-*` can be a reservoir. `figures/anim/make_zoned_animation.py`
+# keeps its own copy because it also needs the filled outline.
 TANK_W_FRAC, TANK_H_FRAC = 0.021, 0.036
 
 

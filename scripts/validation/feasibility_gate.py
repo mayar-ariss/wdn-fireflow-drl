@@ -8,7 +8,7 @@ that reports every pressure-invalid event. Pressure-invalid rates, service
 violation rates and deficit AUC per policy are printed for each split.
 
 Usage:
-    python scripts/validation/feasibility_gate.py --config data/networks/morganfield/configs/1_mlp_ppo_small_md.yaml
+    python scripts/validation/feasibility_gate.py --config data/networks/morganfield/configs/h1_bar.yaml
 """
 from __future__ import annotations
 
@@ -23,7 +23,8 @@ from typing import Any, Dict, List
 import numpy as np
 
 from scripts import ROOT
-from scripts.common import configure_logging, load_config, resolve_scenario_path
+from scripts.common import configure_logging, load_config
+from wds.paths import resolve_scenario_path
 
 
 def _scenario_split(cfg: Dict[str, Any], split: str, n: int) -> List[Any]:
@@ -140,7 +141,7 @@ def _random_stress_scan(*, specs: List[Any], env, episodes: int, rng: np.random.
 def main() -> int:
     configure_logging()
     ap = argparse.ArgumentParser(description="Feasibility gate for invalid pressures and service constraints.")
-    ap.add_argument("--config", default=str(ROOT / "data" / "networks" / "morganfield" / "configs" / "1_mlp_ppo_small_md.yaml"))
+    ap.add_argument("--config", default=str(ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_bar.yaml"))
     ap.add_argument("--n-train", type=int, default=10)
     ap.add_argument("--n-eval", type=int, default=10)
     ap.add_argument("--random-episodes", type=int, default=3)

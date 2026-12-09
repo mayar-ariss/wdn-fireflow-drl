@@ -1,31 +1,17 @@
-"""Build the v11 MD action catalogs: uniform grids + screen + BFS + dead-head removal.
+"""Build the MD action catalogs: uniform grids + screen + BFS + dead-head removal.
 
-The grids must be uniform at a step no wider than the rate limit: the mask
-(valve_max_delta 2.6) cannot cross a wider inter-level gap, so every level
-beyond such a gap is stranded. The screen and the mask compound, so they must be read
-together per head: the screen alone misses levels the mask then strands, and a
-reachability check alone misses heads the screen already collapsed.
+  1. Grid: each PRV gets a uniform 2.5 m ladder, design +- 20 m, clipped to
+     [2, 60]. The step must not exceed valve_max_delta (2.6), or the mask
+     strands every level past the gap. Pumps keep [0.85..1.0].
+  2. Excluded: isolators and open-by-design valves (design > 60 m); a ladder
+     on an open main can sever the network.
+  3. Screen: each (head, level) alone from design, one step, no fire;
+     termination or min service pressure < 10 m prunes the level.
+  4. BFS: a head with no reachable non-design level over the surviving
+     levels is removed.
 
-Rules, applied in order:
-
-  1. GRID: every PRV gets a UNIFORM 2.5 m ladder, design +- 20 m, clipped to
-     [2, 60] -- every inter-level gap 2.5 <= valve_max_delta 2.6, so all
-     levels are mask-adjacent by construction. Pumps keep [0.85..1.0].
-  2. EXCLUDED OUTRIGHT: isolators (sentinel/role/known list) AND
-     open-by-design valves (design setpoint > 60 m) -- an engagement ladder on
-     an open-by-design main can sever the network or be fully mask-stranded,
-     so they are treated like isolators.
-  3. SCREEN (mandatory, empirical): every (head, level) applied ALONE from
-     the design state, one step, no fire; terminate or min service pressure
-     < 10 m prunes the level (valid_mask).
-  4. BFS JOIN: reachability from the design
-     setpoint over SURVIVING levels under the rate limits; a head with no
-     reachable non-design level is DEAD and is REMOVED from the catalog
-     (test is <=1 REACHABLE level, not <=1 valid level).
-  5. Output: data/networks/<net>/specs/multi_discrete_v11/ -- specs/multi_discrete/
-     is untouched (configs that use this catalog point here explicitly).
-
-Every stage's numbers land in build_report.json next to the catalog.
+Writes action_catalog_md.json and build_report.json to
+data/networks/<net>/specs/multi_discrete/.
 """
 from __future__ import annotations
 
@@ -43,8 +29,6 @@ import yaml  # noqa: E402
 
 from wds.envs.catalog import MultiDiscreteActionCatalog  # noqa: E402
 
-# rebuild_md_catalogs.py and screen_catalog_viability.py import these constants
-# and helpers, so re-tuning one here also changes the specs/multi_discrete/ catalog and its hash.
 PUMP_LEVELS = [0.85, 0.90, 0.95, 1.0]
 GRID_STEP_M = 2.5
 GRID_SPAN_M = 20.0
@@ -99,9 +83,7 @@ def make_grids(net: str) -> tuple[dict[str, list[float]], list[str], dict]:
             excluded[vid] = f"open-by-design (design {d:.0f} m); engagement ladders sever the network"
             continue
         n = int(round(GRID_SPAN_M / GRID_STEP_M))
-        # an OPEN-at-design valve (roles critical_bridge / fire_risk): its
-        # design value is the top of its grid -- every level above it is the same
-        # open valve, so only the downward ladder is offered
+        # open-at-design valve: levels above design are the same open valve, so offer only the downward ladder
         ks = range(-n, 1) if vid in open_at_design else range(-n, n + 1)
         grid = sorted({round(min(max(d + k * GRID_STEP_M, SETPOINT_MIN_M), SETPOINT_MAX_M), 3)
                        for k in ks})
@@ -122,9 +104,9 @@ def screen(net: str, catalog: MultiDiscreteActionCatalog) -> list[tuple[str, flo
     from scripts.common import load_config
     from wds.envs.env import make_env
 
-    cfg = load_config(f"data/networks/{net}/configs/1_mlp_ppo_small_md.yaml")
+    cfg = load_config(f"data/networks/{net}/configs/h1_bar.yaml")
     env = make_env(cfg, catalog=catalog)
-    scenario = {"scenario_id": f"screen_v11_{net}", "seed": 0, "dt_minutes": 5,
+    scenario = {"scenario_id": f"screen_{net}", "seed": 0, "dt_minutes": 5,
                 "horizon_steps": 288, "demand": {"type": "none"},
                 "controls": {}, "fire": {}}
 
@@ -182,8 +164,7 @@ def reachability(catalog: MultiDiscreteActionCatalog, design: dict[str, float]):
                     reach.add(j); q.append(j)
         n_nondesign = sum(1 for j, v in levels if abs(v - start) >= 1e-6)
         n_reach_nd = sum(1 for j in reach if abs(float(catalog.values[k, j]) - start) >= 1e-6)
-        # strand any valid-but-unreachable stragglers (clipping can still create
-        # a duplicate-free but gapped edge case near the [2, 60] boundary)
+        # clipping near [2, 60] can still leave a gap; strand unreachable levels
         for j, v in levels:
             if j not in reach:
                 catalog.valid_mask[k, j] = False
@@ -207,7 +188,7 @@ def build(net: str) -> dict:
         dead2, stats = reachability(catalog, meta["design"])
         assert not dead2, f"{net}: dead heads after removal pass: {dead2}"
 
-    out_dir = ROOT / "data/networks" / net / "specs" / "multi_discrete_v11"
+    out_dir = ROOT / "data/networks" / net / "specs" / "multi_discrete"
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "action_catalog_md.json").write_text(
         json.dumps(catalog.to_catalog_json(), indent=2, sort_keys=True))
@@ -235,4 +216,4 @@ if __name__ == "__main__":
     nets = sys.argv[1:] or NETWORKS
     for net in nets:
         build(net)
-    print("V11 CATALOGS OK")
+    print("CATALOGS OK")

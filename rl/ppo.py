@@ -5,7 +5,7 @@ and the standard clipped surrogate on that scalar per sample
 (:func:`_ppo_core_loss`). Per-head ratio clipping, value clipping, mean-over-
 heads entropy and a per-head entropy-floor hinge are not supported (per-head
 clipping removes the joint trust region), and
-``scripts.train_ppo.build_ppo_config`` refuses a config that selects one.
+``scripts.train_common.build_ppo_config`` refuses a config that selects one.
 
 Diagnostics: ``entropy_per_head`` (K,), its min/max/mean, ``entropy_joint``,
 ``clip_per_head`` (K,) and its mean/max, and per-head ratio statistics.
@@ -26,7 +26,7 @@ EPS_STABILITY = 1e-6  # denominator epsilon for advantage normalisation / explai
 
 @struct.dataclass
 class PPOConfig:
-    """PPO hyperparameters (see ``build_ppo_config`` in ``scripts/train_ppo.py``
+    """PPO hyperparameters (see ``build_ppo_config`` in ``scripts/train_common.py``
     for how they are read from a YAML config)."""
 
     clip_epsilon: float = 0.2
@@ -41,43 +41,22 @@ class PPOConfig:
     minibatch_size: int = 256
     rollout_steps: int = 256
 
-    # Early-stop the epoch loop when the update's approx_kl exceeds this
-    # (None = off). Guardrail against destructive updates: under a constant lr
-    # with no guard a run can diverge with approx_kl and clip fraction near 1.
+    # Early-stop the epoch loop when approx_kl exceeds this (None = off); guards
+    # against destructive updates under a constant lr.
     target_kl: float | None = None
 
-    # VecNormalize-style running-return reward scaling. Returns are bimodal
-    # (deaths vs survivals), so the batch mean return swings between updates
-    # with the death draw alone, and PER-BATCH advantage normalisation rescales
-    # against that moving target. A running (cross-batch) return std decouples
-    # the scale from the current batch's mix. Applied to BUFFER rewards only;
-    # logged episode returns stay raw.
+    # VecNormalize-style running-return reward scaling: returns are bimodal
+    # (deaths vs survivals), so a cross-batch std is steadier than the batch's.
+    # Buffer rewards only; logged episode returns stay raw.
     normalize_returns: bool = False
 
-    #: KL(pi_ref || pi_new) anchor to the behaviour-cloned reference during
-    #: fine-tuning; 0.0 = off. Stay near the expert unless the reward says otherwise.
-    bc_kl_coef: float = 0.0
-
-    # Add gamma * V(final_obs) to the reward of a TRUNCATED transition, so a
-    # truncation is bootstrapped instead of being treated as terminal
-    # (rl.buffer.compute_gae zeroes the bootstrap on every `done` row and the
-    # trainers fold truncated into done).
-    #
-    # WHY IT IS A CONFIG KEY AND NOT THE DEFAULT: with an unbootstrapped
-    # truncation the remaining steps score exactly 0. Under a reward bounded
-    # ABOVE by 0 -- the demand-weighted hinge -- that weakly dominates every
-    # surviving continuation, so a policy that can end the episode early (a
-    # solver failure declared a truncation) is rewarded for doing so. Under the
-    # income-shaped rewards the same omission is the ordinary time-limit bias
-    # and turning it on changes their returns, so it stays off unless a config
-    # asks for it.
+    # Add gamma * V(final_obs) to a solver-failure truncation instead of treating
+    # it as terminal. Opt-in because it changes returns; see
+    # scripts.train_common.assert_truncation_is_bootstrapped for when it is required.
     bootstrap_truncation: bool = False
 
-    # Bound applied to the RETURN-NORMALISED reward before it enters the buffer
-    # (the VecNormalize idiom), on LIVE transitions only -- see the trainers.
-    # None disables it. Terminal rows are never clipped: the absorbing charge is
-    # a one-shot lump, not a per-step reward, and clipping it destroys the
-    # dying-never-beats-surviving ordering the env asserts.
+    # Clip on the return-normalised reward, live rows only (None = off); see
+    # scripts.train_common.ReturnNormalizer for why terminal rows are exempt.
     reward_clip: float | None = 10.0
 
 
@@ -141,22 +120,19 @@ def ppo_loss_md(
     cfg: PPOConfig,
     *,
     apply_fn: Callable[[Any, jnp.ndarray, bool], Any],
-    bc_ref_params: Any = None,
     coef_scales: jnp.ndarray | None = None,
 ) -> Tuple[jnp.ndarray, Dict[str, jnp.ndarray]]:
     """PPO loss on a batch of multi-discrete transitions.
 
-    ``coef_scales`` (2,) = [entropy_scale, bc_kl_scale], which the trainers
-    always pass as ones. It is a RUNTIME input because a compile-time 1.0 lets
-    XLA fold the coefficients and moves the last bits of every update.
-    ``None`` = that folded Python 1.0.
+    ``coef_scales`` (1,) = [entropy_scale], always ones from the trainers. It is
+    a runtime input because a compile-time 1.0 lets XLA fold it and moves the
+    last bits of every update. ``None`` = that folded 1.0.
 
     ``batch`` keys: ``obs`` (B, D); ``action`` (B, K) int32; ``old_log_prob`` (B,);
     ``advantage`` (B,); ``returns`` (B,); ``mask`` (B, K, L) bool. The buffer
     also supplies ``value`` and ``old_per_head_log_prob``; the loss reads neither.
     """
     ent_scale = coef_scales[0] if coef_scales is not None else 1.0
-    kl_scale = coef_scales[1] if coef_scales is not None else 1.0
     obs = batch["obs"]
     actions = batch["action"]
     old_log_probs = batch["old_log_prob"]
@@ -177,17 +153,6 @@ def ppo_loss_md(
         new_log_probs, entropy_joint, values, old_log_probs, advantages, returns, cfg,
         entropy_scale=ent_scale,
     )
-    bc_kl = jnp.zeros(())
-    if bc_ref_params is not None and cfg.bc_kl_coef > 0.0:
-        # BC anchor: KL(pi_ref || pi_new) per head over VALID
-        # levels (mode-covering). Frozen ref, no gradient into it.
-        ref_logits = jax.lax.stop_gradient(apply_fn(bc_ref_params, obs, train=False).logits)
-        neg = jnp.finfo(logits.dtype).min
-        ref_lp = jax.nn.log_softmax(jnp.where(mask, ref_logits, neg), axis=-1)
-        new_lp = jax.nn.log_softmax(jnp.where(mask, logits, neg), axis=-1)
-        bc_kl = jnp.mean(jnp.sum(jnp.where(mask, jnp.exp(ref_lp) * (ref_lp - new_lp), 0.0), axis=-1))
-        loss = loss + cfg.bc_kl_coef * kl_scale * bc_kl
-    metrics["bc_kl"] = bc_kl
     metrics["loss"] = loss
     # Joint mode: the same sample is clipped on every head, so the per-head
     # clip fraction is the joint one replicated K times (diagnostic parity).
@@ -218,7 +183,6 @@ def make_ppo_update_step(
     apply_fn: Callable[[Any, jnp.ndarray, bool], Any],
     optimizer: optax.GradientTransformation,
     loss_fn: Callable = ppo_loss_md,
-    bc_ref_params: Any = None,
 ) -> Callable:
     """Build ``update_step(params, opt_state, batch, rng) -> (params, opt_state, rng, metrics)``.
 
@@ -228,8 +192,7 @@ def make_ppo_update_step(
 
     def update_step(params, opt_state, batch, rng_key, coef_scales=None):
         def compute_loss(p):
-            return loss_fn(p, batch, ppo_cfg, apply_fn=apply_fn, bc_ref_params=bc_ref_params,
-                           coef_scales=coef_scales)
+            return loss_fn(p, batch, ppo_cfg, apply_fn=apply_fn, coef_scales=coef_scales)
 
         (loss, loss_metrics), grads = jax.value_and_grad(compute_loss, has_aux=True)(params)
         grad_norm = optax.tree.norm(grads)

@@ -1,12 +1,12 @@
-# Fire-spread model for the scenario generator: decision
+# Fire-spread model: the landscape-engine plan
 
-> **Status, 2026-12-07.** The circular front and its corpus are removed. The generator is the impact chain
-> (`docs/fire_impact_chain.md`): Behave Rothermel spread with one fuel model per fire, flat ground and constant wind,
-> plus exposure, damage and response layers. This document's engine-on-LANDFIRE plan is the route to a landscape
-> hazard; it would replace only `EllipseFire.arrival_s` / `intensity_kw_m`. Mentions below of circle code, the
-> circular corpus, fig3 and `morganfield_wildfire.yaml` describe the repo before that change.
+> **Status, 2026-12-08.** The generator is the impact chain (`docs/fire_impact_chain.md`): Behave Rothermel spread
+> with one fuel model per fire, flat ground and constant wind, plus exposure, damage and response layers. This
+> document is the plan for its next hazard: an engine on LANDFIRE fuels whose arrival times replace
+> `EllipseFire.arrival_s`, the only hazard output the other layers read. Nothing here is built yet.
 
-Paths without a root are in this repo; `mAIn/` = `C:\Users\mayar\mAIn`, `netmatch/` = `C:\Users\mayar\salhab_netmatch`. "Proposed" marks a design choice made here rather than taken from a source.
+Paths without a root are in this repo; `mAIn/` and `netmatch/` are the author's sibling repositories `mAIn` and
+`salhab_netmatch`. "Proposed" marks a design choice made here rather than taken from a source.
 
 ## Short answer
 
@@ -19,25 +19,25 @@ Paths without a root are in this repo; `mAIn/` = `C:\Users\mayar\mAIn`, `netmatc
 - **Fallback:** mAIn's minimum-travel-time (MTT) solver with Rothermel rates and constant weather. **ELMFIRE** is the building-spread cross-check.
 - **Sampling:** target-first. Pick the hydrant first, then ignitions that reach it; on Morganfield random ignitions almost never do.
 
-## 1. Why replace the circular front
+## 1. Why a landscape engine
 
-The current front is a constant 150 m/h circle that keeps the k nearest consumer junctions. It models no fuel, terrain, wind or weather (`_generate_propagation_event` in `scripts/data/generate_scenarios.py`). In the stored corpus:
-- 4,986 of 5,000 training fires hit their node cap.
-- Training holds only 633 distinct burning sets.
-- 300/300 eval and 49/50 stress footprints recur in training.
+The chain burns one fuel model per fire on flat ground under constant wind (`EllipseFire` in `wds/fire/chain.py`). It
+burns town and cropland alike, although Morganfield's box is 27 % burnable (§6), so tier 2-3 reach is an upper bound.
+An engine on LANDFIRE FBFM40 with terrain and hourly weather fixes the hazard without touching exposure, damage or
+response.
 
 ## 2. Engines, all as out-of-process precomputes
 
 **Why out of process.**
-- **wdsrl env** (`Anaconda3\envs\wdsrl`): Python 3.13.11, numpy 2.3.5, scipy 1.17.0, rasterio 1.5.0.
+- **Training env** (`requirements-lock.txt`): Python 3.13, numpy 2.5.5, scipy 1.18.1, rasterio 1.5.2.
 - **pyretechnics 2026.11.20** is an sdist-only Cython build pinning numpy~=1.26.2, scipy~=1.12.0, rasterio~=1.4.3 and Cython~=3.0.11 ([PyPI](https://pypi.org/pypi/pyretechnics/2026.11.20/json)). Its `~=3.11` pin admits Python 3.13, but numpy 1.26.4 and scipy 1.12.0 lack cp313 wheels ([numpy](https://pypi.org/pypi/numpy/1.26.4/json), [scipy](https://pypi.org/pypi/scipy/1.12.0/json)). Installing it would downgrade JAX's numpy. The supported route is Guix on Linux ([README](https://github.com/pyregence/pyretechnics)).
-- **mAIn's MTT** needs rasterio, shapely and affine (`Grid.rasterize` in `mAIn/preprocess/firespread.py`) and contourpy (`perimeter_length`). These resolve in wdsrl too, but one contract for all engines keeps their pins out of the generator.
+- **mAIn's MTT** needs rasterio, shapely and affine (`Grid.rasterize` in `mAIn/preprocess/firespread.py`) and contourpy (`perimeter_length`). These resolve in the training env too, but one contract for all engines keeps their pins out of the generator.
 
 **Contract (proposed).**
 1. `generate_scenarios.py` writes a request manifest: scenario id, child seed, target hydrant, first-threat step.
-2. The precompute returns {J-\* id: first-threat minutes} plus the ignition lon/lat, keyed by a hash of engine version, raster sha256s, weather, ignition cell, seed and parameters.
-3. A second generator pass reads them and raises on a missing key.
-4. The key enters `fire.metadata` and hence `scenario_hash` (`ScenarioSpec.hash` in `wds/scenarios/scenario_spec.py`; `_normalize_value` rounds floats to 8 decimals).
+2. The precompute returns arrival times at every catchment point and pump-buffer rim point (what `EllipseFire.arrival_s` returns now) plus the ignition lon/lat, keyed by a hash of engine version, raster sha256s, weather, ignition cell, seed and parameters.
+3. A second generator pass reads them, raises on a missing key, and runs the chain's exposure, damage and response on them unchanged.
+4. The key enters `fire.metadata` and hence `scenario_hash` (`ScenarioSpec.hash` in `wds/scenarios/scenario_spec.py`; `_normalize_value` rounds floats to 8 decimals), and the engine's version enters `corpus.json`.
 
 | | pyretechnics | ForeFire | ELMFIRE | mAIn MTT |
 |---|---|---|---|---|
@@ -88,7 +88,7 @@ Tie-breaks (not gates) are hourly weather and seeded spotting, which only pyrete
 - FPA-FOD 7th ed., `state='KY'` ([MapServer/0](https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_FireOccurrenceCurrentEdition_01/MapServer/0)).
 
 **Target-first sampling** (one seeded draw per scenario):
-1. **Target:** a hydrant, stratified over all 259 consumer (J-\*) junctions, and its first-threat step in the episode window (steps 0-192, the generator's current start range).
+1. **Target:** a hydrant, stratified over all 259 consumer (J-\*) junctions, and its first-threat step in the episode window. The chain instead draws ignition time uniformly over the day and keeps fires that reach a junction early enough for an engine to draw before the horizon.
 2. **Weather day:** a Kentucky FPA-FOD day-of-year from 2005 on, inside 15 Feb-30 Apr or 1 Oct-15 Dec ([KRS 149.400](https://law.justia.com/codes/kentucky/chapter-149/section-149-400/)), with its gridMET moisture and afternoon ASOS hours. ERC (NFDRS model G) is used only to rank days.
 3. **Reverse field:** travel time from the target's 300 m disc with the wind reversed (proposed: mAIn's MTT).
 4. **Ignition:** drawn from cells whose reverse time fits, weighted by burnable × FPA-FOD human-cause density with bandwidth **≥ ~1.6 km** (FPA-FOD's precision is only a PLSS section). Road and structure weighting follows Maingi & Henry 2007 ([IJWF 16:23-33](https://publish.csiro.au/wf/WF06007)), which studied eastern Kentucky in 1985-2002; transfer to the west is assumed.
@@ -97,32 +97,21 @@ Tie-breaks (not gates) are hourly weather and seeded spotting, which only pyrete
 
 This is importance sampling, so stamp the acceptance rate and the weights. FSim limits growth to days with ERC ≥ the 80th percentile (1/3/5 h burning periods at the 80/90/97th) and models large fires only ([RDS-2016-0034](https://www.fs.usda.gov/rds/archive/products/RDS-2016-0034/_metadata_RDS-2016-0034.html)). Conditioning on fire weather here is our own choice. In Kentucky, 76 % of fires are contained the same day and 65 % are discovered 12:00-17:59 (FPA-FOD).
 
-**Paired A/B RNG.** The paired arm keeps the parent stream byte-identical. It still makes every draw `_generate_propagation_event` makes, in order: the ignition `rng.choice(burnable)`, the start step, the duration, `damage_fraction` and `damage_onset_delay`. Proposed: the drawn hydrant and start become the target and its first-threat step. All physics draws use `default_rng([seed, 1])`. Stratified targets, discovery-hour weighting and Kentucky durations form a separate, unpaired arm.
+**Paired A/B.** Both arms keep each scenario's seed and the chain's damage and response code; only the arrival field differs. Draws the engine needs (weather day, spotting, noise) come from `default_rng([seed, 1])`, so the chain's own stream is untouched. Stratified targets, discovery-hour weighting and Kentucky durations form a separate, unpaired arm.
 
-**Structures and NB1 (stage 2).** Dense developed cells are NB1 (non-burnable). Since LF2023, low-density developed classes carry burnable fuel models (USGS Fact Sheet 2023-3044). Stage 0 tabulates FBFM40 in the ky3 developed footprint and at building centroids. The layer lets burning structures carry fire across the remaining NB1 cores, with Hamada-type spacing from centroids and areas, cross-checked against ELMFIRE. Without it, fronts driven by S/SW/W winds stop at the windward edge of town, and distinct sets could fall below 633.
+**Structures and NB1 (stage 2).** Dense developed cells are NB1 (non-burnable). Since LF2023, low-density developed classes carry burnable fuel models (USGS Fact Sheet 2023-3044). Stage 0 tabulates FBFM40 in the ky3 developed footprint and at building centroids. The layer lets burning structures carry fire across the remaining NB1 cores, with Hamada-type spacing from centroids and areas, cross-checked against ELMFIRE. Without it, fronts driven by S/SW/W winds stop at the windward edge of town.
 
-**Contract with the env.**
-- `T_threat_j` is the minimum arrival within R of j (`firespread.min_within`; R = 300 m, the threat radius in `mAIn/docs/architecture.md`), or the ignition time of a building j serves (the `junction_customers.csv` section of `DATA_DICTIONARY.md`).
-- Map minutes to steps with the env's clock rule, or state a drift of up to one interval. The step counter is not the clock: `ENnextH` stops at intermediate tank events, so the clock falls behind `300 s × step` by up to one interval (see `pattern_index_by_clock` in `EpanetControlEnv`).
-- Hydrants burn at the uniform `fire_flow_per_node_lps` (500 US gpm), in order of earliest arrival.
-- Return the same event dict as `_generate_propagation_event`. `ignition_junction` becomes the first-threatened hydrant, and the ignition lon/lat get their own fields. `_add_event_demand`, `_events_to_bursts` and `_event_metadata` stay unchanged.
-- `fire.model` (not read; see `_build_scenarios`) selects a sibling of `_generate_propagation_event` (called from `_build_one_scenario`), with new parameters passed via `derived` (built in `_build_scenarios`).
-- The env reads only the bursts (`_fire_request_by_junction`), and from metadata only checks that `n_pump_failures` is absent (`_reject_legacy_scenario_fields` raises on it). Other readers fall back to defaults silently:
-  - `tier` defaults to 1 in `get_scenario_metadata` (`scripts/eval_baselines.py`), and to 0 in `scripts/data/compute_scenario_baselines.py` and in `apply_sampling` (`scripts/train_ppo.py`), where a 0 makes the tier-3 exclusion a no-op;
-  - `scenario_severity` (`wds/scenarios/severity.py`) reads `tier` and `peak_fire_demand_lps`;
-  - `figures/fig3/make_fig3.py` and `test_spread_is_geographic_farther_nodes_ignite_later` (`tests/test_fire_propagation.py`) index the coordinates by `ignition_junction`.
-
-  So keep `tier` filled.
-- Check peaks as the per-step maximum (`peak_draw_lps` from `scenario_severity`) against the 120 L/s per-node range (`OBS_SEGMENT_RANGES["junction_fire_request"]` in `wds/envs/env.py`) and the 400 L/s total (`FIRE_REQ_SCALE_LPS` in `wds/envs/continuous.py`), not against `metadata.peak_fire_demand_lps`, which `_build_one_scenario` computes with `per_node_ignition=False` and so ramps every node from the event start.
+**Contract with the env** (unchanged by the engine).
+- The env reads the engines' `per_step_requested_lps` (`_fire_request_by_junction`) and `fire.impacts` (leaks and pump outages); `metadata.tier` feeds evaluation strata, so keep it filled.
+- Map minutes to steps with the chain's `_step_at` (first step at or after the time). The step counter is not the clock: `ENnextH` stops at intermediate tank events, so the clock falls behind `300 s × step` by up to one interval (see `pattern_index_by_clock` in `EpanetControlEnv`).
+- Check peaks as the per-step maximum (`peak_draw_lps` from `scenario_severity`) against the 120 L/s per-node range (`OBS_SEGMENT_RANGES["junction_fire_request"]` in `wds/envs/env.py`) and the 400 L/s total (`FIRE_REQ_SCALE_LPS` in `wds/envs/continuous.py`).
 
 **Constraints.**
-- The pin is `NETWORKS = frozenset({"morganfield"})` in `scripts/common.py`, and the corpus path comes from `env.inp_path` (`resolve_scenario_path`).
-- J-\* only, and no structural-damage leakage: the env sums fire and leakage into one per-junction scalar that it reports as fire, so leakage would change the fire the scenario asks for.
+- The pin is `NETWORKS` in `wds/paths.py`, and the corpus path comes from `env.inp_path` (`resolve_scenario_path`).
 - dt 5 and H 288. The death charge is C × (H − L) with H the scenario's own `horizon_steps` (`EpanetControlEnv.step`), so a corpus with a different H changes the units of every return.
-- Keep `demand: {type: none}` (`_reject_legacy_scenario_fields` raises on anything else) and identical `controls`: both enter `_model_signature`, and only an unchanged signature lets the env reuse the open EPANET project.
+- Keep `demand: {type: none}` (`_reject_unsupported_scenario_fields` raises on anything else) and identical `controls`: both enter `_model_signature`, and only an unchanged signature lets the env reuse the open EPANET project.
 - Validate ids: `_apply_fire_uplift` skips unknown junction ids silently.
-- The two scenario configs differ in `fire_headroom_lps`: 243.8 in `data/scenario_configs/morganfield_wildfire.yaml`, 1.0 in its mirror `data/networks/morganfield/scenario_config.yaml`, which the stored corpus was generated from. The value enters `fire.metadata` and so every `scenario_hash`; generate both arms from the same file.
-- A new corpus makes every do-nothing bar, scenario label and checkpoint stale.
+- A new corpus makes every do-nothing bar, scenario label and checkpoint stale; stamped labels are refused automatically.
 
 **Validation (a check, not a target).**
 - Sizes: FPA-FOD (Union County p50 8 ac, p90 50 ac, 18 fires).
@@ -148,17 +137,16 @@ This is importance sampling, so stamp the acceptance rate and the weights. FSim 
 2. **Structure layer.** It has no validated Python implementation, and there are no building polygons or heights.
 3. **Hardwood fuels.** In oak shelterwood stands, BehavePlus with FM8/FM9 consistently under-predicted, FM6 over-predicted, and FM11 was most accurate (Brose 2017, informally refereed, [treesearch 53767](https://research.fs.usda.gov/treesearch/53767)). No evaluation of FBFM40 TL2/TL6/TL9 in Kentucky hardwoods was found.
 4. **Licences.** pyretechnics and ELMFIRE are source-available with commercial limits. ForeFire and Cell2Fire/C2F-W are GPL-3.0, with no non-commercial restriction.
-5. **Demand mapping.** Dispatch delay, residence time and duration are new assumptions.
-6. **Circle-specific code.** The circular front is encoded in `test_spread_is_geographic_farther_nodes_ignite_later` and `test_spread_rate_controls_how_far_the_fire_gets` (`tests/test_fire_propagation.py`) and in the fire-front rings drawn by `draw_panel` (`figures/fig3/make_fig3.py`).
+5. **Demand mapping.** Dispatch delay, residence time and engine count are assumptions of the chain's response layer, bracketed in `fire_impact_chain.md` (sensitivity).
 
 ## 7. Open decisions
 1. **Licence:** accept pyretechnics' non-commercial terms, or use GPL engines only.
-2. **Ignition site:** consumer hydrants or anywhere in the domain. The generator seeds every fire at a consumer junction, and every consumer junction qualifies. Burn sites stay consumer junctions either way.
+2. **Ignition site:** decided for the chain: anywhere in the consumer box grown by `ignition_buffer_m`. Burn sites stay consumer junctions.
 3. **Junction exposure:** radius R, the structure layer, or both; and the structure separation distance.
 4. **NB3 cropland:** GR1 or GR2 by season, and GR2 curing (gridMET has no live fuel moisture).
-5. **Tier:** a node cap, a fire-weather stratum, or nothing. `tier` stays filled either way.
+5. **Tier:** decided: the day's fire-danger class (moisture and wind).
 6. **Importance sampling:** the first-threat window, the ERC threshold, and whether to keep the weights.
-7. **Hydrant activation:** dispatch delay, residence time, and the cap on concurrent hydrants.
+7. **Hydrant activation:** decided by the chain's response layer (NFPA 1720 response, `site_hours`, 3-12 engines, burned-out sites skipped).
 8. **Coverage and hold-out:** the per-hydrant minimum N; eval/stress hold-out by ignition region and/or weather year; whether stress gets a harder tail.
 9. **Domain:** a 2 or 5 km buffer, the resolution, and where structure data come from beyond netmatch.
 
@@ -167,20 +155,18 @@ This is importance sampling, so stamp the acceptance rate and the weights. FSim 
 1. **Bake-off.** Run G1, then G2-G4, on pyretechnics and ForeFire. Build the manifest contract and the target-first sampler, and measure acceptance. If both engines fail, the fallback must pass G2-G4.
 2. **Trial corpus with the structure/NB1 layer.** Generate 300 eval, 50 stress and 5,000 train scenarios in both arms, in a non-canonical directory. Measure:
    - acceptance;
-   - distinct burning sets against 633;
    - per-hydrant coverage (each of the 259 consumer junctions burns ≥ N times in train);
-   - eval/stress overlap with train (300/300 and 49/50 on the circular corpus);
    - per-step peaks against 120/400 L/s;
    - sizes against FPA-FOD;
-   - paired timing against the circle.
-3. **RL problem.** Run a do-nothing bar on the trial corpus, and compare survival and band deficit with the circular corpus.
-4. **Tests.** Split `test_fire_propagation.py` by model, and add tests for arrival determinism and filled `tier`/`ignition_junction`.
+   - paired arrival times against the ellipse.
+3. **RL problem.** Run a do-nothing bar on the trial corpus, and compare survival and band deficit with the ellipse corpus.
+4. **Tests.** Arrival determinism, and the engine's arrival at Behave's rates on uniform fuel (as `tests/test_fire_chain.py` does for the ellipse).
 5. **Other networks, only if the pin widens.** Prerequisites:
    - the pin edit (`NETWORKS` in `scripts/common.py` lists only morganfield; `data/networks` and `data/fireflow` hold only morganfield);
    - an external `.inp` plus an `actuator_spec.yaml` with rated duty and a `verified:` block;
-   - onboarding and the catalog and continuous-spec builders (fire sites do not need `theoretical_fireflow.py`).
+   - onboarding and the catalog and continuous-spec builders.
 
    Then validate ky15 or ky11 against FPA-FOD and NIFC.
 6. **Promote.** Make the corpus canonical, then re-measure do-nothing bars and scenario labels before training.
 
-Not verified: no engine was run, and no external URL or NIFC data was opened. The references to this repo's code, the corpus counts, the hull areas, the netmatch coordinate join and the wdsrl versions are checked against the current tree; the rest comes from the cited sources. The LANDFIRE and FPA-FOD tabulations (burnable shares, fire counts, sizes, discovery and containment times, perimeter counts) were not re-derived here.
+Not verified: no engine was run, and no external URL or NIFC data was opened. References to this repo's code were checked on 2026-12-08; the hull areas and the netmatch coordinate join were checked when the plan was written; the rest comes from the cited sources. The LANDFIRE and FPA-FOD tabulations (burnable shares, fire counts, sizes, discovery and containment times, perimeter counts) were not re-derived here.

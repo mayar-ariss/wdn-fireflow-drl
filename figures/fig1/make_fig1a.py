@@ -1,35 +1,20 @@
 """Figure 1 panel (a): the shipped network, its demand, and its pressure field.
 
-A 1-row x 3-column panel, one row per shipped network, in the visual language of
+One row per shipped network, three columns, in the visual language of
 ``../salhab_tunable``'s Figure 1:
 
-  col 0  TOPOLOGY   pipes, pumps and valves in navy over a desaturated satellite
-                    basemap (reproject EPSG:3089 -> Web Mercator; Esri -> Google
-                    tiles), fixed-head sources as black squares, ground-distance
-                    scale bar. Titled with the real town each system serves
-                    (salhab_netmatch identification), size in the subtitle.
-  col 1  DEMAND     per-node 5-min demand traces over 24 h (base x pattern x
-                    multiplier, as baked into the shipped .inp), coloured by demand
-                    category, log ordinate.
-  col 2  PRESSURE   DDA gauge-pressure heatmap over REAL "J-*" junctions only,
-                    nodes sorted by mean pressure, diverging RdBu anchored on the
-                    service floor (``figures.common.P_MIN``), so white reads as
-                    "at the floor" and the
-                    red/blue poles as below/above it. Each row carries its OWN scale
-                    and its OWN colorbar beside it, following figS1. Colours are not
-                    comparable across rows.
+  col 0  TOPOLOGY   pipes over a desaturated satellite basemap, sources, scale bar,
+                    titled with the real town the system serves.
+  col 1  DEMAND     per-node 5-min demand over 24 h (base x pattern x multiplier),
+                    coloured by demand category, log ordinate.
+  col 2  PRESSURE   DDA gauge-pressure heatmap over real "J-*" junctions, sorted by
+                    mean, RdBu centred on ``figures.common.P_MIN``. Each row has its
+                    own scale and colorbar, so colours are not comparable across rows.
 
-The pressure field is the SHIPPED MODEL ``data/networks/<name>/<name>.inp`` solved
-as written: pumps and PRVs at their design settings, tanks starting full as in the
-environment. Tank levels INTEGRATE over the 288-step EPS, so storage draws down.
-
-The model's own options make the solve DEMAND-DRIVEN (DDA), so infeasibility shows
-as negative pressure rather than being clipped.
-Nodes with placeholder coordinates are excluded from the extent, the pipes and the
-source markers so bad coordinates cannot collapse a panel. The pressure column is
-restricted to real "J-*" junctions: assembly-flange pseudo-nodes are not service
-points, and one stamped at a fictitious elevation would stretch the colour scale.
-The demand column keeps every demand-carrying node.
+The pressure field is the shipped ``.inp`` solved as written (DDA, tanks starting
+full), so infeasibility shows as negative pressure. Nodes with placeholder
+coordinates are left off the map. Flange pseudo-nodes are left out of the pressure
+column because a fictitious elevation would stretch the colour scale.
 
 Run:  python figures/fig1/make_fig1a.py
 """
@@ -58,7 +43,7 @@ from matplotlib.lines import Line2D
 from figures import common as C
 
 HERE = Path(__file__).resolve().parent
-from scripts.common import NETWORKS as _NETWORKS  # noqa: E402
+from wds.paths import NETWORKS as _NETWORKS
 NETWORKS = sorted(_NETWORKS)
 TOWNS = {"morganfield": "Morganfield"}
 DT_SECONDS, DURATION_H = 300.0, 24.0
@@ -93,17 +78,11 @@ def load_case(name):
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        # Pin the EPANET scratch prefix. Without one WNTR writes `temp.inp/.bin/.rpt`
-        # into the CWD, so two of these running at once -- or one running beside
-        # another solve -- clobber each other's hydraulics file. That surfaces as
-        # EPANET error 307 ("cannot read hydraulics file") or 106 ("no results saved
-        # to report on"), which look like solver failures rather than the file race
-        # they are.
+        # Private scratch prefix: WNTR's default `temp.*` in the CWD races other solves
+        # (it shows up as EPANET error 307 or 106, not as a file race).
         _pre = os.path.join(tempfile.gettempdir(), f"fig1a_{name}_{os.getpid()}")
         res = wntr.sim.EpanetSimulator(wn).run_sim(file_prefix=_pre)
-    # REAL "J-*" junctions only: assembly-flange pseudo-nodes are not service
-    # points, and one stamped at a fictitious elevation reports fictitious gauge
-    # pressure that stretches the colour scale and washes out the panel.
+    # Real "J-*" junctions only: flange pseudo-nodes would stretch the colour scale.
     J = [j for j in wn.junction_name_list if j.startswith("J-")]
     field = res.node["pressure"][J].values[:T].T
     return wn, np.asarray(rows), cats, field
@@ -129,9 +108,7 @@ def draw_topology(ax, wn, town, pnm_retry):
     ax.add_collection(LineCollection(W[en[edge_ok]], colors=C.PIPE_COLOR, linewidths=lw,
                                      zorder=2))
 
-    # A RESERVOIR is a solid square; a TANK is a capsule (see figures.common).
-    # Keeping them distinct here matches the cycle
-    # animation, so the same object never draws two different ways.
+    # A reservoir is a solid square, a tank a capsule, as in figures.common.
     is_tank = np.array([nid in set(wn.tank_name_list) for nid in nodes]) & valid
     is_res = np.array([nid in set(wn.reservoir_name_list) for nid in nodes]) & valid
     ax.scatter(W[is_res, 0], W[is_res, 1], marker="s", s=18, c=C.SOURCE_COLOR,
@@ -180,14 +157,10 @@ def draw_demand(ax, demand, cats):
 
 
 def draw_pressure(ax, field, fig):
-    """Pressure heatmap with its OWN floor-anchored scale and its own colorbar.
+    """Pressure heatmap with its own floor-anchored scale and colorbar, as in figS1.
 
-    figS1's logic: each panel carries `fig.colorbar(im, ax=ax, fraction=0.05,
-    pad=0.03)` beside it, so the bar that explains a panel sits next to that panel.
-    The norm is therefore per-panel too — a shared scale only makes sense with a
-    single shared bar, and networks can span very different ranges, so
-    per-panel scaling is what makes each one's structure legible. Colours are NOT
-    comparable across rows; read each bar.
+    Networks span very different ranges, so the norm is per panel and colours are
+    not comparable across rows.
     """
     H = field[np.isfinite(field).all(axis=1)]
     H = H[np.argsort(H.mean(axis=1))]                # nodes sorted by mean pressure

@@ -1,26 +1,21 @@
 #!/usr/bin/env python
-"""Configuration loader with YAML include support.
-
-This module provides a YAML loader that supports the !include tag for
-composing configurations from multiple files. This enables modular
-config organization where base settings are defined once and reused.
+"""Configuration loader with YAML ``!include`` support.
 
 Usage:
     from scripts.config_loader import load_config
 
     # Load a config that may use !include tags
-    cfg = load_config("data/networks/morganfield/configs/1_mlp_ppo_small_md.yaml")
+    cfg = load_config("data/networks/morganfield/configs/h1_bar.yaml")
 
 Example config with includes (per-network MD training configs):
-    # data/networks/morganfield/configs/1_mlp_ppo_small_md.yaml
+    # data/networks/morganfield/configs/h1_bar.yaml
     seed: 42
     run:
       name: morganfield_mlp_small
       output_dir: runs/morganfield
 
     # Sibling-local includes (resolve relative to the config file)
-    env: !include env.yaml
-    scenarios: !include scenarios.yaml
+    env: !include env_hinge.yaml
 
     # Inlined PPO + learner + network blocks
     ppo: {...}
@@ -36,18 +31,9 @@ import yaml
 
 
 class IncludeLoader(yaml.SafeLoader):
-    """YAML loader that supports !include tag for file inclusion.
+    """YAML loader whose ``!include`` tag inserts another file's contents.
 
-    The !include tag inserts the contents of another YAML file.
-    Paths are resolved relative to the including file's directory.
-
-    Supports two modes:
-    1. Direct include: `env: !include base/env.yaml`
-       - Replaces the key's value with the included file's contents
-
-    2. Nested include: `!include base/env.yaml` at the env key level
-       - If the included file has a single top-level key matching the
-         target key, it extracts just that value
+    Paths resolve relative to the including file's directory.
     """
 
     def __init__(self, stream):
@@ -56,10 +42,8 @@ class IncludeLoader(yaml.SafeLoader):
 
     def include(self, node: yaml.Node) -> Any:
         """Handle !include tag by loading the referenced file."""
-        # Get the relative path from the node
         relative_path = self.construct_scalar(node)
 
-        # Resolve to absolute path relative to the current file
         include_path = (self._base_path / relative_path).resolve()
 
         if not include_path.exists():
@@ -68,12 +52,10 @@ class IncludeLoader(yaml.SafeLoader):
                 f"Referenced from: {self._base_path}"
             )
 
-        # Load the included file with the same loader
         with open(include_path, 'r') as f:
             return yaml.load(f, Loader=IncludeLoader)
 
 
-# Register the !include constructor
 IncludeLoader.add_constructor('!include', IncludeLoader.include)
 
 

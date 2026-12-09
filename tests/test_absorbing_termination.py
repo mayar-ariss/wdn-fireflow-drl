@@ -22,7 +22,7 @@ def _make_env(clip, fire_lps, **kw):
     env = core_env(
         "morganfield",
         service_pressure_min_m=14.0,       # 14 m service floor
-        initial_actuation_mode="fixed", initial_tank_mode="full",
+        initial_tank_mode="full",
         step_penalty_clip=clip, **kw,
     )
     env.reset_with_scenario(burst_scenario("test_absorbing", fire_lps))
@@ -30,22 +30,22 @@ def _make_env(clip, fire_lps, **kw):
 
 
 def test_live_step_is_clipped_and_invariant_holds():
-    if not Path("data/networks/morganfield/specs/action_catalog.json").exists():
+    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
         pytest.skip("morganfield specs not generated")
-    # Income reward: a live step earns in [0, w_b + w_f], so with a tiny
-    # clip the LIVE reward clips POSITIVE (+C); guard exits still charge the
-    # absorbing penalty.
+    # Hinge reward: a live step earns in [-w_b x cap, 0], so with a tiny clip
+    # a deficit step clips to -C; guard exits still charge the absorbing
+    # penalty. A 30 m ceiling puts the design over the band, so the clip binds.
     CLIP = 1.0
-    env = _make_env(CLIP, fire_lps=60.0)         # no terminate_below_m
+    env = _make_env(CLIP, fire_lps=60.0, service_pressure_max_m=30.0)   # no terminate_below_m
     try:
-        out = env.step(0)
+        out = env.step()
         reward, done, info = float(out[1]), bool(out[2]), out[-1]
         comps = info["reward_components"]
         assert abs(sum(comps.values()) - reward) < 1e-6, "component-sum invariant broken"
         if not done:
-            assert abs(reward - CLIP) < 1e-9, (
-                f"an income step above the clip must clip to +{CLIP}, got {reward}")
-            assert comps["step_clip_correction"] < 0.0, "clip did not bind"
+            assert abs(reward + CLIP) < 1e-9, (
+                f"a deficit step beyond the clip must clip to -{CLIP}, got {reward}")
+            assert comps["step_clip_correction"] > 0.0, "clip did not bind"
         else:
             remaining = 288 - 1
             assert reward <= -CLIP * remaining + CLIP, (
@@ -55,7 +55,7 @@ def test_live_step_is_clipped_and_invariant_holds():
 
 
 def test_collapse_costs_the_remaining_horizon():
-    if not Path("data/networks/morganfield/specs/action_catalog.json").exists():
+    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
         pytest.skip("morganfield specs not generated")
     CLIP = 25.0
     # 5000 L/s at one junction collapses the network immediately, whichever
@@ -68,7 +68,7 @@ def test_collapse_costs_the_remaining_horizon():
     try:
         done, steps, reward = False, 0, 0.0
         while not done and steps < 5:
-            out = env.step(0)
+            out = env.step()
             reward, done, info = float(out[1]), bool(out[2]), out[-1]
             steps += 1
         assert done, "the 5000 L/s fire did not terminate the episode"
@@ -85,8 +85,7 @@ def test_collapse_costs_the_remaining_horizon():
         # exactly ONE absorbing charge, on whichever guard fired
         terminal_comps = [comps.get("pressure_invalid", 0.0),
                           comps.get("pda_convergence_failure", 0.0),
-                          comps.get("early_termination", 0.0),
-                          comps.get("terminate_tank", 0.0)]
+                          comps.get("early_termination", 0.0)]
         charged = [c for c in terminal_comps if c < -1.0]
         assert len(charged) == 1, f"absorbing penalty applied {len(charged)} times: {terminal_comps}"
         print(f"collapse at step {steps}: terminal reward {reward:.1f} "
@@ -97,7 +96,7 @@ def test_collapse_costs_the_remaining_horizon():
 
 def test_dying_never_beats_surviving():
     """The return of an instant collapse must be <= any survivable trajectory's."""
-    if not Path("data/networks/morganfield/specs/action_catalog.json").exists():
+    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
         pytest.skip("morganfield specs not generated")
     CLIP = 25.0
     # collapse return
@@ -109,7 +108,7 @@ def test_dying_never_beats_surviving():
     try:
         total_dead, done, steps = 0.0, False, 0
         while not done and steps < 10:
-            out = env.step(0)
+            out = env.step()
             total_dead += float(out[1]); done = bool(out[2]); steps += 1
     finally:
         env.close()

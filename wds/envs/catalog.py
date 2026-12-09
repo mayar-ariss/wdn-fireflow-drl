@@ -8,9 +8,7 @@ shape so JAX sees fixed tensors:
   - actuator ordering: pumps (sorted by id), then PRVs (sorted);
   - padding slots are ``False`` in ``valid_mask`` and never sampled.
 
-``decode_and_apply()`` translates an action vector into ``ENsetlinkvalue`` calls on
-the EPANET toolkit, mirroring the dispatch logic in
-``EpanetControlEnv._apply_action()``.
+``decode_and_apply()`` writes an action vector to the EPANET toolkit.
 """
 from __future__ import annotations
 
@@ -28,9 +26,7 @@ ACTUATOR_TYPE_PRV = 3
 
 HOLD_INDEX = 0
 
-# Default discretization levels matching existing flat catalog (action_catalog.json).
-# Pump speeds cover OFF + 0.25..1.0 rated; overspeed (>1.0) is not a
-# normal control mode for water distribution pumps.
+# Pump speeds are relative to rated; overspeed (>1.0) is not a normal control mode.
 DEFAULT_PUMP_LEVELS: List[float] = [0.0, 0.25, 0.5, 0.75, 1.0]
 DEFAULT_PRV_SETPOINTS: List[float] = [
     10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0,
@@ -206,20 +202,17 @@ class MultiDiscreteActionCatalog:
         prv_setpoints_by_id: Optional[Dict[str, List[float]]] = None,
         exclude_ids: Optional[List[str]] = None,
     ) -> "MultiDiscreteActionCatalog":
-        """Build from EPANET INP file.
-
-        Parses the INP to discover actuator IDs and types, then constructs
-        the multi-discrete catalog with hold + levels + padding.
+        """Build from the pumps and PRVs in an EPANET INP file.
 
         Args:
             inp_path: Path to the EPANET ``.inp`` file.
             pump_levels: Pump speed levels (default: ``[0.0, 0.25, 0.5, 0.75, 1.0]``).
             prv_setpoints: Shared PRV setpoint levels (broadcast to all PRVs
                 if ``prv_setpoints_by_id`` is not supplied).
-            prv_setpoints_by_id: Per-PRV setpoint grids keyed by PRV id. Preferred
-                over ``prv_setpoints`` because it lets each PRV cap its grid at its
-                own ``max_safe_pressure_m`` (project policy: pipe damage avoidance
-                dominates fire flow delivery).
+            prv_setpoints_by_id: Per-PRV setpoint grids keyed by PRV id; lets each
+                PRV cap its grid at its own ``max_safe_pressure_m``. Raises
+                ValueError if a PRV is missing.
+            exclude_ids: Devices the agent must not control.
 
         Returns:
             A :class:`MultiDiscreteActionCatalog` instance.
@@ -231,11 +224,7 @@ class MultiDiscreteActionCatalog:
 
         pump_ids, valve_specs = _parse_actuators_from_inp(inp_path)
 
-        # Sort actuators: pumps (sorted), PRVs (sorted). ``exclude_ids`` drops
-        # devices that must not be agent-controllable (isolator PRVs sit at
-        # sentinel setpoints far outside any sane grid -- offering them a
-        # setpoint ladder makes every non-hold action a drastic,
-        # episode-irreversible intervention).
+        # Isolator PRVs sit at sentinel setpoints, so any grid move would be drastic.
         excl = set(exclude_ids or [])
         sorted_pumps = sorted(p for p in pump_ids if p not in excl)
         prv_ids = sorted(v["id"] for v in valve_specs
@@ -265,7 +254,6 @@ class MultiDiscreteActionCatalog:
             levels_per_actuator.append(levels)
 
         n_actuators = len(actuator_ids)
-        # max_levels = max(1 + len(levels)) across all actuators (hold + levels)
         max_levels = max(1 + len(lev) for lev in levels_per_actuator)
 
         action_nvec = np.zeros(n_actuators, dtype=np.int32)
@@ -311,7 +299,6 @@ class MultiDiscreteActionCatalog:
                 "levels": levels,
             })
         return {
-            "version": "multi_discrete_v1",
             "n_actuators": self.n_actuators,
             "max_levels": self.max_levels,
             "actuators": actuators,
@@ -363,22 +350,16 @@ _logger = logging.getLogger(__name__)
 
 def write_setting(env: "EpanetControlEnv", actuator_id: str, actuator_type: int,
                   value: float) -> None:
-    """Write ONE actuator setting to the live EPANET project.
+    """Write one actuator setting to the live EPANET project.
 
-    The single writer both action tracks go through (the multi-discrete decoder
-    below and :class:`wds.envs.continuous.ContinuousWDSEnv`), so the two device
-    conventions can never drift apart:
+    Both action tracks share this writer so device conventions cannot drift:
 
-    * **PUMP** -- ``EN_STATUS`` BEFORE ``EN_SETTING``; ``value <= 0`` stops the
-      pump. EPANET resets SETTING to 1.0 when STATUS is set open, so a SETTING
-      written first is overwritten.
-    * **PRV** -- ``EN_SETTING`` ONLY, converted from metres to the model's
-      native pressure unit (psi for these GPM models). NO ``EN_STATUS`` write:
-      on a PRV ``STATUS=OPEN`` means "stop regulating", and it persists through
-      a SETTING write that follows it, so the valve stops regulating.
+    * pump -- ``EN_STATUS`` before ``EN_SETTING``, because opening resets SETTING
+      to 1.0; ``value <= 0`` stops the pump.
+    * PRV -- ``EN_SETTING`` only, metres converted to the native unit. Never
+      ``EN_STATUS``: OPEN on a PRV means "stop regulating" and persists.
 
-    Anything else is written raw with a warning: no unit conversion is safe when
-    the quantity is unknown.
+    Other types are written raw with a warning.
     """
     from wntr.epanet.util import EN
 
@@ -414,14 +395,7 @@ def decode_and_apply(
     catalog: MultiDiscreteActionCatalog,
     env: "EpanetControlEnv",
 ) -> int:
-    """Apply all actuator commands from a multi-discrete action vector.
-
-    For each actuator:
-      - If action index is 0 (hold): skip, do not call ``ENsetlinkvalue``.
-      - If action index is in valid range: call ``ENsetlinkvalue`` with the
-        mapped value using the same dispatch logic as
-        ``EpanetControlEnv._apply_action()``.
-      - If action index is in padding range: raise ``ValueError``.
+    """Apply a multi-discrete action vector; hold (index 0) writes nothing.
 
     Args:
         action_vector: Shape ``(n_actuators,)`` integer level indices.
@@ -444,14 +418,7 @@ def decode_and_apply(
 
 
 def make_hold_action(n_actuators: int) -> np.ndarray:
-    """Return all-hold action vector (all zeros).
-
-    Args:
-        n_actuators: Number of actuators.
-
-    Returns:
-        Shape ``(n_actuators,)`` int array of zeros.
-    """
+    """All-hold action: ``(n_actuators,)`` int zeros."""
     return np.zeros(n_actuators, dtype=np.int32)
 
 

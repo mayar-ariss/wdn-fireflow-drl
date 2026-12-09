@@ -2,8 +2,7 @@
 
 What these tests hold in place:
 
-* the shipped reward is reproduced EXACTLY when nothing is configured
-  (fingerprints of existing artifacts do not move);
+* every reward knob moves the fingerprint, and none moves its keyset;
 * the demand-weighted hinge is zero iff every customer junction is in band,
   bounded in [-cap, 0], monotone in the deficit, and demand-weighted;
 * the final control step is SOLVED (no phantom transition at the horizon);
@@ -21,45 +20,29 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from scripts.common import (BAND_SCORE_HINGE, REWARD_FINGERPRINT_HINGE_KEYS,
-                            REWARD_FINGERPRINT_KEYS, reward_fingerprint)
+from scripts.provenance import reward_fingerprint
 
 ROOT = Path(__file__).resolve().parents[1]
 H1 = ROOT / "data/networks/morganfield/configs/h1_prv_hinge.yaml"
 ENV_HINGE = ROOT / "data/networks/morganfield/configs/env_hinge.yaml"
-SPEC_V2 = ROOT / "data/networks/morganfield/specs/continuous_v2"
+SPEC = ROOT / "data/networks/morganfield/specs/continuous"
 
 
 # ---------------------------------------------------------------------------
 # fingerprints
 # ---------------------------------------------------------------------------
 
-def test_hinge_keys_stay_out_of_the_prefix_tuple():
-    for k in REWARD_FINGERPRINT_HINGE_KEYS:
-        assert k not in REWARD_FINGERPRINT_KEYS
-
-
-def test_shipped_and_graded_stamps_do_not_move():
+def test_every_reward_knob_moves_the_stamp_but_not_the_keyset():
     import yaml
-    env = yaml.safe_load((ROOT / "data/networks/morganfield/configs/env.yaml").read_text(encoding="utf-8"))
-    graded = dict(env, band_score_mode="graded_quantile", band_saturation_m=40.0,
-                  band_over_margin_m=25.0, band_quantile=0.05)
-    a = reward_fingerprint(graded, None)
-    # naming a hinge-only key on a graded config must not move the graded stamp
-    b = reward_fingerprint(dict(graded, hinge_cap_m=25.0), None)
-    assert a == b
-
-
-def test_hinge_config_stamps_differently_but_keeps_the_keyset():
-    env = {"reward_scale": 0.1, "in_band_bonus_weight": 1.0, "fire_reward_weight": 0.0}
-    a = reward_fingerprint(env, None)
-    b = reward_fingerprint(dict(env, band_score_mode=BAND_SCORE_HINGE, hinge_cap_m=25.0), None)
-    c = reward_fingerprint(dict(env, band_score_mode=BAND_SCORE_HINGE, hinge_cap_m=20.0), None)
-    d = reward_fingerprint(dict(env, solver_failure_is_truncation=True), None)
-    assert len({a, b, c, d}) == 4
-    assert a.split(":")[0] == b.split(":")[0] == c.split(":")[0] == d.split(":")[0]
-    # a false flag stamps as absent
-    assert reward_fingerprint(dict(env, solver_failure_is_truncation=False), None) == a
+    env = yaml.safe_load(ENV_HINGE.read_text(encoding="utf-8"))
+    base = reward_fingerprint(env, None)
+    variants = [reward_fingerprint(dict(env, hinge_cap_m=20.0), None),
+                reward_fingerprint(dict(env, solver_failure_is_truncation=False), None),
+                reward_fingerprint(dict(env, pda_minimum_pressure=0.2), None),
+                reward_fingerprint(env, {"deadband": 0.01})]
+    assert len({base, *variants}) == 5
+    assert {v.split(":")[0] for v in variants} == {base.split(":")[0]}
+    assert reward_fingerprint(dict(env), {}) == base
 
 
 # ---------------------------------------------------------------------------
@@ -71,7 +54,6 @@ class _Stub:
     service_pressure_min_m = 25.0
     service_pressure_max_m = 55.0
     hinge_weight_floor_lps = 0.01
-    band_score_mode = BAND_SCORE_HINGE
     band_deficit_m = 0.0
     band_fraction = 0.0
     _step = 0
@@ -93,21 +75,19 @@ class _Stub:
 def deficit_fn():
     from wds.envs.epanet_control import EpanetControlEnv
     _Stub._step_weights_lps = EpanetControlEnv._step_weights_lps
-    return EpanetControlEnv._demand_weighted_deficit, EpanetControlEnv._band_score
+    return EpanetControlEnv._demand_weighted_deficit
 
 
 def test_hinge_is_zero_iff_all_in_band(deficit_fn):
-    deficit, score = deficit_fn
+    deficit = deficit_fn
     s = _Stub([1.0, 1.0, 1.0])
     assert deficit(s, np.array([25.0, 40.0, 55.0])) == 0.0
     assert deficit(s, np.array([24.9, 40.0, 55.0])) > 0.0
     assert deficit(s, np.array([25.0, 40.0, 55.1])) > 0.0
-    s.band_deficit_m = 0.0
-    assert score(s, None) == 0.0
 
 
 def test_hinge_is_bounded_monotone_and_demand_weighted(deficit_fn):
-    deficit, _ = deficit_fn
+    deficit = deficit_fn
     s = _Stub([1.0, 1.0, 1.0])
     # bounded at the cap even for absurd pressures
     assert deficit(s, np.array([-500.0, -500.0, -500.0])) == pytest.approx(25.0)
@@ -128,7 +108,7 @@ def test_hinge_is_bounded_monotone_and_demand_weighted(deficit_fn):
 # ---------------------------------------------------------------------------
 
 def test_paired_endpoints_and_unavailable_marker():
-    from scripts.eval_policy import paired_endpoints
+    from scripts.paired_stats import paired_endpoints
     pol = [{"scenario_id": f"s{i}", "band_full": 0.9, "episode_length": 288, "survived": True,
             "band_horizon": 0.9, "band_deficit_horizon": 1.0, "zero_violation_day": False}
            for i in range(10)]
@@ -156,12 +136,12 @@ def test_paired_endpoints_and_unavailable_marker():
 # ---------------------------------------------------------------------------
 
 def test_prv_only_spec_and_obs_map_contract():
-    if not SPEC_V2.exists():
-        pytest.skip("specs/continuous_v2 not built")
+    if not SPEC.exists():
+        pytest.skip("specs/continuous not built")
     from wds.envs.continuous import ContinuousActionSpec
-    spec = ContinuousActionSpec.from_json(SPEC_V2 / "action_spec_cont.json")
+    spec = ContinuousActionSpec.from_json(SPEC / "action_spec_cont.json")
     assert spec.n == 5 and not spec.is_pump.any()
-    m = json.loads((SPEC_V2 / "observation_map.json").read_text(encoding="utf-8"))
+    m = json.loads((SPEC / "observation_map.json").read_text(encoding="utf-8"))
     segs = {s["name"]: s["length"] for s in m["segments"]}
     assert segs["actuator_delta"] == 5 and segs["fire_active"] == 1
     assert segs["tank_state"] == 6 and segs["fire_phase"] == 4 and segs["prv_regime"] == 5
@@ -172,30 +152,13 @@ def test_prv_only_spec_and_obs_map_contract():
 # stamping, truncation and dominance invariants
 # ---------------------------------------------------------------------------
 
-def test_pda_and_dda_stamp_differently():
-    """The demand model IS the dynamics, so bars measured under PDA and DDA
-    must not stamp alike."""
-    import yaml
-    a = yaml.safe_load((ROOT / "data/networks/morganfield/configs/env_hinge.yaml").read_text(encoding="utf-8"))
-    b = yaml.safe_load((ROOT / "data/networks/morganfield/configs/env_hinge_dda.yaml").read_text(encoding="utf-8"))
-    assert a["demand_model"] == "PDA" and b["demand_model"] == "DDA"
-    fa, fb = reward_fingerprint(a, None), reward_fingerprint(b, None)
-    assert fa != fb
-    assert fa.split(":")[0] == fb.split(":")[0], "the keyset prefix must not move"
-    # and a config that stays on the shipped PDA defaults stamps as if they were absent
-    env = {"reward_scale": 0.1, "in_band_bonus_weight": 2.0}
-    assert reward_fingerprint(env, None) == reward_fingerprint(
-        dict(env, demand_model="PDA", pda_minimum_pressure=0.1, pda_pressure_exponent=0.5), None)
-
-
 def test_scored_customer_set_is_stamped_by_content():
-    from scripts.common import customer_set_hash
+    from scripts.provenance import customer_set_hash
     a = {"customer_junctions_path": "data/networks/morganfield/specs/customer_junctions.json"}
     b = {"customer_junctions_path": "data/networks/morganfield/specs/customer_junctions_all_j.json"}
     ha, hb = customer_set_hash(a), customer_set_hash(b)
     assert ha and hb and ha != hb, "249 and 259 junctions must not stamp alike"
-    hinge = {"band_score_mode": BAND_SCORE_HINGE, "hinge_cap_m": 25.0}
-    assert reward_fingerprint({**hinge, **a}, None) != reward_fingerprint({**hinge, **b}, None)
+    assert reward_fingerprint(a, None) != reward_fingerprint(b, None)
 
 
 def test_solve_final_step_and_clock_indexing_are_opt_in_and_stamped():
@@ -217,12 +180,12 @@ def test_trainer_refuses_an_uncharged_unbootstrapped_truncation():
     crashing the solver scores 0 for the rest of the episode and beats
     surviving. The trainers must refuse that pair."""
     from rl.ppo import PPOConfig
-    from scripts.train_ppo_cont import _assert_truncation_is_bootstrapped
+    from scripts.train_common import assert_truncation_is_bootstrapped
     cfg = {"env": {"solver_failure_is_truncation": True}}
     with pytest.raises(ValueError, match="bootstrap_truncation"):
-        _assert_truncation_is_bootstrapped(cfg, PPOConfig())
-    _assert_truncation_is_bootstrapped(cfg, PPOConfig(bootstrap_truncation=True))   # no raise
-    _assert_truncation_is_bootstrapped({"env": {}}, PPOConfig())                    # no raise
+        assert_truncation_is_bootstrapped(cfg, PPOConfig())
+    assert_truncation_is_bootstrapped(cfg, PPOConfig(bootstrap_truncation=True))   # no raise
+    assert_truncation_is_bootstrapped({"env": {}}, PPOConfig())                    # no raise
     # and the shipped h1 config is on the safe side of it (load_config, not
     # yaml.safe_load: the training configs use `!include`)
     if H1.exists():
@@ -230,7 +193,7 @@ def test_trainer_refuses_an_uncharged_unbootstrapped_truncation():
         h1 = load_config(H1)
         assert h1["ppo"]["bootstrap_truncation"] is True
         assert h1["env"]["solver_failure_is_truncation"] is True
-        _assert_truncation_is_bootstrapped(h1, PPOConfig(bootstrap_truncation=True))
+        assert_truncation_is_bootstrapped(h1, PPOConfig(bootstrap_truncation=True))
 
 
 def test_dying_can_never_beat_surviving():
@@ -239,7 +202,6 @@ def test_dying_can_never_beat_surviving():
     from wds.envs.epanet_control import EpanetControlEnv
 
     class _E:
-        band_score_mode = BAND_SCORE_HINGE
         _assert = EpanetControlEnv._assert_absorbing_dominance
 
         def __init__(self, cap, w_b, charge, clip):
@@ -252,15 +214,13 @@ def test_dying_can_never_beat_surviving():
             bad._assert()
     # the live clip caps the attainable loss, so a clipped config is fine again
     _E(40.0, 1.0, 25.0, 25.0)._assert()
-    # and the check is inert outside hinge mode (income rewards are positive)
-    e = _E(40.0, 2.0, 1.0, 30.0); e.band_score_mode = "indicator"; e._assert()
 
 
 def test_paired_endpoints_drop_a_broken_baseline_and_never_call_a_solver_failure_a_death():
-    from scripts.eval_policy import _survived, paired_endpoints
-    assert _survived({"termination_reason": "pda_failure", "survived": False}) is None
-    assert _survived({"termination_reason": "horizon"}) is True
-    assert _survived({"termination_reason": "terminate_below_m", "survived": True}) is False
+    from scripts.paired_stats import paired_endpoints, survived
+    assert survived({"termination_reason": "pda_failure", "survived": False}) is None
+    assert survived({"termination_reason": "horizon"}) is True
+    assert survived({"termination_reason": "terminate_below_m", "survived": True}) is False
     pol = [{"scenario_id": f"s{i}", "band_full": 0.9, "episode_length": 288, "survived": True,
             "band_horizon": 0.9, "band_deficit_horizon": 1.0, "termination_reason": "horizon"}
            for i in range(10)]
@@ -277,12 +237,24 @@ def test_paired_endpoints_drop_a_broken_baseline_and_never_call_a_solver_failure
     assert "only 1 paired" in paired_endpoints(pol[:2], base[:2])["band_horizon"]["unavailable"]
 
 
+def test_severity_strata_follow_what_do_nothing_did():
+    from scripts.paired_stats import do_nothing_strata
+    pol = [{"scenario_id": f"s{i}", "termination_reason": "horizon"} for i in range(4)]
+    base = [{"scenario_id": "s0", "termination_reason": "horizon", "zero_violation_day": True},
+            {"scenario_id": "s1", "termination_reason": "horizon", "zero_violation_day": False},
+            {"scenario_id": "s2", "termination_reason": "terminate_below_m"},
+            {"scenario_id": "s3", "termination_reason": "pda_failure"}]
+    st = do_nothing_strata(pol, base)
+    assert {g: d["n_paired"] for g, d in st.items()} == {"clean": 1, "deficit": 1, "collapse": 1}
+    assert st["collapse"]["survival"]["policy_only"] == 1, "a rescue lands in the collapse stratum"
+
+
 @pytest.mark.slow
-def test_v2_env_end_to_end():
+def test_env_end_to_end():
     """Live env: obs dim matches the map, a=0 scores exactly 0 on a quiet step,
     the final step is solved at t = duration, reset info is clean after a death."""
-    if not (H1.exists() and SPEC_V2.exists()):
-        pytest.skip("v2 config/spec not present")
+    if not (H1.exists() and SPEC.exists()):
+        pytest.skip("config/spec not present")
     from scripts.config_loader import load_config
     from wds.envs.continuous import make_continuous_env
     cfg = load_config(H1)
@@ -291,7 +263,7 @@ def test_v2_env_end_to_end():
         specs = [json.loads(l) for l in
                  (ROOT / "data/networks/morganfield/scenarios/eval/scenarios.jsonl").open(encoding="utf-8")
                  if l.strip()]
-        quiet = dict(specs[0]); quiet["fire"] = {"mode": "bursts", "bursts": []}
+        quiet = dict(specs[0]); quiet["fire"] = {"mode": "profile", "bursts": []}
         obs, info = env.reset(options={"scenario": quiet})
         assert obs.shape == (649,) and np.all(np.abs(obs) <= 1.0 + 1e-6)
         assert len(env.core._customer_ids) == 259
@@ -348,10 +320,10 @@ def test_md_trainer_refuses_a_flag_it_does_not_implement():
     """Telling an operator to set a no-op flag defeats the guard: the MD rollout
     loop applies no bootstrap, so it must refuse the flag."""
     from rl.ppo import PPOConfig
-    from scripts.train_ppo_cont import _assert_truncation_is_bootstrapped
+    from scripts.train_common import assert_truncation_is_bootstrapped
     cfg = {"env": {"solver_failure_is_truncation": True}}
     with pytest.raises(ValueError, match="does not implement"):
-        _assert_truncation_is_bootstrapped(cfg, PPOConfig(bootstrap_truncation=True),
+        assert_truncation_is_bootstrapped(cfg, PPOConfig(bootstrap_truncation=True),
                                            implements_bootstrap=False)
     md = (ROOT / "scripts/train_ppo.py").read_text(encoding="utf-8")
     assert "implements_bootstrap=False" in md
@@ -382,7 +354,7 @@ def test_graph_edge_index_must_address_the_node_set():
 
 def test_deadband_and_graph_are_stamped():
     """Both gate what the model IS, so both must be stamped."""
-    from scripts.common import graph_spec_hash
+    from scripts.provenance import graph_spec_hash
     env = {"reward_scale": 0.1}
     base = reward_fingerprint(env, {"type": "continuous"})
     assert reward_fingerprint(env, {"type": "continuous", "deadband": 0.0}) == base
@@ -391,9 +363,9 @@ def test_deadband_and_graph_are_stamped():
     assert (graph_spec_hash(specs) or "").startswith("sha256:")
     # a track subfolder keeps no copy of the graph and uses its parent's, from a
     # repo-relative path too
-    assert not (specs / "continuous_v2" / "graph_spec.json").exists()
-    assert graph_spec_hash(specs / "continuous_v2") == graph_spec_hash(specs)
-    assert graph_spec_hash("data/networks/morganfield/specs/continuous_v2") == graph_spec_hash(specs)
+    assert not (specs / "continuous" / "graph_spec.json").exists()
+    assert graph_spec_hash(specs / "continuous") == graph_spec_hash(specs)
+    assert graph_spec_hash("data/networks/morganfield/specs/continuous") == graph_spec_hash(specs)
     assert graph_spec_hash(ROOT / "does_not_exist") is None
 
 
@@ -409,6 +381,19 @@ def test_graph_spec_source_paths_are_repo_relative(tmp_path):
                    "obs_map": "data/networks/morganfield/specs/observation_map.json"}
 
 
+def test_graph_spec_edge_attr_is_scaled_and_committed_spec_is_fresh(tmp_path):
+    """Raw pipe length (~2e4) once swamped the GNN messages; every edge feature must sit in [-1, 1]."""
+    from scripts.data.export_graph_spec import main as export_graph_spec
+    net = ROOT / "data/networks/morganfield"
+    out = tmp_path / "graph_spec.json"
+    export_graph_spec(["--inp", str(net / "morganfield.inp"),
+                       "--obs-map", str(net / "specs/observation_map.json"), "--out", str(out)])
+    fresh = json.loads(out.read_text(encoding="utf-8"))["edges"]["edge_attr"]
+    assert max(abs(v) for row in fresh for v in row) <= 1.0
+    committed = json.loads((net / "specs/graph_spec.json").read_text(encoding="utf-8"))
+    assert committed["edges"]["edge_attr"] == fresh
+
+
 def test_the_reward_clip_never_touches_a_terminal_row():
     """The env RAISES to guarantee dying cannot beat surviving; clipping a
     terminal row with `np.clip(reward/std, -10, 10)` -- a non-affine transform
@@ -417,15 +402,19 @@ def test_the_reward_clip_never_touches_a_terminal_row():
     """
     import numpy as np
     from rl.ppo import PPOConfig
+    from scripts.train_common import ReturnNormalizer
 
     assert PPOConfig().reward_clip == 10.0          # the bound is a field, not a literal
-    for src in ("scripts/train_ppo_cont.py", "scripts/train_ppo.py"):
-        s = (ROOT / src).read_text(encoding="utf-8")
-        assert "np.clip(reward / (_rn_std + 1e-8), -10.0, 10.0)" not in s, src
-        blk = s[s.index("THE VecNormalize REWARD CLIP"):]
-        blk = blk[:blk.index("buffer.add") if "buffer.add" in blk else 4000]
-        assert "_live = ~np.asarray" in blk and "buffer_reward[_live]" in blk, src
-        assert "reward_clip_terminal_over" in s, src
+    norm = ReturnNormalizer(2, PPOConfig(normalize_returns=True, reward_clip=1.0))
+    out = norm(np.array([-1e6, -1e6]), np.array([False, True]))   # env 0 live, env 1 dies
+    assert out[0] == -1.0, "a live row is clipped"
+    assert out[1] < -1.0, "a terminal row passes at its true magnitude"
+    assert (norm.n_clipped, norm.n_terminal_over) == (1, 1)
+    agg = {}
+    norm.log_into(agg)
+    assert agg["reward_clip_live_events"] == 1 and agg["reward_clip_terminal_over"] == 1
+    for src in ("scripts/train_ppo_cont.py", "scripts/train_ppo.py"):   # both trainers use it
+        assert "normalizer(reward, done)" in (ROOT / src).read_text(encoding="utf-8"), src
 
     # the arithmetic the exemption protects: a death's charge must stay ordered
     # against the worst attainable live step after normalisation
@@ -439,13 +428,13 @@ def test_the_reward_clip_never_touches_a_terminal_row():
 
 
 def test_a_config_reports_what_it_resolves_to_and_which_keys_do_nothing():
-    """`5_gnn_ppo_hea_md.yaml` declares `type: hea_gnn` and `n_heads: 4`; the
-    alias resolves to the DEFAULT sum-aggregation GNN and `n_heads` is not a key
-    the normaliser reads, so the startup log must say both."""
+    """`type: gnn` with `n_heads: 4`: the alias resolves to the DEFAULT
+    sum-aggregation GNN and `n_heads` is not a key the normaliser reads, so the
+    startup log must say both."""
     from rl.model_factory import describe_network_config
-    d = describe_network_config({"network": {"type": "hea_gnn", "n_heads": 4}})
+    d = describe_network_config({"network": {"type": "gnn", "n_heads": 4}})
     assert "type=graph_gnn" in d and "gnn_type=sum_agg" in d
-    assert "declared type='hea_gnn'" in d
+    assert "declared type='gnn'" in d
     assert "KEYS THAT DO NOTHING: ['n_heads']" in d
     # a clean config reports no such keys
     assert "DO NOTHING" not in describe_network_config(
@@ -482,23 +471,20 @@ def test_the_preflight_gate_passes_correct_configs_and_still_fails_broken_ones()
         finally:
             os.unlink(p)
 
-    for cfg in ("env_hinge.yaml", "env.yaml"):
-        env = yaml.safe_load((ROOT / "data/networks/morganfield/configs" / cfg).read_text(encoding="utf-8"))
-        errs, _ = run(env)
-        assert not errs, (cfg, errs)
-    good = yaml.safe_load((ROOT / "data/networks/morganfield/configs/env_hinge.yaml").read_text(encoding="utf-8"))
+    good = yaml.safe_load(ENV_HINGE.read_text(encoding="utf-8"))
+    errs, _ = run(good)
+    assert not errs, errs
     assert run(dict(good, absorbing_charge_per_step=5.0))[0], "dying cheaper than surviving must FAIL"
     assert run(dict(good, service_pressure_max_m=20.0))[0], "cap below floor must FAIL"
-    assert run(dict(good, band_score_mode="indicator", in_band_bonus_weight=0.0))[0], \
-        "an unpriced band must FAIL"
+    assert run(dict(good, in_band_bonus_weight=0.0))[0], "an unpriced band must FAIL"
 
 
 def test_survival_counts_and_band_constants_are_coherent():
     """Survival counts must go through the horizon-aware helper, and a shared
     module's band floor must sit below its own ceiling."""
-    s = (ROOT / "scripts/eval_policy.py").read_text(encoding="utf-8")
+    s = (ROOT / "scripts/paired_stats.py").read_text(encoding="utf-8")
     assert 'episode_length", 0)) >= 288' not in s, "no hard-coded horizon in a survival count"
-    assert s.count("_survived(e) is True") == 2
+    assert s.count("survived(e) is True") == 1
     import re
     fc = (ROOT / "figures/common.py").read_text(encoding="utf-8")
     pmin = float(re.search(r"^P_MIN\s*=\s*([\d.]+)", fc, re.M).group(1))

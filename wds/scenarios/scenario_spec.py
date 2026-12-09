@@ -61,8 +61,7 @@ class ScenarioSpec:
         )
         computed = spec.hash()
         if scenario_hash and scenario_hash != computed:
-            # Warn but don't fail - allows format evolution while preserving audit trail
-            # Hash mismatches are expected when scenario format changes (e.g., new metadata fields)
+            # Warn, not fail: a format change (e.g. a new metadata field) changes the hash
             logger.warning(
                 f"scenario_hash mismatch for {spec.scenario_id}: stored={scenario_hash[:20]}... "
                 f"computed={computed[:20]}... (using stored hash)"
@@ -85,11 +84,8 @@ def coerce_scenario(spec: ScenarioSpec | Dict[str, Any]) -> ScenarioSpec:
 
 def _normalize_value(value: Any) -> Any:
     if isinstance(value, dict):
-        # Stringify keys so sort order matches JSON round-trip behaviour.
-        # JSON only supports string keys; int keys (e.g. step numbers in
-        # per_step_requested_lps) sort numerically while their string
-        # representations sort lexicographically, causing hash mismatches
-        # after deserialisation.
+        # JSON round-trips int keys as strings, which sort differently; stringify
+        # first so the hash survives deserialisation.
         return {str(k): _normalize_value(value[k]) for k in sorted(value.keys(), key=str)}
     if isinstance(value, list):
         return [_normalize_value(item) for item in value]

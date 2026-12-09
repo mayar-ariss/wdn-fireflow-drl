@@ -25,8 +25,8 @@ def test_fire_injection_compensates_demand_multiplier(tmp_path):
     specs = Path("data/networks/morganfield/specs")
     if not shipped.exists():
         pytest.skip(f"shipped model not found: {shipped}")
-    if not (specs / "action_catalog.json").exists():
-        pytest.skip("morganfield specs not generated (run onboard_network.py)")
+    if not (specs / "customer_junctions.json").exists():
+        pytest.skip("morganfield specs not generated ")
     text, n = re.subn(r"(?m)^DEMAND MULTIPLIER\s+\S+", "DEMAND MULTIPLIER    5",
                       shipped.read_text(encoding="utf-8"))
     assert n == 1, "expected one [OPTIONS] DEMAND MULTIPLIER line"
@@ -39,7 +39,6 @@ def test_fire_injection_compensates_demand_multiplier(tmp_path):
     env = core_env(
         "morganfield", inp_path=str(inp_path),
         service_pressure_min_m=20.0,
-        initial_actuation_mode="fixed",
         initial_tank_mode="full",
     )
     scenario = burst_scenario("test_fire_mult", FIRE_LPS, FIRE_J)

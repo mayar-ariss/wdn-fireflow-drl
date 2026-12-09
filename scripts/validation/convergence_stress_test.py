@@ -5,7 +5,7 @@ Reports NaN observations/rewards, PDA convergence failures, pressure-invalid
 exits and early terminations, and writes ``runs/stress_test_results.json``.
 
 Usage:
-    python scripts/validation/convergence_stress_test.py --config data/networks/morganfield/configs/1_mlp_ppo_small_md.yaml --n 300
+    python scripts/validation/convergence_stress_test.py --config data/networks/morganfield/configs/h1_bar.yaml --n 300
 """
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ import time
 import numpy as np
 
 from scripts import ROOT
-from scripts.common import configure_logging, load_config, resolve_scenario_path
+from scripts.common import configure_logging, load_config
+from wds.paths import resolve_scenario_path
 
 
 def load_scenarios(cfg: dict, n: int) -> list:
@@ -44,7 +45,7 @@ def run_episode(env, spec: dict, rng: np.random.Generator) -> dict:
         "scenario_id": spec["scenario_id"], "converged": True, "nan_obs": False, "nan_reward": False,
         "done_early": False, "n_steps": 0, "min_pressure": float("inf"), "max_pressure": float("-inf"),
         "total_reward": 0.0, "fire_active_steps": 0, "fire_ratio_sum": 0.0, "pda_failure": False,
-        "pressure_invalid": False, "terminate_violation": False, "terminate_tank": False,
+        "pressure_invalid": False, "terminate_violation": False,
     }
     try:
         obs, info = env.reset(options={"scenario": spec})
@@ -69,7 +70,7 @@ def run_episode(env, spec: dict, rng: np.random.Generator) -> dict:
                 result["fire_active_steps"] += 1
                 result["fire_ratio_sum"] += float(info.get("fire_flow_served_ratio", 0.0))
             for key, flag in (("pda_convergence_failure", "pda_failure"), ("pressure_invalid", "pressure_invalid"),
-                              ("terminate_violation", "terminate_violation"), ("terminate_tank_violation", "terminate_tank")):
+                              ("terminate_violation", "terminate_violation")):
                 if info.get(key):
                     result[flag] = True
             if terminated or truncated:
@@ -90,7 +91,7 @@ def run_episode(env, spec: dict, rng: np.random.Generator) -> dict:
 def main() -> None:
     configure_logging()
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", default="data/networks/morganfield/configs/1_mlp_ppo_small_md.yaml")
+    parser.add_argument("--config", default="data/networks/morganfield/configs/h1_bar.yaml")
     parser.add_argument("--n", type=int, default=300, help="Number of scenarios")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
@@ -116,14 +117,14 @@ def main() -> None:
 
     n_total = len(results)
     counts = {k: sum(bool(r.get(k)) for r in results) for k in
-              ("converged", "nan_obs", "nan_reward", "pda_failure", "pressure_invalid", "terminate_violation", "terminate_tank", "done_early")}
+              ("converged", "nan_obs", "nan_reward", "pda_failure", "pressure_invalid", "terminate_violation", "done_early")}
     n_errors = sum("error" in r for r in results)
     print("\n" + "=" * 60 + "\nCONVERGENCE STRESS TEST RESULTS\n" + "=" * 60)
     print(f"  Total episodes:          {n_total}")
     print(f"  Converged:               {counts['converged']} ({100 * counts['converged'] / max(n_total, 1):.1f}%)")
     for label, key in (("NaN in obs", "nan_obs"), ("NaN in reward", "nan_reward"), ("PDA convergence fail", "pda_failure"),
                        ("Pressure invalid", "pressure_invalid"), ("Terminate (pressure)", "terminate_violation"),
-                       ("Terminate (tank)", "terminate_tank"), ("Done early (any cause)", "done_early")):
+                       ("Done early (any cause)", "done_early")):
         print(f"  {label + ':':<25}{counts[key]}")
     print(f"  {'Exceptions:':<25}{n_errors}")
 

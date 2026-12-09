@@ -3,24 +3,14 @@
 Writes ``data/networks/<net>/specs/continuous/``:
 
 ``action_spec_cont.json``
-    per-actuator ``lo`` / ``hi`` / ``design`` / ``step``, derived from the
-    SCREENED v11 multi-discrete catalog so the continuous space inherits every
-    empirical exclusion the discrete one earned (isolators dropped, viability-
-    screen-lethal levels pruned, dead heads removed) instead of re-deriving them
-    from rules, which do not predict lethality.
+    per-PRV ``lo`` / ``hi`` / ``design`` / ``step``, derived from the screened
+    multi-discrete catalog so the continuous space inherits its empirical
+    exclusions; rules do not predict lethality. Pumps are dropped: at design
+    ``design == hi == 1.0``, so they could only drain storage.
 ``observation_map.json``
-    the base map plus the two SYNTHETIC segments
-    :class:`~wds.envs.continuous.ContinuousWDSEnv` appends -- ``actuator_delta``
-    (K features, each actuator's normalised distance from its design setpoint)
-    and ``fire_active`` (1 binary feature). Both exist because the target
-    policies are functions of exactly those two quantities and neither is
-    recoverable from the raw hydraulic features.
-
-Nothing else is written there: the graph, the scored junction set and the
-catalogs stay in ``specs/`` and the configs name them (a GNN trunk reads
-``specs/graph_spec.json`` through :func:`rl.model_factory.graph_spec_file`).
-With ``--scenario-baseline`` only the observation map is written: the action
-spec is the one the same build without it writes, and the config names that.
+    the base map plus the synthetic segments ContinuousWDSEnv appends:
+    ``actuator_delta`` (K), ``fire_active`` (1), then ``tank_state``,
+    ``fire_phase`` and ``prv_regime`` (``action_space.extra_features: true``).
 
 Usage::
 
@@ -44,18 +34,17 @@ import warnings
 
 warnings.filterwarnings("ignore")
 
-from scripts.common import NETWORKS, _assert_pinned_network  # noqa: E402
+from wds.paths import NETWORKS, _assert_pinned_network
 
 ROOT = _Path(_REPO_ROOT)
-V11_CATALOG = "specs/multi_discrete_v11/action_catalog_md.json"
+CATALOG = "specs/multi_discrete/action_catalog_md.json"
 OUT_DIR = "specs/continuous"
 
 
-def _augment_obs_map(base: dict, actuator_ids: list[str], scenario_baseline: bool = False,
-                     extra_features: bool = False, prv_ids: list[str] | None = None) -> dict:
-    """Base map + ``actuator_delta`` (K) + ``fire_active`` (1) [+ ``scenario_baseline`` (1)]
-    [+ the extra features ``tank_state`` (2 x n_tanks), ``fire_phase`` (4), ``prv_regime`` (n_prv)],
-    in EXACTLY the order :class:`~wds.envs.continuous.ContinuousWDSEnv` appends them."""
+def _augment_obs_map(base: dict, actuator_ids: list[str], prv_ids: list[str]) -> dict:
+    """Base map + ``actuator_delta`` (K) + ``fire_active`` (1) + the extra features
+    ``tank_state`` (2 x n_tanks), ``fire_phase`` (4), ``prv_regime`` (n_prv),
+    in the exact order :class:`~wds.envs.continuous.ContinuousWDSEnv` appends them."""
     out = dict(base)
     feats = list(base.get("features", []))
     segs = list(base.get("segments", []))
@@ -73,23 +62,19 @@ def _augment_obs_map(base: dict, actuator_ids: list[str], scenario_baseline: boo
     _seg("actuator_delta", [f"actuator_delta/{aid}" for aid in actuator_ids],
          "fraction of the actuator's operating span", {"ids": list(actuator_ids)})
     _seg("fire_active", ["fire_active"], "binary")
-    if scenario_baseline:
-        _seg("scenario_baseline", ["scenario_baseline"], "do-nothing episode return / scale")
-    if extra_features:
-        # the base map names every tank_levels feature "tank_level", so the ids
-        # come from the SEGMENT's own metadata
-        _tseg = next((sg for sg in base.get("segments", []) if sg.get("name") == "tank_levels"), {})
-        tank_ids = [str(t) for t in (_tseg.get("meta") or {}).get("ids") or []]
-        _seg("tank_state", [f"tank_state/usable_frac/{t}" for t in tank_ids]
-             + [f"tank_state/time_to_empty/{t}" for t in tank_ids],
-             "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
-             {"tank_ids": tank_ids})
-        _seg("fire_phase", ["fire_phase/steps_since_onset", "fire_phase/total_request",
-                            "fire_phase/delta_request", "fire_phase/t_frac"],
-             "steps/288; L/s /400; L/s per step /50; t/288")
-        _seg("prv_regime", [f"prv_regime/{aid}" for aid in (prv_ids or [])],
-             "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
-             {"ids": list(prv_ids or [])})
+    # every tank_levels feature is named "tank_level"; the ids live in the segment metadata
+    _tseg = next((sg for sg in base.get("segments", []) if sg.get("name") == "tank_levels"), {})
+    tank_ids = [str(t) for t in (_tseg.get("meta") or {}).get("ids") or []]
+    _seg("tank_state", [f"tank_state/usable_frac/{t}" for t in tank_ids]
+         + [f"tank_state/time_to_empty/{t}" for t in tank_ids],
+         "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+         {"tank_ids": tank_ids})
+    _seg("fire_phase", ["fire_phase/steps_since_onset", "fire_phase/total_request",
+                        "fire_phase/delta_request", "fire_phase/t_frac"],
+         "steps/288; L/s /400; L/s per step /50; t/288")
+    _seg("prv_regime", [f"prv_regime/{aid}" for aid in prv_ids],
+         "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+         {"ids": list(prv_ids)})
     out["features"] = feats
     out["segments"] = segs
     out["obs_dim"] = cursor
@@ -100,53 +85,36 @@ def _augment_obs_map(base: dict, actuator_ids: list[str], scenario_baseline: boo
     return out
 
 
-def build(net: str, scenario_baseline: bool = False, prv_only: bool = False,
-          extra_features: bool = False, out_dir: str | None = None) -> dict:
+def build(net: str, out_dir: str | None = None) -> dict:
     _assert_pinned_network(net, "build_continuous_spec")
     from wds.envs.catalog import MultiDiscreteActionCatalog
     from wds.envs.continuous import ContinuousActionSpec
 
     ndir = ROOT / "data" / "networks" / net
-    cat_path = ndir / V11_CATALOG
+    cat_path = ndir / CATALOG
     if not cat_path.exists():
-        raise FileNotFoundError(f"{cat_path} — run scripts/data/build_catalog_v11.py first")
+        raise FileNotFoundError(f"{cat_path} — run scripts/data/build_catalog.py first")
     catalog = MultiDiscreteActionCatalog.from_json(str(cat_path))
 
-    # movement limits: the SAME per-step deltas the MD mask enforces, so the two
-    # tracks are actuation-comparable and the realism trade is unchanged
+    # same per-step deltas as the MD mask, so the two tracks are actuation-comparable
     from scripts.common import load_config
-    train_cfg = load_config(ndir / "configs" / "1_mlp_ppo_small_md.yaml")
+    train_cfg = load_config(ndir / "configs" / "h1_bar.yaml")
     limits = (train_cfg.get("masking", {}) or {}).get("rate_limits", {}) or {}
     valve_step = float(limits.get("valve_max_delta", 2.5))
     pump_step = float(limits.get("pump_max_delta", 0.05))
 
     spec = ContinuousActionSpec.from_catalog(
         catalog, ndir / f"{net}.inp", valve_step_m=valve_step, pump_step=pump_step)
-    if prv_only:
-        # drop the pump dims -- design == hi == 1.0 on the shipped design, so
-        # they carry only downward (storage-draining) authority
-        spec = spec.subset(~spec.is_pump)
+    spec = spec.subset(~spec.is_pump)
 
-    if out_dir:
-        out = ndir / out_dir
-    elif prv_only and extra_features and not scenario_baseline:
-        # `--prv-only --extra-features` is the invocation the continuous_v2
-        # configs point at, so it must land where they look; a derived name
-        # (`continuous_prv_x`) would leave `continuous_v2` silently stale after a
-        # catalog rebuild while a fresh map appeared where nothing reads it.
-        out = ndir / "specs" / "continuous_v2"
-    else:
-        out = ndir / (OUT_DIR + ("_sb" if scenario_baseline else "")
-                      + ("_prv" if prv_only else "") + ("_x" if extra_features else ""))
+    out = ndir / (out_dir or OUT_DIR)
     out.mkdir(parents=True, exist_ok=True)
-    if not scenario_baseline:
-        (out / "action_spec_cont.json").write_text(json.dumps(spec.to_json(), indent=1),
-                                                   encoding="utf-8")
+    (out / "action_spec_cont.json").write_text(json.dumps(spec.to_json(), indent=1),
+                                               encoding="utf-8")
 
     base_map = json.loads((ndir / "specs" / "observation_map.json").read_text(encoding="utf-8"))
     prv_ids = [aid for aid, p in zip(spec.actuator_ids, spec.is_pump) if not bool(p)]
-    obs_map = _augment_obs_map(base_map, spec.actuator_ids, scenario_baseline,
-                               extra_features=extra_features, prv_ids=prv_ids)
+    obs_map = _augment_obs_map(base_map, spec.actuator_ids, prv_ids)
     (out / "observation_map.json").write_text(json.dumps(obs_map, indent=1), encoding="utf-8")
 
     n_pump = int((spec.actuator_types == 1).sum())
@@ -163,20 +131,11 @@ def build(net: str, scenario_baseline: bool = False, prv_only: bool = False,
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-n", "--network", action="append", choices=sorted(NETWORKS))
-    ap.add_argument("--scenario-baseline", action="store_true",
-                    help="also declare the scenario-paired do-nothing feature "
-                         "(writes specs/continuous_sb/)")
-    ap.add_argument("--prv-only", action="store_true",
-                    help="drop the pump dims (design == hi == 1.0; downward-only authority)")
-    ap.add_argument("--extra-features", action="store_true",
-                    help="declare tank_state / fire_phase / prv_regime segments "
-                         "(action_space.extra_features: true in the training config)")
     ap.add_argument("--out-dir", default=None,
-                    help="output dir relative to data/networks/<net>/ (default derived from flags)")
+                    help=f"output dir relative to data/networks/<net>/ (default {OUT_DIR})")
     args = ap.parse_args()
     for net in (args.network or sorted(NETWORKS)):
-        rep = build(net, scenario_baseline=args.scenario_baseline, prv_only=args.prv_only,
-                    extra_features=args.extra_features, out_dir=args.out_dir)
+        rep = build(net, out_dir=args.out_dir)
         print(f"{rep['network']}: {rep['n_actions']} continuous dims "
               f"({rep['n_pumps']} pump / {rep['n_prvs']} PRV), obs_dim "
               f"{rep['obs_dim_base']} -> {rep['obs_dim']}, steps "

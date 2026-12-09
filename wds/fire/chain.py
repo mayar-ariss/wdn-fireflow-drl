@@ -1,31 +1,22 @@
 """Wildfire impact chain: hazard -> exposure -> damage -> response.
 
-The repo's scenario model (``docs/fire_impact_chain.md``; parameters in
-``fire.chain``, template ``data/scenario_configs/wildfire_generic.yaml``). Each
-layer is a published model or a stated, configurable assumption:
+Model described in ``docs/fire_impact_chain.md``; parameters in ``fire.chain``.
 
-HAZARD    Behave SURFACE + SIZE (BehavePlus): Rothermel/Albini spread for one
-          Scott & Burgan fuel model, Anderson (1983) elliptical shape, point
-          ignition, constant wind, flat ground, growth stopped after a sampled
-          spread period. Arrival time at any point is analytic (``EllipseFire``).
-EXPOSURE  Pipe polylines (INP vertices) and pump stations, located by the
-          model's coordinates. Demand is allocated to junctions by pipe length,
-          so a junction's services lie along the nearer half of each pipe it
-          ends: its CATCHMENT. Each service is placed on it by length and is
-          exposed when the front reaches its spot.
-DAMAGE    Buried mains are not damaged (post-fire surveys found losses at
-          services, meters and above-ground assets). Each exposed structure is
-          lost with probability p_loss; a lost structure's open
-          plumbing drains through its meter, ``Q = Q_rated sqrt(p / p_rated)``
-          (an EPANET emitter), until crews isolate it, and stops consuming
-          domestic demand. A pump loses power while the fire is within a buffer of it.
-RESPONSE  Engines arrive after a response delay and draw the ISO needed fire
-          flow at junctions whose catchment the front reached, in arrival order, at most
-          ``engines`` sites at a time, each for a sampled working time.
+HAZARD    Behave surface + size: Rothermel/Albini spread for one fuel model,
+          Anderson elliptical shape, point ignition, constant wind, flat
+          ground, growth stopped after a sampled period (``EllipseFire``).
+EXPOSURE  Pipe polylines and pump stations. A junction's catchment is the
+          nearer half of each pipe it ends; its services lie along it by length.
+DAMAGE    Mains are not damaged. Each exposed structure is lost with p_loss and
+          drains through its meter as an EPANET emitter until isolated. A pump
+          loses power while the fire is within a buffer of it.
+RESPONSE  Engines arrive after a delay and draw the ISO needed fire flow at
+          reached junctions in arrival order, at most ``n_engines`` at a time
+          (drawn per scenario from ``engines``), skipping a site whose
+          structures burned out before an engine was free.
 
-The scenario keeps the existing ``fire.mode: bursts`` contract (one burst holds
-the fire-flow profile) and adds ``fire.impacts`` for the env to apply.
-``impact_tensors`` rebuilds the node / edge / pump time series from a scenario.
+The scenario's ``fire.mode: profile`` carries the fire-flow profile in one
+burst, plus ``fire.impacts`` for the env to apply.
 """
 from __future__ import annotations
 
@@ -38,7 +29,7 @@ import numpy as np
 from wds.fire.fuel_models import MOISTURE_SCENARIOS
 from wds.fire.surface import surface_fire
 
-FT_TO_M = 0.3048            # INP coordinates are feet (see generate_scenarios._load_network_data)
+FT_TO_M = 0.3048            # INP coordinates are feet
 GPM_TO_LPS = 0.0630901964
 PSI_TO_M = 0.70307   # m of water head per psi
 
@@ -149,7 +140,7 @@ class EllipseFire:
     y0: float
     t0_s: float                 # ignition, seconds after the episode starts
     t_stop_s: float             # growth stops (containment / weather change)
-    heading_deg: float          # compass direction the head spreads TOWARDS
+    heading_deg: float          # compass direction the head spreads towards
     a: float                    # m/s
     b: float                    # m/s
     c: float                    # m/s
@@ -185,15 +176,6 @@ class EllipseFire:
         tau = self._tau(pts)
         return np.where(tau <= self.t_stop_s - self.t0_s, self.t0_s + tau, np.inf)
 
-    def intensity_kw_m(self, pts) -> np.ndarray:
-        """Byram intensity of the front as it passes each point (Behave: I is
-        proportional to the spread rate along the ray from the ignition)."""
-        u, v = self._local(pts)
-        tau = self._tau(pts)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            ros = np.where(tau > 0, np.hypot(u, v) / tau, self.ros_head_m_s)
-        return self.intensity_head_kw_m * ros / max(self.ros_head_m_s, 1e-12)
-
 
 # ---------------------------------------------------------------------------
 # One scenario
@@ -213,9 +195,8 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
                      max_tries: int = 200) -> Dict[str, Any]:
     """Sample one fire and its impacts. Returns ``{"bursts", "impacts", "metadata"}``.
 
-    The corpus is CONDITIONED on the fire reaching a consumer junction early
-    enough for an engine to start drawing before the horizon: ignitions that
-    never threaten the network are resampled, since they pose no control problem.
+    Ignitions that do not reach a consumer junction early enough for an engine
+    to draw before the horizon are resampled: they pose no control problem.
     """
     dt_s = dt_minutes * 60.0
     horizon_s = horizon_steps * dt_s
@@ -226,8 +207,10 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
     probs = np.array([float(fuels[k]) for k in codes])
     all_catch = np.vstack(geo.catch_pts)
     splits = np.cumsum([len(c) for c in geo.catch_pts])[:-1]
-    # latest first arrival that still lets the slowest response start a draw
-    latest_s = horizon_s - float(max(cfg["response"]["response_minutes"])) * 60.0 - dt_s
+    # latest first arrival that still lets the slowest response start a draw;
+    # arrival and response are each rounded up to the step grid
+    latest_s = horizon_s - (_step_at(float(max(cfg["response"]["response_minutes"])) * 60.0,
+                                     dt_s) + 1) * dt_s
     lo = geo.xy[geo.consumer].min(axis=0) - float(cfg["ignition_buffer_m"])
     hi = geo.xy[geo.consumer].max(axis=0) + float(cfg["ignition_buffer_m"])
 
@@ -257,13 +240,17 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
     # (the env derives that from n_services_lost / n_services).
     dmg = cfg["damage"]
     coef_one = meter_coef_si(float(dmg["service_flow_gpm"]), float(dmg["service_loss_psi"]))
+    # demand per service: the consumer base demand over the system's connections
+    srv_lps = float(geo.base_lps[geo.consumer].sum()) / float(dmg["service_connections"])
     leaks = []
+    burned_out: Dict[int, int] = {}     # step by which a site's structures have burned
     for i in order:
-        n_srv = max(1, round(float(geo.base_lps[i]) / float(dmg["household_demand_lps"])))
+        n_srv = max(1, round(float(geo.base_lps[i]) / srv_lps))
         w = geo.catch_w[i]
         t_srv = catch_arr[i][rng.choice(w.size, size=n_srv, p=w / w.sum())]
         lost = t_srv[(rng.random(n_srv) < float(dmg["structure_loss_prob"])) & (t_srv < horizon_s)]
         burn_s = _uniform(rng, dmg["structure_burn_hours"]) * 3600.0
+        burned_out[int(i)] = _step_at(float(first[i]) + burn_s, dt_s)
         iso = _step_at(_uniform(rng, dmg["isolation_delay_hours"]) * 3600.0, dt_s)
         starts, counts = np.unique([_step_at(float(t) + burn_s, dt_s) for t in lost],
                                    return_counts=True)
@@ -275,28 +262,39 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
 
     # --- damage: pump power --------------------------------------------------
     pumps = []
+    # The front's first contact with the station's buffer disk: at ignition if
+    # the disk holds it, else on the rim, the fire being convex and growing.
+    # 720 rim points leave a sagitta under 1 mm.
     buf = float(dmg["power_loss_buffer_m"])
-    ring = np.array([(0.0, 0.0)] + [(buf * math.sin(k * math.pi / 8), buf * math.cos(k * math.pi / 8))
-                                     for k in range(16)])
+    th = np.linspace(0.0, 2.0 * math.pi, 720, endpoint=False)
+    rim = buf * np.c_[np.sin(th), np.cos(th)]
     for p, pxy in zip(geo.pumps, geo.pump_xy):
-        t = float(fire.arrival_s(pxy + ring).min())
+        t = (fire.t0_s if math.hypot(fire.x0 - pxy[0], fire.y0 - pxy[1]) <= buf
+             else float(fire.arrival_s(pxy + rim).min()))
         if t < horizon_s:
             start = _step_at(t, dt_s)
             pumps.append({"pump": p, "start_step": start, "cause": "power",
                           "end_step": start + _step_at(
                               _uniform(rng, dmg["power_restore_hours"]) * 3600.0, dt_s)})
 
-    # --- response: engines at hydrants, FIFO by fire arrival -----------------
+    # --- response: engines at hydrants, in fire-arrival order ----------------
     rsp = cfg["response"]
     nff = iso_needed_fire_flow_lps(float(rsp["building_spacing_ft"]))
-    free = [0] * int(rsp["engines"])
+    # a fixed count, or [lo, hi] sampled per scenario; drawn after hazard and
+    # damage, so the range changes no fire and no loss
+    eng = rsp["engines"]
+    n_engines = (int(rng.integers(int(eng[0]), int(eng[1]) + 1))
+                 if isinstance(eng, (list, tuple)) else int(eng))
+    free = [0] * n_engines
     profile: Dict[int, Dict[str, float]] = {}
     sites = []
     for i in order:
         ready = arr_step[i] + _step_at(_uniform(rng, rsp["response_minutes"]) * 60.0, dt_s)
         k = int(np.argmin(free))
         start = max(ready, free[k])
-        if start >= horizon_steps:
+        # no engine free before the site's structures burned out: it moves on.
+        # Never the first site: response (<= 14 min) beats burn-out (>= 30 min).
+        if start >= horizon_steps or start > burned_out[int(i)]:
             continue
         end = start + max(1, _step_at(_uniform(rng, rsp["site_hours"]) * 3600.0, dt_s))
         free[k] = end
@@ -327,7 +325,7 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
             "ignition_attempts": attempt + 1,
             "n_reached_junctions": int(order.size),
             "n_fire_sites": len(sites),
-            "n_burning_junctions": len(sites),
+            "n_engines": n_engines,
             "needed_fire_flow_lps": nff,
             "peak_fire_demand_lps": float(peak),
             "n_leaks": len(leaks),
@@ -336,53 +334,3 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
             "n_pumps_out": len(pumps),
         },
     }
-
-
-# ---------------------------------------------------------------------------
-# Spatio-temporal data
-# ---------------------------------------------------------------------------
-NODE_FEATURES = ("burned_fraction", "intensity_kw_m", "fire_flow_lps", "leak_coef_si", "demand_scale")
-EDGE_FEATURES = ("burned_fraction", "any_burned")
-
-
-def impact_tensors(fire: Dict[str, Any], geo: Geometry, horizon_steps: int,
-                   dt_minutes: int) -> Dict[str, np.ndarray]:
-    """Per-step node, edge and pump arrays for one chain scenario.
-
-    ``node`` [T, N, len(NODE_FEATURES)] over ``geo.junctions``; ``edge``
-    [T, E, len(EDGE_FEATURES)] over ``geo.pipes``; ``pump_out`` [T, P] over
-    ``geo.pumps``. Step ``t`` describes the state at its solve time ``t * dt``.
-    """
-    haz = {k: v for k, v in fire["metadata"]["hazard"].items()
-           if k in EllipseFire.__dataclass_fields__}
-    ef = EllipseFire(**haz)
-    t_s = np.arange(horizon_steps) * dt_minutes * 60.0
-    jidx = {j: i for i, j in enumerate(geo.junctions)}
-    T, N = horizon_steps, len(geo.junctions)
-
-    node = np.zeros((T, N, len(NODE_FEATURES)))
-    for n, (pts, w) in enumerate(zip(geo.catch_pts, geo.catch_w)):
-        burned = t_s[:, None] >= ef.arrival_s(pts)[None, :]          # [T, k]
-        node[:, n, 0] = burned @ w / w.sum()
-        node[:, n, 1] = (burned * np.nan_to_num(ef.intensity_kw_m(pts), posinf=0.0)).max(axis=1)
-    node[..., 4] = 1.0
-    for b in fire.get("bursts", []):
-        for s, row in b["per_step_requested_lps"].items():
-            for j, q in row.items():
-                node[int(s), jidx[j], 2] += q
-    imp = fire.get("impacts", {})
-    for lk in imp.get("leaks", []):
-        node[lk["start_step"]:lk["end_step"], jidx[lk["junction"]], 3] += lk["coef_si"]
-        node[lk["start_step"]:, jidx[lk["junction"]], 4] -= lk["n_services_lost"] / lk["n_services"]
-
-    edge = np.zeros((T, len(geo.pipes), len(EDGE_FEATURES)))
-    for e, pts in enumerate(geo.pipe_pts):
-        frac = (t_s[:, None] >= ef.arrival_s(pts)[None, :]).mean(axis=1)
-        edge[:, e, 0] = frac
-        edge[:, e, 1] = frac > 0
-
-    pidx = {p: i for i, p in enumerate(geo.pumps)}
-    pump_out = np.zeros((T, len(geo.pumps)))
-    for po in imp.get("pumps", []):
-        pump_out[po["start_step"]:po["end_step"], pidx[po["pump"]]] = 1.0
-    return {"node": node, "edge": edge, "pump_out": pump_out}

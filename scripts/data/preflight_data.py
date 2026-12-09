@@ -1,10 +1,10 @@
 """Pre-training data validation.
 
 Verifies that all required files and artifacts are in place before launching
-a training run. Designed to run after onboard_network.py.
+a training run.
 
 Usage:
-    python scripts/data/preflight_data.py --config data/networks/morganfield/configs/1_mlp_ppo_small_md.yaml
+    python scripts/data/preflight_data.py --config data/networks/morganfield/configs/h1_bar.yaml
 
 Exit codes:
     0  All checks passed.
@@ -15,12 +15,7 @@ from __future__ import annotations
 
 
 # --- repo-root bootstrap -------------------------------------------------
-# Running this file as `python scripts/.../x.py` puts the script's own
-# directory (not the repo root) on sys.path; if another checkout of this
-# framework is pip-installed in the active environment, absolute imports
-# (scripts/wds/rl) would silently resolve there. Pin this
-# repo's root to the front of sys.path so this repo always imports
-# itself.
+# Pin this repo's root first so a pip-installed checkout cannot shadow scripts/wds/rl.
 import sys as _sys
 from pathlib import Path as _Path
 
@@ -38,7 +33,8 @@ from typing import Any, Dict, List
 import yaml
 
 from scripts import ROOT
-from scripts.common import load_config, network_name_from_inp, resolve_spec_dir
+from scripts.common import load_config
+from wds.paths import network_name_from_inp, resolve_spec_dir
 
 
 # ---------------------------------------------------------------------------
@@ -97,7 +93,6 @@ def _check_spec_files(spec_dir: Path, r: _CheckResult) -> None:
     """Check all required spec JSON files."""
     required = [
         ("observation_map.json", lambda d: f"obs_dim={d.get('obs_dim', '?')}"),
-        ("action_catalog.json", lambda d: f"n_actions={d.get('n_actions', '?')}"),
         ("customer_junctions.json", lambda d: f"{len(d.get('junction_ids', []))} junctions"),
         ("graph_spec.json", None),
         ("multi_discrete/action_catalog_md.json", None),
@@ -106,8 +101,7 @@ def _check_spec_files(spec_dir: Path, r: _CheckResult) -> None:
     for filename, detail_fn in required:
         path = spec_dir / filename
         if not path.exists():
-            r.fail(filename, "file not found",
-                   f"python scripts/data/onboard_network.py --inp <INP> --output-dir {spec_dir.parent}")
+            r.fail(filename, "file not found")
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -185,7 +179,7 @@ def _check_scenarios(cfg: Dict[str, Any], network_dir: Path, r: _CheckResult) ->
         if not split_dir.exists():
             if required:
                 r.fail(f"scenarios/{split}", "directory not found",
-                       f"python scripts/data/onboard_network.py --inp <INP> --output-dir {network_dir}")
+                       f"python scripts/data/generate_scenarios.py --config {network_dir}/scenario_config.yaml")
             continue
 
         if not jsonl_path.exists():
@@ -221,13 +215,6 @@ def _check_scenarios(cfg: Dict[str, Any], network_dir: Path, r: _CheckResult) ->
                        f"first record missing keys: {missing_keys}")
                 continue
 
-            # Check index file
-            index_path = split_dir / "scenarios_index.json"
-            if not index_path.exists():
-                r.fail(f"scenarios/{split}", "scenarios_index.json not found")
-                continue
-
-            json.loads(index_path.read_text(encoding="utf-8"))  # validate JSON
             r.ok(f"scenarios/{split}", f"{count} scenarios")
 
         except Exception as e:
@@ -245,7 +232,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--config",
-        default="data/networks/morganfield/configs/1_mlp_ppo_small_md.yaml",
+        default="data/networks/morganfield/configs/h1_bar.yaml",
         help="Path to training config YAML (default: the pinned morganfield "
              "MLP config)",
     )
@@ -264,9 +251,7 @@ def main() -> int:
         print(f"Failed to parse config: {e}", file=sys.stderr)
         return 2
 
-    # Resolve paths.  resolve_spec_dir reads cfg["env"]["spec_dir"] and
-    # raises when unset.  When the configured dir is
-    # missing on disk, derive from the INP path: data/networks/{network}/specs.
+    # configured spec_dir missing on disk: fall back to data/networks/{network}/specs
     spec_dir = resolve_spec_dir(cfg)
     if not spec_dir.exists():
         env_cfg = cfg.get("env", {})

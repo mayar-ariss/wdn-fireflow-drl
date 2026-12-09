@@ -210,10 +210,8 @@ def ppo_batch_cont_to_jax(batch: PPOBatchCont) -> Dict[str, Any]:
 class RolloutBufferCont(RolloutBufferMD):
     """Fixed-size trajectory storage for one continuous PPO rollout.
 
-    Inherits the bookkeeping of :class:`RolloutBufferMD` — same
-    :func:`compute_gae`, same minibatch indexing — with ``actions`` float32 and
-    no action mask (the rate limit is applied by the environment, so there is
-    nothing to mask).
+    Same GAE and minibatch indexing as :class:`RolloutBufferMD`, with float32
+    ``actions`` and no mask (the environment applies the rate limit).
     """
 
     def __init__(self, rollout_steps: int, n_envs: int, obs_dim: int, n_actions: int):

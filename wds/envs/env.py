@@ -1,6 +1,6 @@
 """Gymnasium environment for multi-discrete control of an EPANET water network.
 
-``WDSEnv`` is the ONE environment class that training, evaluation and the
+``WDSEnv`` is the environment class that training, evaluation and the
 baselines build. It composes
 
 * :class:`wds.envs.epanet_control.EpanetControlEnv` -- the hydraulic simulator
@@ -18,17 +18,14 @@ API -- standard Gymnasium::
     obs, reward, terminated, truncated, info = env.step(action)   # action: (K,) int
 
 ``info["action_mask"]`` is the ``(K, L)`` boolean mask of levels the policy may
-pick on the NEXT step (hold at index 0 is always valid; padding never is).
+pick on the next step (hold at index 0 is always valid; padding never is).
 ``terminated`` is any early exit of the simulator (pressure collapse, PDA
-failure, service-floor gate); ``truncated`` is the natural end
-of the 24 h horizon.  ``EpanetControlEnv`` keeps its own internal protocol
-(``reset -> (obs, mask, info)``, ``step(int) -> (obs, r, done, mask, info)``);
-nothing outside this module needs to speak it.
+failure, service-floor gate); ``truncated`` is the natural end of the 24 h
+horizon.
 """
 from __future__ import annotations
 
 import json
-import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
@@ -40,15 +37,11 @@ from wds.envs.catalog import ACTUATOR_TYPE_PUMP, MultiDiscreteActionCatalog, dec
 from wds.envs.epanet_control import EpanetControlEnv
 from wds.envs.mask import MultiDiscreteMasker
 
-logger = logging.getLogger(__name__)
+#: env config keys that ``make_env`` consumes itself; every other key must be an
+#: ``EpanetControlEnv`` constructor parameter or make_env refuses the config.
+_ENV_KEYS_CONSUMED_HERE = frozenset({"factory", "spec_dir", "action_space", "reward_scale", "reward_clip", "observation_norm"})
 
-#: env.yaml keys that ``make_env`` consumes itself (``scenario_baseline``: read by
-#: ``make_continuous_env``); every other key must be an
-#: ``EpanetControlEnv`` constructor parameter or it is logged and dropped.
-_ENV_KEYS_CONSUMED_HERE = frozenset({"factory", "spec_dir", "action_space", "reward_scale", "reward_clip", "scenario_baseline", "observation_norm"})
-
-#: Termination reasons the simulator core reports as an EARLY exit. Anything
-#: else (``"horizon"``) is the natural end of the episode -> ``truncated``.
+#: Termination reasons that count as an early exit; anything else is ``truncated``.
 TERMINAL_REASONS = frozenset(
     {"pressure_invalid", "pda_failure", "terminate_below_m"}
 )
@@ -56,18 +49,6 @@ TERMINAL_REASONS = frozenset(
 #: Observation segments the simulator core fills (``EpanetControlEnv._build_observation``).
 _CORE_SEGMENTS = frozenset({"junction_service", "tank_levels", "tank_level_deltas", "time_features", "pump_speeds",
                             "pump_status", "valve_settings", "valve_status", "junction_fire_request"})
-
-
-def load_scenario_baseline(sb: Optional[Dict[str, Any]]) -> Tuple[Dict[str, float], float]:
-    """``(scenario_id -> do-nothing return, scale)`` of an ``env.scenario_baseline`` block; ``({}, 1.0)`` when off."""
-    if not sb:
-        return {}, 1.0
-    from scripts import ROOT
-
-    p = Path(str(sb["path"]))
-    p = p if p.is_absolute() else ROOT / p
-    return ({str(k): float(v) for k, v in json.loads(p.read_text(encoding="utf-8")).items()},
-            float(sb.get("scale", 300.0)))
 
 
 class WDSEnv(gym.Env):
@@ -89,8 +70,6 @@ class WDSEnv(gym.Env):
         super().__init__()
         self.core = core
         self.catalog = catalog
-        # The core fills observation segments from this contract (see
-        # EpanetControlEnv._build_observation).
         core.observation_map = observation_map
         self.observation_map = observation_map
         self.masker = MultiDiscreteMasker(catalog, rate_limits or {})
@@ -146,16 +125,15 @@ class WDSEnv(gym.Env):
         super().reset(seed=seed)
         scenario = (options or {}).get("scenario")
         if scenario is not None:
-            obs, _, info = self.core.reset_with_scenario(scenario)
+            obs, info = self.core.reset_with_scenario(scenario)
         else:
-            obs, _, info = self.core.reset(seed=seed)
+            obs, info = self.core.reset(seed=seed)
         info = self._finish_info(info)
         settings = self._read_current_settings()
         self.masker.reset(settings)
         info["action_mask"] = self.masker.apply(settings)
         if not self._contract_checked:
-            # Runs at the FIRST reset, not in make_env: the core's id lists are
-            # empty until the EPANET model is opened.
+            # Not in make_env: the core's id lists are empty until the model is opened.
             validate_observation_contract(self.core, self.observation_map)
             self._contract_checked = True
         return self._condition(obs), info
@@ -163,12 +141,9 @@ class WDSEnv(gym.Env):
     def step(self, action):
         """Apply a ``(K,)`` level-index vector, advance one control interval."""
         action = np.asarray(action, dtype=np.int32)
-        # 1. write every actuator command to EPANET (hold = no write);
-        # 2. advance the core with its noop action, which runs the hydraulic
-        #    solve, the reward and the termination guards (action 0 has no side
-        #    effect by construction -- see EpanetControlEnv._apply_action).
+        # The core then steps with its noop action 0 (see EpanetControlEnv._apply_action).
         decode_and_apply(action, self.catalog, self.core)
-        obs, reward, done, _, info = self.core.step(0)
+        obs, reward, done, info = self.core.step()
 
         raw = float(reward)
         scaled = raw * self.reward_scale
@@ -187,9 +162,7 @@ class WDSEnv(gym.Env):
         info["action_mask"] = self.masker.apply(settings, emergency=emergency)
 
         reason = info.get("termination_reason") if done else None
-        # `solver_failure_is_truncation`: a numerical failure
-        # of the hydraulic solver is reported as a TRUNCATION so the value is
-        # bootstrapped and no absorbing charge is paid -- it is not a collapse.
+        # A solver failure is a truncation, not a collapse: bootstrapped, no absorbing charge.
         terminated = (bool(done) and reason in TERMINAL_REASONS
                       and not bool(info.get("solver_failure_truncated", False)))
         truncated = bool(done) and not terminated
@@ -217,9 +190,7 @@ class WDSEnv(gym.Env):
                 link_idx = int(core._tk.ENgetlinkindex(str(aid)))
                 core._link_index[str(aid)] = link_idx
             raw = float(core._tk.ENgetlinkvalue(link_idx, int(EN.SETTING)))
-            # Catalog levels are authored in SI (metres for a PRV setpoint) so the
-            # raw native-unit read has to be converted; a pump SETTING is a
-            # dimensionless relative speed and passes through untouched.
+            # Catalog levels are SI (metres for a PRV); a pump SETTING is a unitless speed.
             if int(self.catalog.actuator_types[k]) == ACTUATOR_TYPE_PUMP:
                 settings[k] = raw
             else:
@@ -232,32 +203,14 @@ class WDSEnv(gym.Env):
 # Observation conditioning (opt-in)
 # =============================================================================
 
-#: Physical range per observation segment, used ONLY when
-#: ``env.observation_norm.enabled`` is true. Each entry maps its segment
-#: affinely onto [-1, 1] and then clips.
-#:
-#: WHY THIS EXISTS. The package ships no observation normalizer of any kind
-#: (no VecNormalize, no running obs_rms anywhere in rl/, scripts/ or wds/),
-#: and only ONE segment is scaled at source (``valve_settings``, against
-#: ``prv_obs_range``). Without it, ``junction_service`` arrives in raw metres
-#: and ``junction_fire_request`` in raw L/s and both feed a ReLU MLP directly.
-#:
-#: WHY IT IS OFF BY DEFAULT. Turning it on CHANGES THE MDP the policy sees, so
-#: a normalized run must not be compared with an unnormalized one. The setting is
-#: stamped into ``run_spec.json`` via ``observation_norm_fingerprint`` so the
-#: two cannot be paired silently -- the same discipline as
-#: ``reward_fingerprint`` and ``design_fingerprint``.
-#:
-#: The ranges are engineering choices, not measurements. They are deliberately
-#: WIDER than observed data so a collapse or an overshoot stays representable
-#: rather than saturating: pressure covers deep negative excursions, fire covers
-#: one hydrant's 31.5 L/s draw with headroom.
+#: Physical range per observation segment, mapped affinely onto [-1, 1] and
+#: clipped, only when ``env.observation_norm.enabled`` is true. Off by default
+#: because it changes the MDP; ``observation_norm_fingerprint`` stamps it into
+#: ``run_spec.json`` so the two kinds of run cannot be paired. Ranges are wider
+#: than observed data so a collapse or overshoot does not saturate.
 OBS_SEGMENT_RANGES: Dict[str, tuple] = {
-    # BAND-ANCHORED. Maps the floor (25 m) to 0.0 and the cap
-    # (55 m) to +1.0, so the feature IS the band margin; -5 m saturates at -1,
-    # which is deeper than any pressure an episode survives (the gate is 0 m).
-    # A wider range would squeeze the 30 m band into a small slice of the
-    # feature and spend the rest on states that end the episode.
+    # Maps the 25 m floor to 0 and the 55 m cap to +1, so the feature is the band
+    # margin; -5 m is already past the 0 m collapse gate.
     "junction_service":      (-5.0, 55.0),     # m, band-anchored (see above)
     "junction_fire_request": (0.0, 120.0),     # L/s, per-node draw is 31.5
     "tank_levels":           (0.0, 60.0),      # m
@@ -267,7 +220,6 @@ OBS_SEGMENT_RANGES: Dict[str, tuple] = {
     "valve_settings":        (-1.0, 1.0),      # already normalized at source
     "valve_status":          (0.0, 1.0),
     "time_features":         (-1.0, 1.0),      # already sin/cos
-    "scenario_baseline":     (-1.0, 1.0),      # already divided by its scale
     "fire_active":           (0.0, 1.0),
     "actuator_delta":        (-1.0, 1.0),
     "macro_state":           (-1.0, 1.0),
@@ -318,10 +270,8 @@ def observation_norm_fingerprint(enabled: bool, observation_map: Dict[str, Any])
 def validate_observation_contract(core, observation_map: Dict[str, Any]) -> None:
     """Raise when the observation map does not describe the loaded model.
 
-    Every fill site in ``EpanetControlEnv`` writes ``take = min(length, actual)``
-    and pads the rest, so a map built for a DIFFERENT design loads silently and
-    the policy reads wrong columns: commanded actuators go unobserved and
-    junctions become invisible, with no warning anywhere.
+    The fill sites truncate with ``min(length, actual)``, so a map built for a
+    different design would otherwise load silently and misalign columns.
     """
     counts = {
         "junction_service": len(core._junction_ids or []),
@@ -346,7 +296,7 @@ def validate_observation_contract(core, observation_map: Dict[str, Any]) -> None
             "observation map does not describe the loaded network model -- "
             f"{detail}. The fill sites truncate with min(length, actual), so this "
             "would load SILENTLY and the policy would read wrong columns. "
-            "Regenerate the spec directory for this model (onboard_network.py) "
+            "Rebuild the spec directory for this model "
             "or point env.spec_dir at the matching specs.")
 
 # =============================================================================
@@ -370,7 +320,7 @@ def make_env(
     """
     import inspect
 
-    from scripts.common import _guard_network_path, resolve_spec_dir
+    from wds.paths import _guard_network_path, resolve_spec_dir
 
     env_cfg = dict(cfg.get("evaluation", {}).get("env") or cfg.get("env", {}))
     spec_dir = resolve_spec_dir(cfg)
@@ -385,20 +335,18 @@ def make_env(
             f"observation map declares segments the simulator core does not fill ({extra}) or the config sets "
             "action_abstraction; the multi-discrete env supports neither. Use the canonical specs/ map; "
             "a continuous spec map goes through make_continuous_env, which appends its own features.")
-    if env_cfg.get("scenario_baseline"):
-        raise ValueError("env.scenario_baseline is a continuous-track feature (make_continuous_env appends it); "
-                         "the multi-discrete WDSEnv would silently drop it.")
     if catalog is None:
         catalog = MultiDiscreteActionCatalog.from_json(str(catalog_path_from_config(cfg)))
 
-    # Only constructor parameters of the core reach it; the remaining env.yaml
+    # Only constructor parameters of the core reach it; the remaining env config
     # keys (factory, spec_dir, action_space, reward_scale, ...) are consumed here.
     ctor = set(inspect.signature(EpanetControlEnv.__init__).parameters) - {"self"}
     core_kwargs = {k: v for k, v in env_cfg.items() if k in ctor}
-    dropped = sorted(set(env_cfg) - ctor - _ENV_KEYS_CONSUMED_HERE)
-    if dropped:
-        logger.warning("env config keys ignored (not EpanetControlEnv parameters): %s", dropped)
-    for key in ("inp_path", "action_catalog_path", "customer_junctions_path"):
+    unknown = sorted(set(env_cfg) - ctor - _ENV_KEYS_CONSUMED_HERE)
+    if unknown:
+        # a removed reward knob left in a config must not run silently as the default
+        raise ValueError(f"env config keys are not EpanetControlEnv parameters: {unknown}")
+    for key in ("inp_path", "customer_junctions_path"):
         if key in core_kwargs:
             _guard_network_path(Path(str(core_kwargs[key])), f"env.{key}")
     core = EpanetControlEnv(**core_kwargs)
@@ -416,8 +364,8 @@ def make_env(
 
 def catalog_path_from_config(cfg: Dict[str, Any]) -> Path:
     """``action_space.catalog_path`` if set, else ``<spec_dir>/multi_discrete/action_catalog_md.json``."""
-    from scripts import ROOT
-    from scripts.common import _guard_network_path, resolve_spec_dir
+    from wds.paths import ROOT
+    from wds.paths import _guard_network_path, resolve_spec_dir
 
     p = cfg.get("action_space", {}).get("catalog_path")
     path = Path(p) if p else resolve_spec_dir(cfg) / "multi_discrete" / "action_catalog_md.json"
