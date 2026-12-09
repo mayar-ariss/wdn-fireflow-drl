@@ -27,7 +27,7 @@ def _load(path: Path) -> dict:
 
 @pytest.mark.parametrize("net", NETWORKS)
 def test_network_config_starts_tanks_full(net: str) -> None:
-    cfg_path = REPO / "data" / "networks" / net / "configs" / "env.yaml"
+    cfg_path = REPO / "data" / "networks" / net / "configs" / "env_hinge.yaml"
     if not cfg_path.exists():
         pytest.skip(f"{cfg_path} not present")
     cfg = _load(cfg_path)
@@ -52,7 +52,7 @@ def test_non_full_tank_modes_are_refused() -> None:
     """Only 'full' exists; the random/fixed/inp modes must raise, not load silently."""
     from conftest import core_env
 
-    if not (REPO / "data/networks/morganfield/specs/action_catalog.json").exists():
+    if not (REPO / "data/networks/morganfield/specs/customer_junctions.json").exists():
         pytest.skip("morganfield specs not generated")
     for mode in ("random", "fixed", "inp"):
         with pytest.raises(ValueError, match="tanks start full"):
@@ -68,7 +68,7 @@ def test_morganfield_env_starts_tanks_at_max() -> None:
 
     net = "morganfield"
     inp = REPO / "data" / "networks" / net / f"{net}.inp"
-    cfg_path = REPO / "data" / "networks" / net / "configs" / "1_mlp_ppo_small_md.yaml"
+    cfg_path = REPO / "data" / "networks" / net / "configs" / "h1_bar.yaml"
     if not inp.exists() or not cfg_path.exists():
         pytest.skip(f"{net} not built")
 

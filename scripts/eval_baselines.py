@@ -12,7 +12,7 @@ per-tier 95 % confidence intervals and fire delivery conditional on fire being
 active. Writes ``runs/<net>/baselines_md/baseline_results_md{,_full}.json``.
 
 Usage:
-    python scripts/eval_baselines.py --config data/networks/morganfield/configs/1_mlp_ppo_small_md.yaml -n 300
+    python scripts/eval_baselines.py --config data/networks/morganfield/configs/h1_bar.yaml -n 300
 """
 from __future__ import annotations
 
@@ -32,15 +32,15 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 
 from scripts.common import (
-    configure_logging, load_config, mark_done,
-    network_name_from_config, resolve_num_workers, resolve_scenario_path,
-    design_fingerprint, reward_fingerprint, runs_dir_for_config, should_skip,
-    silence_noisy_loggers, code_fingerprint, eval_stack_files
+    configure_logging, load_config, resolve_num_workers, silence_noisy_loggers
 )
+from scripts.provenance import (
+    design_fingerprint, reward_fingerprint, code_fingerprint, eval_stack_files
+)
+from scripts.runs import mark_done, runs_dir_for_config, should_skip
+from wds.paths import network_name_from_config, resolve_scenario_path
 
-#: Source whose content defines what a baseline artifact CONTAINS. Stamped,
-#: never put in the cache key. MUST match eval_policy.py's surface exactly --
-#: `paired_vs_do_nothing` compares the two stamps directly.
+#: Stamped, never keyed; shared with eval_policy.py so paired stamps match.
 _CODE_FILES = eval_stack_files()
 
 # Pressures below this mean EPANET's PDA solve is numerically unreliable
@@ -98,18 +98,6 @@ POLICIES = {"do_nothing": lambda catalog: DoNothingPolicyMD(catalog.n_actuators)
 # =============================================================================
 
 
-def get_scenario_metadata(scenario: Dict[str, Any]) -> Dict[str, Any]:
-    fire = scenario.get("fire", {})
-    bursts = fire.get("bursts", [])
-    total_fire_lps = sum(b.get("requested_total_lps", 0) for b in bursts)
-    return {
-        "tier": fire.get("metadata", {}).get("tier", 1),
-        "n_bursts": len(bursts),
-        "total_fire_lps": total_fire_lps,
-        "has_fire": len(bursts) > 0 and total_fire_lps > 0,
-    }
-
-
 def compute_ci(values: List[float], confidence: float = 0.95) -> Tuple[float, float, float]:
     """``(mean, ci_low, ci_high)`` with a normal-approximation interval."""
     if not values:
@@ -136,11 +124,8 @@ def load_scenarios_from_path(path: Path) -> List[Dict[str, Any]]:
 
 
 _ACCUM_KEYS = (
-    # band_fractions: the TWO-SIDED [floor, cap] compliance the band endpoints
-    # are stated on. `violation_fracs` beside it is ONE-SIDED (below the floor
-    # only), so the two are different statistics and must not be swapped. A
-    # policy eval reports the two-sided one, so a baseline that reports only the
-    # one-sided one cannot be paired against it.
+    # band_fractions is two-sided [floor, cap] compliance, what policy evals pair
+    # on; violation_fracs is one-sided (below the floor). Do not swap them.
     "band_fractions", "band_fractions_quiet",
     "violation_fracs", "fire_ratios", "negative_counts", "tank_min_fracs", "tank_mean_fracs",
     "min_pressures", "fire_pressures", "fire_active_steps",
@@ -184,8 +169,7 @@ def run_episode(env, policy, scenario: Dict[str, Any] | None = None, max_steps: 
     mask = info["action_mask"]
     if max_steps is None:
         max_steps = int(scenario.get("horizon_steps", 24)) if scenario else 24
-    scenario_meta = get_scenario_metadata(scenario) if scenario else {
-        "tier": 1, "n_bursts": 0, "total_fire_lps": 0, "has_fire": False}
+    tier = ((scenario or {}).get("fire") or {}).get("metadata", {}).get("tier", 1)
 
     total_return = 0.0
     step_count = 0
@@ -230,25 +214,20 @@ def run_episode(env, policy, scenario: Dict[str, Any] | None = None, max_steps: 
     fire_ratio_when_active = float(np.mean(fire_active_ratios)) if fire_active_any and fire_active_ratios else 1.0
 
     valid_pressures = [p for p in min_pressures if p > CONVERGENCE_FAILURE_PRESSURE_THRESHOLD]
-    # The SOLVER'S OWN STATUS decides a convergence failure, not a -20 m
-    # pressure threshold. Under DDA a genuine hydraulic collapse reads far below
-    # -20 m and a threshold rule would silently discard real deaths as
-    # "solver failures".
+    # The solver's own status decides a convergence failure, not the -20 m
+    # threshold, which would discard real collapses as solver failures.
     termination_reason = str(info.get("termination_reason") or ("horizon" if step_count >= max_steps else "unknown"))
     survived = termination_reason == "horizon" and step_count >= max_steps
     H = float(max(int(max_steps), 1))
-    # `record_step_metrics` runs once on the RESET info and once per step, so a
-    # full episode holds `step_count + 1` entries and the first describes the
-    # t = 0 solve (a MEASUREMENT, not a default). Drop it for the horizon forms
-    # so a survivor scores exactly `max_steps` steps -- guarded by the length
-    # test rather than assumed.
+    # The accumulators also hold the reset entry; drop it for the horizon forms
+    # so a survivor scores exactly `max_steps` steps.
     _bf_steps = accum["band_fractions"][1:] if len(accum["band_fractions"]) > step_count else accum["band_fractions"]
     _def_steps = accum["band_deficits"][1:] if len(accum["band_deficits"]) > step_count else accum["band_deficits"]
     _cap = float(info.get("hinge_cap_m", 25.0) or 25.0)
     band_full = float(np.mean(accum["band_fractions"])) if accum["band_fractions"] else float("nan")
     return {
         "scenario_id": scenario.get("scenario_id", "unknown") if scenario else "unknown",
-        "tier": scenario_meta["tier"],
+        "tier": tier,
         "episode_return": float(total_return),
         "steps": step_count,
         "termination_reason": termination_reason,
@@ -323,9 +302,8 @@ def aggregate_baseline_results(episode_results: List[Dict[str, Any]]) -> Dict[st
 
     returns = [r["episode_return"] for r in valid]
     return_ci = compute_ci(returns)
-    # ALL-episode return, convergence failures included: under the absorbing-state
-    # reward those episodes carry honest, very negative returns and the trainer's
-    # learning curves include them, so a reference line compared against a policy must too.
+    # All-episode return, convergence failures included, as in the trainer's
+    # learning curves.
     return_all_ci = compute_ci([r["episode_return"] for r in episode_results] or returns)
     violation_ci = compute_ci([r["violation_frac"] for r in valid])
     fire_ratio_ci = compute_ci([r["fire_ratio"] for r in valid])
@@ -456,13 +434,11 @@ def evaluate_policy(config, policy_name, scenarios, max_steps, num_workers) -> L
 def main(argv=None) -> int:
     configure_logging()
     parser = argparse.ArgumentParser(description="Evaluate multi-discrete baseline policies")
-    # REQUIRED, never defaulted. A default naming a SPECIFIC network would let a
-    # bare invocation silently measure the wrong network's bar, and the pin
-    # cannot catch that: it tests MEMBERSHIP of the closed set.
+    # Required: a network default could measure the wrong network's bar, and the
+    # pin only tests membership of the shipped set.
     parser.add_argument("--config", required=True)
-    # 0 = ALL scenarios, matching eval_policy.py's default. A bar measured on a
-    # different number of scenarios than the policy it is quoted against can
-    # reverse the sign of an unpaired comparison.
+    # 0 = all scenarios, matching eval_policy.py; a bar on a different set can
+    # reverse an unpaired comparison.
     parser.add_argument("--episodes", "-n", type=int, default=0,
                         help="Episodes per policy (0 = all scenarios, the default)")
     parser.add_argument("--max-steps", type=int, default=None, help="Max steps per episode (default: scenario horizon)")
@@ -487,13 +463,8 @@ def main(argv=None) -> int:
 
     output_dir = Path(args.output_dir) if args.output_dir else runs_dir_for_config(config) / "baselines_md"
     results_file = output_dir / "baseline_results_md_full.json"
-    # Hash the RESOLVED config, not just the top-level YAML: the reward weights
-    # live in `data/networks/<net>/configs/env.yaml` and arrive through
-    # `env: !include env.yaml`, so hashing the top-level YAML alone would NOT
-    # invalidate the bar when a reward weight changes, and bars measured under
-    # different rewards would accumulate under one directory. `--episodes` and
-    # the scenarios path are in the key too, so `-n 300` after `-n 10` re-runs
-    # instead of hitting the cache.
+    # Hash the resolved config, so reward weights pulled in by `!include`
+    # invalidate the bar; episodes and the scenarios path are keyed too.
     input_hash = hashlib.sha256("|".join([
         json.dumps(config, sort_keys=True, default=str),
         str(args.episodes), str(args.scenarios_path), str(args.max_steps),
@@ -527,9 +498,8 @@ def main(argv=None) -> int:
         "action_catalog_md_hash": catalog.hash(),
         "n_episodes": n_eps,
         "max_steps": args.max_steps,
-        # A convergence failure is the solver's own status
-        # (`termination_reason == pda_failure`); None tells the paired reader
-        # NOT to apply a pressure threshold on this bar.
+        # None tells the paired reader to apply no pressure threshold: the
+        # failure rule is the solver's own status.
         "convergence_failure_threshold": None,
         "convergence_failure_rule": "termination_reason == pda_failure",
         "legacy_pressure_threshold_m": CONVERGENCE_FAILURE_PRESSURE_THRESHOLD,
@@ -539,21 +509,12 @@ def main(argv=None) -> int:
         # one, or the two sides are measuring different rewards.
         "reward_fingerprint": reward_fingerprint(
             env_cfg,
-            # mirror the `evaluation:` override applied to env_cfg above; a
-            # config that overrides the env for evaluation but is stamped with
-            # the TOP-LEVEL action_space would misreport its own reward
+            # mirror the `evaluation:` override applied to env_cfg above
             config.get("evaluation", {}).get("action_space", config.get("action_space"))),
         "code_fingerprint": code_fingerprint(*_CODE_FILES),
         "design_fingerprint": design_fingerprint(env_cfg),
-        # THE DYNAMICS, in words beside the fingerprint: a PDA bar and a DDA
-        # bar of the same design differ sharply in survival, so the artifact
-        # names the difference.
-        "demand_model": str(env_cfg.get("demand_model", "PDA")).upper(),
-        # THE CORPUS CONTENT, hashed. The bar is joined to a policy evaluation
-        # by scenario id, and ids are NOT unique across corpora -- two corpora
-        # that both use `eval_00215` pair silently. A content hash on both sides
-        # is what makes that detectable. Stamped, not keyed, for the reason in
-        # `code_fingerprint`.
+        # Scenario ids repeat across corpora, so only a content hash detects a
+        # corpus mismatch. Stamped, not keyed (see `code_fingerprint`).
         "scenario_corpus_path": str(scenario_path),
         "scenario_corpus_hash": _scenario_list_hash(scenarios),
         "scenario_corpus_n": len(scenarios),

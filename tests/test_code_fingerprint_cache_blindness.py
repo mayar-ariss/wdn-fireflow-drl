@@ -24,9 +24,8 @@ import hashlib
 
 import pytest
 
-from scripts.common import (
-    code_fingerprint, code_mismatch, compute_input_hash, eval_stack_files,
-)
+from scripts.provenance import code_fingerprint, code_mismatch, eval_stack_files
+from scripts.runs import compute_input_hash
 
 
 def _eval_hash(config, ckpt, baseline=None, n_episodes=0, scenario_set="eval", seed=0):
@@ -124,7 +123,7 @@ def test_a_freshly_produced_pair_raises_NO_code_warning():
 def test_the_shared_surface_is_real_and_complete():
     files = eval_stack_files()
     names = {p.name for p in files}
-    assert names == {"common.py", "eval_policy.py", "eval_baselines.py"}
+    assert names == {"common.py", "provenance.py", "paired_stats.py", "eval_policy.py", "eval_baselines.py"}
     assert all(p.is_file() for p in files), "a missing file would degrade the stamp to code!"
 
 

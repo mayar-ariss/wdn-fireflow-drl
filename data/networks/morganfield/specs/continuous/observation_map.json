@@ -1,5 +1,5 @@
 {
- "contract_hash": "sha256:5a24fa358e025bdd91600590def7208386b8686626a343358076638c4ca288b5",
+ "contract_hash": "sha256:14f30c4de802d87adfc34692adb83a605d5cb074e70115351b1f9e23db786d76",
  "features": [
   {
    "asset_id": "J-1",
@@ -6918,100 +6918,191 @@
   },
   {
    "index": 628,
-   "name": "actuator_delta/PU_P-151",
+   "name": "actuator_delta/PRV_P-127_B",
    "meta": {
     "segment": "actuator_delta",
-    "id": "PU_P-151",
-    "units": "fraction of the actuator's operating span"
+    "units": "fraction of the actuator's operating span",
+    "synthetic": true
    }
   },
   {
    "index": 629,
-   "name": "actuator_delta/PU_P-173",
+   "name": "actuator_delta/PRV_P-22",
    "meta": {
     "segment": "actuator_delta",
-    "id": "PU_P-173",
-    "units": "fraction of the actuator's operating span"
+    "units": "fraction of the actuator's operating span",
+    "synthetic": true
    }
   },
   {
    "index": 630,
-   "name": "actuator_delta/PU_P-290",
+   "name": "actuator_delta/PRV_P-231",
    "meta": {
     "segment": "actuator_delta",
-    "id": "PU_P-290",
-    "units": "fraction of the actuator's operating span"
+    "units": "fraction of the actuator's operating span",
+    "synthetic": true
    }
   },
   {
    "index": 631,
-   "name": "actuator_delta/PU_P-346",
+   "name": "actuator_delta/PRV_P-39",
    "meta": {
     "segment": "actuator_delta",
-    "id": "PU_P-346",
-    "units": "fraction of the actuator's operating span"
+    "units": "fraction of the actuator's operating span",
+    "synthetic": true
    }
   },
   {
    "index": 632,
-   "name": "actuator_delta/PU_P-359",
+   "name": "actuator_delta/PRV_P-86",
    "meta": {
     "segment": "actuator_delta",
-    "id": "PU_P-359",
-    "units": "fraction of the actuator's operating span"
+    "units": "fraction of the actuator's operating span",
+    "synthetic": true
    }
   },
   {
    "index": 633,
-   "name": "actuator_delta/PRV_P-127_B",
+   "name": "fire_active",
    "meta": {
-    "segment": "actuator_delta",
-    "id": "PRV_P-127_B",
-    "units": "fraction of the actuator's operating span"
+    "segment": "fire_active",
+    "units": "binary",
+    "synthetic": true
    }
   },
   {
    "index": 634,
-   "name": "actuator_delta/PRV_P-22",
+   "name": "tank_state/usable_frac/T-1",
    "meta": {
-    "segment": "actuator_delta",
-    "id": "PRV_P-22",
-    "units": "fraction of the actuator's operating span"
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
    }
   },
   {
    "index": 635,
-   "name": "actuator_delta/PRV_P-231",
+   "name": "tank_state/usable_frac/T-2",
    "meta": {
-    "segment": "actuator_delta",
-    "id": "PRV_P-231",
-    "units": "fraction of the actuator's operating span"
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
    }
   },
   {
    "index": 636,
-   "name": "actuator_delta/PRV_P-39",
+   "name": "tank_state/usable_frac/T-3",
    "meta": {
-    "segment": "actuator_delta",
-    "id": "PRV_P-39",
-    "units": "fraction of the actuator's operating span"
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
    }
   },
   {
    "index": 637,
-   "name": "actuator_delta/PRV_P-86",
+   "name": "tank_state/time_to_empty/T-1",
    "meta": {
-    "segment": "actuator_delta",
-    "id": "PRV_P-86",
-    "units": "fraction of the actuator's operating span"
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
    }
   },
   {
    "index": 638,
-   "name": "fire_active",
+   "name": "tank_state/time_to_empty/T-2",
    "meta": {
-    "segment": "fire_active",
-    "units": "binary"
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 639,
+   "name": "tank_state/time_to_empty/T-3",
+   "meta": {
+    "segment": "tank_state",
+    "units": "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 640,
+   "name": "fire_phase/steps_since_onset",
+   "meta": {
+    "segment": "fire_phase",
+    "units": "steps/288; L/s /400; L/s per step /50; t/288",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 641,
+   "name": "fire_phase/total_request",
+   "meta": {
+    "segment": "fire_phase",
+    "units": "steps/288; L/s /400; L/s per step /50; t/288",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 642,
+   "name": "fire_phase/delta_request",
+   "meta": {
+    "segment": "fire_phase",
+    "units": "steps/288; L/s /400; L/s per step /50; t/288",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 643,
+   "name": "fire_phase/t_frac",
+   "meta": {
+    "segment": "fire_phase",
+    "units": "steps/288; L/s /400; L/s per step /50; t/288",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 644,
+   "name": "prv_regime/PRV_P-127_B",
+   "meta": {
+    "segment": "prv_regime",
+    "units": "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 645,
+   "name": "prv_regime/PRV_P-22",
+   "meta": {
+    "segment": "prv_regime",
+    "units": "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 646,
+   "name": "prv_regime/PRV_P-231",
+   "meta": {
+    "segment": "prv_regime",
+    "units": "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 647,
+   "name": "prv_regime/PRV_P-39",
+   "meta": {
+    "segment": "prv_regime",
+    "units": "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+    "synthetic": true
+   }
+  },
+  {
+   "index": 648,
+   "name": "prv_regime/PRV_P-86",
+   "meta": {
+    "segment": "prv_regime",
+    "units": "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+    "synthetic": true
    }
   }
  ],
@@ -7339,7 +7430,7 @@
    "PRV_P-39"
   ]
  },
- "obs_dim": 639,
+ "obs_dim": 649,
  "segments": [
   {
    "length": 298,
@@ -8071,29 +8162,60 @@
   {
    "name": "actuator_delta",
    "start": 628,
-   "length": 10,
+   "length": 5,
    "meta": {
+    "synthetic": true,
     "ids": [
-     "PU_P-151",
-     "PU_P-173",
-     "PU_P-290",
-     "PU_P-346",
-     "PU_P-359",
      "PRV_P-127_B",
      "PRV_P-22",
      "PRV_P-231",
      "PRV_P-39",
      "PRV_P-86"
-    ],
-    "synthetic": true
+    ]
    }
   },
   {
    "name": "fire_active",
-   "start": 638,
+   "start": 633,
    "length": 1,
    "meta": {
     "synthetic": true
+   }
+  },
+  {
+   "name": "tank_state",
+   "start": 634,
+   "length": 6,
+   "meta": {
+    "synthetic": true,
+    "tank_ids": [
+     "T-1",
+     "T-2",
+     "T-3"
+    ]
+   }
+  },
+  {
+   "name": "fire_phase",
+   "start": 640,
+   "length": 4,
+   "meta": {
+    "synthetic": true
+   }
+  },
+  {
+   "name": "prv_regime",
+   "start": 644,
+   "length": 5,
+   "meta": {
+    "synthetic": true,
+    "ids": [
+     "PRV_P-127_B",
+     "PRV_P-22",
+     "PRV_P-231",
+     "PRV_P-39",
+     "PRV_P-86"
+    ]
    }
   }
  ]

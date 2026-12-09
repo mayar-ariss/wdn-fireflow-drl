@@ -1,0 +1,83 @@
+{
+  "network": "morganfield",
+  "n_heads": 10,
+  "n_valid_nonhold_levels": 98,
+  "excluded": {
+    "PRV_P-341": "isolator (design 500 m)",
+    "PRV_P-342": "isolator (design 500 m)"
+  },
+  "screen_lethal": [
+    [
+      "PRV_P-127_B",
+      12.0,
+      5.09
+    ],
+    [
+      "PRV_P-127_B",
+      14.5,
+      7.59
+    ],
+    [
+      "PRV_P-39",
+      5.0,
+      6.14
+    ],
+    [
+      "PRV_P-39",
+      7.5,
+      8.64
+    ]
+  ],
+  "dead_heads_removed": [],
+  "reachability": {
+    "PU_P-151": {
+      "valid_nondesign": 3,
+      "reachable_nondesign": 3
+    },
+    "PU_P-173": {
+      "valid_nondesign": 3,
+      "reachable_nondesign": 3
+    },
+    "PU_P-290": {
+      "valid_nondesign": 3,
+      "reachable_nondesign": 3
+    },
+    "PU_P-346": {
+      "valid_nondesign": 3,
+      "reachable_nondesign": 3
+    },
+    "PU_P-359": {
+      "valid_nondesign": 3,
+      "reachable_nondesign": 3
+    },
+    "PRV_P-127_B": {
+      "valid_nondesign": 14,
+      "reachable_nondesign": 14
+    },
+    "PRV_P-22": {
+      "valid_nondesign": 14,
+      "reachable_nondesign": 14
+    },
+    "PRV_P-231": {
+      "valid_nondesign": 16,
+      "reachable_nondesign": 16
+    },
+    "PRV_P-39": {
+      "valid_nondesign": 14,
+      "reachable_nondesign": 14
+    },
+    "PRV_P-86": {
+      "valid_nondesign": 15,
+      "reachable_nondesign": 15
+    }
+  },
+  "grid": {
+    "step_m": 2.5,
+    "span_m": 20.0,
+    "clip": [
+      2.0,
+      60.0
+    ]
+  },
+  "catalog_hash": "sha256:382c512f219356f83eeabc8b2eb53df023e58177a1d4fd1c638cd247a4aa72f5"
+}

@@ -51,7 +51,7 @@ def _drain(cursor, n_calls: int, batch: int = 28) -> list:
 
 @pytest.fixture(scope="module")
 def cursor_cls():
-    return pytest.importorskip("scripts.train_ppo").ScenarioCursor
+    return pytest.importorskip("scripts.train_common").ScenarioCursor
 
 
 # ---------------------------------------------------------------- the sweep
@@ -262,16 +262,3 @@ def test_policy_convergence_failures_are_kept_and_counted(eval_mod, tmp_path) ->
     assert out["clean"]["delta_mean"] == pytest.approx(-480.0)
     assert out["convergence"]["policy_failures_kept"] == 8
     assert out["convergence"]["baseline_failures_excluded"] == 0
-
-
-def test_reward_fingerprint_separates_the_v8_generation() -> None:
-    """Runs scored under different reward terms (over_pressure_weight vs
-    in_band_bonus_weight) must not be paired against each other's bars."""
-    from scripts.common import reward_fingerprint
-
-    pre_v8 = {"reward_scale": 0.1, "fire_penalty_normalization": 500.0,
-              "over_pressure_weight": 0.070175}
-    v8 = {"reward_scale": 0.1, "in_band_bonus_weight": 2.0,
-          "fire_reward_weight": 10.0, "service_pressure_max_m": 55.0}
-    assert reward_fingerprint(pre_v8) != reward_fingerprint(v8)
-    assert reward_fingerprint(pre_v8) == reward_fingerprint(dict(pre_v8))

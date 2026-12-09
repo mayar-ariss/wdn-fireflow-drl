@@ -1,17 +1,10 @@
 """EPS execution and scored-junction statistics. SI throughout.
 
-The two reporting rules live in one place:
-
-* statistics are restricted to real ``J-*`` service junctions
-  (:func:`real_junctions`). Every other junction in these models is a valve- or
-  pump-assembly flange that stays in the hydraulics but serves nobody; see that
-  function for why an elevation test is NOT an equivalent rule, and why the demand
-  those nodes appear to carry is a reallocation artifact;
-* the EPS never runs with ``duration = 0``. EPANET's status iteration shuts
-  pumps at t=0 ("Pump ... closed because cannot deliver head at 0:00:00",
-  "System unbalanced"), detaching the network from its only source, so a fire
-  snapshot measured that way reads served nodes as unserved. :func:`run`
-  therefore always covers at least one full step.
+* Statistics cover only the real ``J-*`` service junctions
+  (:func:`real_junctions`); the rest are assembly flanges that serve nobody.
+* The EPS never runs with ``duration = 0``: EPANET shuts the pumps at t=0 and
+  detaches the network from its source, so :func:`run` always covers at least
+  one full step.
 """
 from __future__ import annotations
 
@@ -33,40 +26,23 @@ scoring them asks the design to hold the band across its own actuators."""
 
 
 def real_junctions(wn) -> list[str]:
-    """The real ``J-*`` service junctions — the nodes the band is scored on.
+    """The real ``J-*`` service junctions, the nodes the band is scored on.
 
-    Everything else in these KYPIPE models is an ASSEMBLY FLANGE, not a service point.
-    On morganfield the non-``J-`` junctions are the 5 ``I-Pump-*`` pump inlet
-    flanges and the ``MA_*`` / ``MB_*`` split nodes each actuator sits between (on
-    other WDSRD models, also the air-valve and valve assembly flanges ``I-AV-*`` /
-    ``O-AV-*`` / ``I-V-*``). Holding a service band at a pump's suction flange is not a
-    meaningful requirement.
-
-    TWO THINGS ABOUT THIS RULE ARE EASY TO GET WRONG:
-
-    * **Elevation is not a substitute for the name test.** Assembly flanges can sit
-      at a fictitious elevation 0, but they need not: morganfield's 5 sit at
-      105.0-144.3 m, ordinary elevations. An ELEVATION test therefore admits flanges
-      into the scored set and lets a design optimise for nodes that serve nobody.
-    * **They do carry demand** — 4.1 % of base demand on morganfield — which makes them
-      look like real load. That is an artifact of ``demand.allocate_all_junctions:
-      true``, which reallocates demand by pipe LENGTH across every junction in the
-      model without distinguishing service points from flanges. It is not evidence
-      that these nodes serve anyone.
-
-    The installer's own split junctions (:data:`SPLIT_PREFIXES`) never carry a ``J-``
-    name, so the one test covers both exclusions.
+    Every other junction is an assembly flange (``I-Pump-*`` pump inlets, the
+    ``MA_*``/``MB_*`` actuator splits) that serves nobody. Do not swap the name test
+    for an elevation test: morganfield's flanges sit at ordinary elevations
+    (105-144 m). Their 4.1 % of base demand is an artifact of
+    ``demand.allocate_all_junctions``, not real load.
     """
     return [j for j in wn.junction_name_list
             if j.startswith("J-") and not j.startswith(SPLIT_PREFIXES)]
 
 
 class _quiet_stdout:
-    """Silence the EPANET toolkit's C-level chatter.
+    """Silence the EPANET toolkit's C-level output.
 
-    The solver writes its report banner straight to file descriptor 1, so
-    ``contextlib.redirect_stdout`` does not catch it; only an fd-level swap
-    does. Thousands of "Maximum Trials" lines otherwise bury the design log.
+    The solver writes straight to file descriptor 1, so only an fd-level swap
+    catches it; ``contextlib.redirect_stdout`` does not.
     """
 
     def __enter__(self):

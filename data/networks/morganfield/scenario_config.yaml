@@ -1,72 +1,105 @@
+# Morganfield wildfire scenarios: the impact chain (wds/fire/chain.py, docs/fire_impact_chain.md)
+# =============================================================================================
+#
+#   hazard    Behave SURFACE + SIZE: Rothermel spread for a Scott & Burgan fuel
+#             model, Anderson elliptical shape, point ignition, constant wind.
+#   exposure  services along each junction's pipe catchment; pump stations.
+#   damage    lost structures -> open services draining through their meters
+#             (emitters) and lost domestic demand; pump power loss near the front.
+#   response  engines draw the ISO needed fire flow at reached junctions.
+#
+# Every number is SOURCED (cited) or an ASSUMPTION. Each ASSUMPTION is bracketed by
+# scripts/validation/scenario_sensitivity.py (docs/fire_impact_chain.md, Sensitivity);
+# the comments give the do-nothing collapse each bracket gives, base 32 %.
+# Fire draw is curtailed by the env's pressure-driven analysis below 25 m (the
+# band floor, EpanetControlEnv.pda_required_pressure), not the 14 m hydrant
+# residual: EPANET 2.2 has one threshold for every demand.
+#
+#   python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml
+
 inp_path: data/networks/morganfield/morganfield.inp
+
 episode:
+  # the env's control step and a one-day horizon
   dt_minutes: 5
   horizon_steps: 288
+
 generation:
   n_train: 5000
   n_eval: 300
   n_stress: 50
   seed: 42
+  # The stress split is a worse fire day than any in training: every day at
+  # the top danger class with stronger wind (12-16 m/s at 20 ft, training tops
+  # out at 12) and fires that keep growing twice as long (8-16 h, training
+  # 2-8 h). Damage and response stay at the training values: they are the
+  # uncertain parameters, to sweep, not to stress. Keys replace `fire` keys.
+  # Do-nothing collapses on 68 % of these (34 of 50) against 33 % on eval.
+  stress_overrides:
+    tier_distribution: [0, 0, 1]
+    chain:
+      tiers:
+        3: {wind_20ft_m_s: [12.0, 16.0]}
+      spread_duration_hours: [8.0, 16.0]
+
 fire:
-  delivery:
-    required_pressure_m: 14.0
-    minimum_pressure_m: 0.1
-    pressure_exponent: 0.5
-  tier_distribution:
-  - 0.5
-  - 0.35
-  - 0.15
-  fire_headroom_lps: 1.0
+  # Tier = fire-danger class of the day's weather (sets moisture and wind).
+  tier_distribution: [0.5, 0.35, 0.15]
   chain:
+    # SOURCED: Scott & Burgan (2005) moisture scenarios (1-h,10-h,100-h,herb,woody).
+    # ASSUMPTION: the class each tier maps to, and the 20-ft wind ranges
+    # (all x0.75 / x1.25: 30.5 / 32.5 %).
     tiers:
-      1:
-        moisture: D3L3
-        wind_20ft_m_s:
-        - 1.0
-        - 4.0
-      2:
-        moisture: D2L2
-        wind_20ft_m_s:
-        - 4.0
-        - 8.0
-      3:
-        moisture: D1L1
-        wind_20ft_m_s:
-        - 8.0
-        - 12.0
-    fuel_models:
-      GR2: 0.7
-      TL6: 0.3
+      1: {moisture: D3L3, wind_20ft_m_s: [1.0, 4.0]}
+      2: {moisture: D2L2, wind_20ft_m_s: [4.0, 8.0]}
+      3: {moisture: D1L1, wind_20ft_m_s: [8.0, 12.0]}
+    # ASSUMPTION: one fuel model per fire, by these weights. Morganfield's box
+    # is 62 % NB3 cropland, read as cured GR2 (docs/fire_spread_model.md §7.4),
+    # and hardwood stands as TL6. Set per site from LANDFIRE FBFM40. One fuel
+    # everywhere also burns urban and cropland a real fire would skip. The most
+    # influential assumption: all TL6 / all GR2 give 11 / 36.5 %.
+    fuel_models: {GR2: 0.7, TL6: 0.3}
+    # ASSUMPTION: ignition uniform in the consumer bounding box grown by this
+    # (1000 / 4000 m: 32 / 29 %).
     ignition_buffer_m: 2000.0
-    ignition_hours:
-    - 0.0
-    - 12.0
-    spread_duration_hours:
-    - 2.0
-    - 8.0
+    # ASSUMPTION: ignition time uniform over the whole day (10-18 h: 33.5 %).
+    ignition_hours: [0.0, 24.0]
+    # BehavePlus projects constant-weather growth over a burning period; growth
+    # stops after this (containment or weather change). ASSUMPTION: range
+    # (1-4 / 4-12 h: 22.5 / 37 %).
+    spread_duration_hours: [2.0, 8.0]
     damage:
+      # ASSUMPTION: P(structure lost | front reaches it). No local data
+      # (0.05 / 0.2 / 0.3: 30.5 / 33.5 / 33.5 %).
       structure_loss_prob: 0.1
-      structure_burn_hours:
-      - 0.5
-      - 2.0
+      # ASSUMPTION: time from front arrival to plumbing failure; an engine
+      # skips a site not reached by then (0.25-1 / 1-4 h: 32 / 33 %).
+      structure_burn_hours: [0.5, 2.0]
+      # SOURCED: a destroyed home's open plumbing drains through its meter.
+      # AWWA C700 5/8-in meter: max 15 psi loss at its 20 gpm safe maximum
+      # operating capacity, so Q = 20 gpm sqrt(p / 15 psi) (2.5 L/s at 40 m).
       service_flow_gpm: 20.0
       service_loss_psi: 15.0
-      household_demand_lps: 0.009
-      isolation_delay_hours:
-      - 2.0
-      - 8.0
+      # SOURCED: EPA SDWIS, Morganfield Water Works (PWSID KY1130293): 2,221
+      # service connections, 5,170 people. A junction's services are its share
+      # of the consumer base demand (84.3 L/s, so 0.038 L/s per service).
+      service_connections: 2221
+      # ASSUMPTION: crews close curb stops this long after the leak starts
+      # (0.5-2 / 8-16 h: 31 / 32 %).
+      isolation_delay_hours: [2.0, 8.0]
+      # ASSUMPTION: the station's supply line burns within this distance;
+      # power is back this long after (50 / 300 m: 32 / 32.5 %; 2-8 / 12-48 h:
+      # no change: do-nothing collapses within 3 h of an outage).
       power_loss_buffer_m: 100.0
-      power_restore_hours:
-      - 4.0
-      - 24.0
+      power_restore_hours: [4.0, 24.0]
     response:
+      # SOURCED: ISO needed fire flow, 1-2 family dwellings > 100 ft apart = 500 gpm.
       building_spacing_ft: 101.0
-      engines: 3
-      response_minutes:
-      - 8.0
-      - 14.0
-      site_hours:
-      - 1.0
-      - 3.0
-output:
-  dir: data/networks/morganfield/scenarios
+      # ASSUMPTION: engines working hydrants at once, drawn per scenario from
+      # [lo, hi]: the local department (3) up to mutual aid (12). An int fixes it
+      # (3 / 3-24: 28 / 33.5 %).
+      engines: [3, 12]
+      # SOURCED: NFPA 1720 rural response (6 staff within 14 min, 80 %).
+      response_minutes: [8.0, 14.0]
+      # ASSUMPTION: how long one site draws fire flow (0.5-1.5 / 2-6 h: 27.5 / 36 %).
+      site_hours: [1.0, 3.0]

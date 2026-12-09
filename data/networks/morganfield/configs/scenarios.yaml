@@ -1,5 +1,0 @@
-# Scenario Paths for morganfield
-
-train_path: data/networks/morganfield/scenarios/train/scenarios.jsonl
-eval_path: data/networks/morganfield/scenarios/eval/scenarios.jsonl
-stress_path: data/networks/morganfield/scenarios/stress/scenarios.jsonl

@@ -5,10 +5,11 @@ evaluator share, so a checkpoint is always reloaded through the exact module
 tree it was trained with. ``network.type`` selects the trunk::
 
     mlp        -> rl.networks.MLPTrunk(trunk_hidden)
-    gnn / hea_gnn / graph_gnn
+    gnn / graph_gnn
                -> rl.gnn.HEAGNNTrunk built from <spec_dir>/graph_spec.json and
-                  observation_map.json (junction segments become node features,
-                  every other segment is concatenated to the pooled embedding)
+                  observation_map.json (junction segments become node features;
+                  the graph_spec critical_mask nodes are read out individually and,
+                  with every other segment, concatenated to the pooled embedding)
 """
 from __future__ import annotations
 
@@ -25,23 +26,21 @@ from rl.networks import ActorCriticMD, MLPTrunk
 
 logger = logging.getLogger(__name__)
 
-_GNN_ALIASES = {"gnn": "graph_gnn", "hea_gnn": "graph_gnn", "graph_gnn": "graph_gnn"}
+_GNN_ALIASES = {"gnn": "graph_gnn", "graph_gnn": "graph_gnn"}
 
 
 def normalize_network_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     """Fill every network parameter with its default.
 
     Accepts either a full training config (with a ``network`` key) or the
-    ``network`` block itself. Config aliases: ``gnn``/``hea_gnn`` -> ``graph_gnn``,
+    ``network`` block itself. Config aliases: ``gnn`` -> ``graph_gnn``,
     ``gnn_layers`` -> ``message_passing_steps``, ``gnn_skip`` -> ``residual``,
     ``hidden_sizes`` -> ``trunk_hidden``.
     """
     net_cfg = cfg.get("network", cfg)
     net_type = str(net_cfg.get("type", "mlp")).lower()
     net_type = _GNN_ALIASES.get(net_type, net_type)
-    # Every hidden layer is relu with no optional LayerNorm and the GNN reads
-    # the static node attributes. Refuse anything else rather than silently
-    # train the default.
+    # Refuse retired options rather than silently train the default.
     if (str(net_cfg.get("activation", "relu")).lower() != "relu" or net_cfg.get("layer_norm")
             or not net_cfg.get("use_node_attr", True)):
         raise ValueError("network: activation other than relu, layer_norm: true and "
@@ -70,12 +69,8 @@ def normalize_network_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-#: Every key :func:`normalize_network_config` reads. A `network:` block naming
-#: anything else is a key that does NOTHING: `5_gnn_ppo_hea_md.yaml` declares
-#: `type: hea_gnn` and `n_heads: 4`, the alias resolves to the sum-aggregation
-#: trunk, and `n_heads` is not read at all. The GNN trunk is a sum-aggregation
-#: GNN, so `gnn_type`, `global_readout` and attention keys are reported here as
-#: keys that do nothing.
+#: Every key :func:`normalize_network_config` reads; any other `network:` key
+#: does nothing (e.g. `gnn_type`, `global_readout`, `n_heads`).
 _KNOWN_NETWORK_KEYS = frozenset({
     "type", "trunk_hidden", "hidden_sizes", "actor_hidden", "critic_hidden",
     "activation", "layer_norm", "critic_obs_compress_dim", "use_embedding_norm",
@@ -86,12 +81,10 @@ _KNOWN_NETWORK_KEYS = frozenset({
 
 
 def describe_network_config(cfg: Dict[str, Any]) -> str:
-    """One line naming what the config RESOLVES to, plus any key that does nothing.
+    """One line naming what the config resolves to, plus any key that does nothing.
 
-    Log this at startup instead of the class name. A config that silently
-    resolves to a different architecture invalidates every claim made with it,
-    and unlike a runtime bug it cannot be caught by any telemetry -- the wrong
-    model trains perfectly well.
+    Log this at startup: a config that silently resolves to another
+    architecture trains fine, so no telemetry would catch it.
     """
     net_cfg = cfg.get("network", cfg)
     r = normalize_network_config(cfg)
@@ -102,7 +95,7 @@ def describe_network_config(cfg: Dict[str, Any]) -> str:
         # sum_agg is the only message-passing scheme
         core += (f" | GNN gnn_type=sum_agg steps={r['message_passing_steps']} "
                  f"hidden={r['gnn_hidden']} pool={r['pool']} residual={r['residual']}")
-        if str(net_cfg.get("type", "")).lower() in ("hea_gnn", "gnn"):
+        if str(net_cfg.get("type", "")).lower() == "gnn":
             core += f" (declared type={net_cfg.get('type')!r} -> graph_gnn)"
     if unknown:
         core += f" | KEYS THAT DO NOTHING: {unknown}"
@@ -117,9 +110,8 @@ def describe_network_config(cfg: Dict[str, Any]) -> str:
 def graph_spec_file(spec_dir: Path | str) -> Path:
     """The ``graph_spec.json`` a spec folder uses, as an absolute path.
 
-    The graph is topology, the same for every spec folder of a network, so it is
-    kept once, in ``specs/``: a track's subfolder (``specs/continuous``) uses its
-    parent's.
+    The graph is kept once per network in ``specs/``; a track subfolder
+    (``specs/continuous``) uses its parent's.
     """
     d = Path(__file__).resolve().parents[1] / Path(spec_dir)  # absolute stays absolute
     return d / "graph_spec.json" if (d / "graph_spec.json").exists() else d.parent / "graph_spec.json"
@@ -158,13 +150,9 @@ def _extract_graph_arrays(
         raise ValueError("graph_spec.edges missing senders/receivers")
     if senders.shape != receivers.shape:
         raise ValueError("graph_spec senders/receivers length mismatch")
-    # THE INDEX MUST ADDRESS THIS GRAPH. JAX CLAMPS an out-of-bounds gather and
-    # DROPS an out-of-bounds scatter, so neither the build nor the forward pass
-    # raises: an out-of-range or fully 1-BASED edge index -- the classic
-    # off-by-one -- runs, feeds every node a shifted neighbour's messages and
-    # changes the trunk output with nothing reporting it. The observation half
-    # of this contract raises in `validate_observation_contract`; this is the
-    # other half.
+    # JAX clamps an out-of-range gather and drops an out-of-range scatter, so a
+    # bad (e.g. 1-based) edge index would run silently. The observation half of
+    # this check is `validate_observation_contract`.
     n_nodes = len(node_ids)
     for name, arr in (("senders", senders), ("receivers", receivers)):
         if arr.size and (int(arr.min()) < 0 or int(arr.max()) >= n_nodes):
@@ -237,6 +225,10 @@ def build_trunk(cfg: Dict[str, Any]):
     _assert_segment_alignment(obs_map, segment_names, segment_lengths, node_ids)
     pool = cfg["pool"]
     global_obs_starts, global_obs_lengths = _global_segment_slices(obs_map, segment_names)
+    critical = graph_spec["nodes"].get("critical_mask")
+    if not critical or len(critical) != len(node_ids):
+        raise ValueError("graph_spec.nodes.critical_mask is missing or does not match node_ids; "
+                         "re-run scripts/data/export_graph_spec.py")
 
     return HEAGNNTrunk(
         segment_starts=segment_starts,
@@ -253,6 +245,7 @@ def build_trunk(cfg: Dict[str, Any]):
         residual=cfg["residual"],
         pool=pool,
         use_edge_attr=cfg["use_edge_attr"],
+        readout_nodes=tuple(i for i, c in enumerate(critical) if c),
     )
 
 
@@ -263,15 +256,11 @@ def build_actor_critic_md(
     max_levels: int,
     action_nvec: Sequence[int] | None,
     spec_dir: Path | None = None,
-    use_embedding_norm: bool | None = None,
-    use_critic_skip: bool | None = None,
 ) -> ActorCriticMD:
     """The multi-discrete actor-critic for a ``network`` config block.
 
     ``spec_dir`` supplies ``graph_spec.json`` / ``observation_map.json`` for GNN
-    trunks when the config does not name them. ``use_embedding_norm`` /
-    ``use_critic_skip`` override the config (the evaluator passes what it
-    detects in the checkpoint's parameter tree).
+    trunks when the config does not name them.
     """
     net = dict(network_cfg)
     if spec_dir is not None and _GNN_ALIASES.get(str(net.get("type", "mlp")).lower()) == "graph_gnn":
@@ -288,8 +277,8 @@ def build_actor_critic_md(
         actor_hidden=cfg["actor_hidden"],
         critic_hidden=cfg["critic_hidden"],
         critic_obs_compress_dim=cfg["critic_obs_compress_dim"],
-        use_embedding_norm=cfg["use_embedding_norm"] if use_embedding_norm is None else bool(use_embedding_norm),
-        use_critic_skip=cfg["use_critic_skip"] if use_critic_skip is None else bool(use_critic_skip),
+        use_embedding_norm=cfg["use_embedding_norm"],
+        use_critic_skip=cfg["use_critic_skip"],
     )
 
 
@@ -300,15 +289,11 @@ def build_actor_critic_cont(
     spec_dir: Path | None = None,
     init_log_std: float = -1.2,
     min_log_std: float = -1.9,
-    mean_init_bias=None,
-    use_embedding_norm: bool | None = None,
-    use_critic_skip: bool | None = None,
 ):
-    """The CONTINUOUS (Gaussian) actor-critic for a ``network`` config block.
+    """The continuous (Gaussian) actor-critic for a ``network`` config block.
 
-    Same trunk construction as :func:`build_actor_critic_md` -- so an MLP and a
-    GNN trunk are configured identically on both tracks -- with a Gaussian actor
-    over ``n_actions`` rate-limited positions instead of K categorical heads.
+    Same trunk construction as :func:`build_actor_critic_md`, with a Gaussian
+    actor over ``n_actions`` rate-limited positions.
     """
     from rl.networks_cont import ActorCriticCont
 
@@ -326,10 +311,8 @@ def build_actor_critic_cont(
         actor_hidden=cfg["actor_hidden"],
         critic_hidden=cfg["critic_hidden"],
         critic_obs_compress_dim=cfg["critic_obs_compress_dim"],
-        use_embedding_norm=cfg["use_embedding_norm"] if use_embedding_norm is None else bool(use_embedding_norm),
-        use_critic_skip=cfg["use_critic_skip"] if use_critic_skip is None else bool(use_critic_skip),
+        use_embedding_norm=cfg["use_embedding_norm"],
+        use_critic_skip=cfg["use_critic_skip"],
         init_log_std=float(init_log_std),
         min_log_std=float(min_log_std),
-        mean_init_bias=(tuple(float(x) for x in mean_init_bias)
-                        if mean_init_bias is not None else None),
     )

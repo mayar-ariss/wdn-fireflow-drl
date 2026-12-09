@@ -2,7 +2,7 @@
 ``unwrap_to_epanet`` hands back the simulator core itself.
 
 Runs on the shipped morganfield model (real EPANET), so it is skipped until
-the network is onboarded.
+the network's specs are present.
 """
 from __future__ import annotations
 
@@ -14,12 +14,11 @@ import pytest
 
 from scripts import ROOT
 
-CFG_PATH = ROOT / "data" / "networks" / "morganfield" / "configs" / "1_mlp_ppo_small_md.yaml"
-FLAT_CATALOG = ROOT / "data" / "networks" / "morganfield" / "specs" / "action_catalog.json"
+CFG_PATH = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_bar.yaml"
 EVAL_SCENARIOS = ROOT / "data" / "networks" / "morganfield" / "scenarios" / "eval" / "scenarios.jsonl"
 
 pytestmark = pytest.mark.skipif(
-    not CFG_PATH.exists() or not FLAT_CATALOG.exists(), reason="morganfield not onboarded")
+    not CFG_PATH.exists(), reason="morganfield config not present")
 
 
 @pytest.fixture(scope="module")
@@ -164,7 +163,6 @@ def test_make_env_rejects_what_the_core_cannot_provide(cfg):
     om = json.loads((ROOT / cfg["env"]["spec_dir"] / "observation_map.json").read_text(encoding="utf-8"))
     bad_map = {**om, "features": om["features"] + [{"meta": {"segment": "fire_active"}}]}
     for kwargs, bad_cfg in (({"observation_map": bad_map}, cfg),
-                            ({}, {**cfg, "action_abstraction": "macro_lift"}),
-                            ({}, {**cfg, "env": {**cfg["env"], "scenario_baseline": {"path": "x.json"}}})):
+                            ({}, {**cfg, "action_abstraction": "macro_lift"})):
         with pytest.raises(ValueError):
             make_env(bad_cfg, **kwargs)

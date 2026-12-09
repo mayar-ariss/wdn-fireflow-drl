@@ -1,31 +1,20 @@
 """Gaussian actor-critic for the continuous (Box) action track.
 
-Same trunk, same critic head, same parameter-tree conventions as
-:mod:`rl.networks`; only the actor differs::
+Same trunk, critic head and parameter-tree conventions as :mod:`rl.networks`;
+only the actor differs::
 
     obs -> trunk -> embedding -> LayerNorm -> actor hidden -> mean = tanh(Dense(K))
                                           \\-> critic head  -> value (B, 1)
-    log_std: a state-INDEPENDENT parameter vector (K,), clipped to
+    log_std: a state-independent parameter vector (K,), clipped to
              [LOG_STD_MIN, LOG_STD_MAX]
 
-Three deliberate choices, each measured or reasoned against this benchmark:
-
-* **``tanh`` on the mean, not on the sample.** The action is a slew-rate-limited
-  POSITION in ``[-1, 1]`` referenced to the design (``wds.envs.continuous``);
-  squashing the mean keeps the commanded position inside that range while
-  leaving the Gaussian log-density exact (a tanh-squashed *sample*
-  would need the log-det-Jacobian correction and makes the entropy term
-  state-dependent for no benefit here). Samples are clipped to ``[-1, 1]`` by
-  the environment; the log-prob is computed on the UNCLIPPED sample, which is
-  the standard PPO-continuous convention.
-* **Small-variance init on the mean layer** so an untrained policy commands
-  ~zero offset from the design: the initial policy is the verified design
-  posture plus exploration noise, not a random point in the action space. It
-  starts from the known-good policy and needs no behaviour cloning to get there.
-* **State-independent ``log_std``.** Standard for PPO continuous control and,
-  more importantly here, it keeps exploration from collapsing scenario-wise:
-  the failure mode to guard against is a policy that stops acting, and a
-  state-dependent std learns to do exactly that on the quiet majority of steps.
+* ``tanh`` on the mean, not the sample, keeps the Gaussian log-density exact
+  (no log-det-Jacobian). The env clips samples to ``[-1, 1]``; the log-prob is
+  taken on the unclipped sample.
+* Small-variance init on the mean layer, so the untrained policy is the
+  verified design posture plus exploration noise.
+* State-independent ``log_std``: a state-dependent std learns to stop acting
+  on the quiet majority of steps.
 
 Tensor shapes: ``obs (B, D)``, ``mean (B, K)``, ``log_std (K,)``,
 ``action (B, K)`` float32, ``value (B, 1)``.
@@ -62,24 +51,12 @@ class ActorCriticCont(nn.Module):
     use_embedding_norm: bool = True
     use_critic_skip: bool = True
     init_log_std: float = -1.2          # std ~ 0.30 of one rate-limit step
-    #: Variance scale of the mean layer's init. 0.001 puts the initial commanded
-    #: position within ~0.03 of the design in action units, i.e. the untrained
-    #: greedy policy IS the verified design rather than a small constant offset
-    #: from it.
+    #: Init variance of the mean layer: 0.001 keeps the untrained greedy policy
+    #: within ~0.03 action units of the design.
     mean_init_scale: float = 0.001
-    #: FLOOR on the exploration scale. The most common PPO failure here is a
-    #: policy that converges to HOLD and stops acting. With no entropy bonus a
-    #: Gaussian can drive log_std to -inf and freeze; this clamp keeps at least
-    #: ~15 % of a rate-limit step of noise per actuator, so the policy keeps
-    #: sampling the neighbourhood of whatever it has settled on.
+    #: Floor on log_std (~15 % of a rate-limit step of noise): without it the std
+    #: can collapse and the policy freezes on hold.
     min_log_std: float = -1.9
-    #: Per-action constant added to the mean BEFORE the tanh-equivalent clip, in
-    #: action units. This is the continuous track's warm start and it needs no
-    #: behaviour-cloning pipeline: reference postures are constants in exactly
-    #: these coordinates, so "initialise at the known-good policy" is one
-    #: vector. ``None`` = zeros = initialise at the verified DESIGN, the right
-    #: default when no static posture beats do-nothing.
-    mean_init_bias: Tuple[float, ...] | None = None
 
     @nn.compact
     def __call__(self, obs: jnp.ndarray, *, train: bool = False) -> ActorCriticOutputCont:
@@ -99,11 +76,6 @@ class ActorCriticCont(nn.Module):
             bias_init=nn.initializers.zeros,
             name="policy_mean",
         )(actor)
-        if self.mean_init_bias is not None:
-            bias = jnp.asarray(self.mean_init_bias, dtype=mean.dtype)
-            # arctanh so that the POST-tanh mean starts at the requested value
-            b = jnp.clip(bias, -0.999, 0.999)
-            mean = mean + jnp.arctanh(b)
         mean = jnp.tanh(mean)
 
         log_std = self.param(
@@ -145,7 +117,7 @@ def collect_action_cont(rng: jnp.ndarray, mean: jnp.ndarray, log_std: jnp.ndarra
     """Sample one action per env for rollout collection.
 
     Returns ``(action (B, K) float32, joint log-prob (B,), per-dim log-prob (B, K))``.
-    The action is NOT clipped here — the stored action must be the one the
+    The action is not clipped here: the stored action must be the one the
     log-prob was evaluated at; the environment clips to ``[-1, 1]`` itself.
     """
     std = jnp.exp(log_std)
@@ -156,27 +128,13 @@ def collect_action_cont(rng: jnp.ndarray, mean: jnp.ndarray, log_std: jnp.ndarra
 
 
 def make_rollout_step_cont(apply_fn) -> Any:
-    """Return a **jitted** fused rollout step: RNG split + forward + sampling.
+    """Return a jitted fused rollout step: RNG split + forward + sampling.
 
-    The continuous twin of :func:`rl.networks.make_rollout_step_md`. Calling
-    ``apply_fn`` and :func:`collect_action_cont` eagerly would dispatch the
-    trunk's matmuls, the ``exp(log_std)`` and the Gaussian reparameterisation
-    one primitive at a time per environment step.
-
-    Takes ``(params, obs, rng)``, returns
-    ``(action, log_prob, per_dim_log_prob, value, next_rng)``. The RNG is split
-    inside the jit in the caller's order, so the key stream matches the eager
-    path. As on the discrete track the action is NOT clipped here -- the
-    stored action must be the one its log-prob was evaluated at, and the
-    environment clips to ``[-1, 1]`` itself.
-
-    REPRODUCIBILITY: this track, unlike the discrete one, does NOT bit-reproduce
-    the eager path. The forward pass is bit-identical; the reparameterisation
-    ``mean + exp(log_std) * noise`` is not -- eager rounds the product and the
-    sum separately, the jit contracts them into one rounding, and the sampled
-    action typically lands 1 ULP away. Accepted deliberately for the
-    throughput, so a jitted run cannot be replayed step-for-step against an
-    eager one.
+    Continuous twin of :func:`rl.networks.make_rollout_step_md`. Takes
+    ``(params, obs, rng)``, returns ``(action, log_prob, per_dim_log_prob,
+    value, next_rng)``; the action is unclipped (see :func:`collect_action_cont`).
+    Unlike the discrete track it is not bit-identical to the eager path: the jit
+    fuses ``mean + exp(log_std) * noise`` into one rounding (~1 ULP).
     """
     @jax.jit
     def rollout_step_cont(params, obs, rng):

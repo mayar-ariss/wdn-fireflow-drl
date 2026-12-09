@@ -129,7 +129,8 @@ class TestPPOProperties:
 
 class TestRetiredOptionsRefused:
     """Per-head clipping, value clipping, mean-over-heads entropy, the entropy floor,
-    the coefficient schedules and the advantage control variate are unsupported.
+    the coefficient schedules, the advantage control variate and behaviour cloning
+    are unsupported.
     Both trainers build through ``build_ppo_config``, which must refuse a config
     that selects one rather than silently train the default loss."""
 
@@ -139,18 +140,21 @@ class TestRetiredOptionsRefused:
         {"ppo": {"per_head_entropy": True}},
         {"ppo": {"entropy_floor": 0.5}},
         {"ppo": {"entropy_rampup": {"start_step": 150000, "end_step": 500000, "multiplier": 20.0}}},
-        {"bc_warmstart": {"kl_anneal": {"start_step": 200000, "end_step": 700000}}},
+        {"bc_warmstart": {"enabled": True}},
+        {"ppo": {"warm_start": {"prv_delta_m": -5.0}}},
+        {"action_space": {"deviation_cost": 0.7}},
+        {"env": {"scenario_baseline": {"path": "x.json"}}},
         {"ppo": {"advantage_control_variate": {"enabled": True}}},
     ])
     def test_selected_option_is_refused(self, cfg):
-        from scripts.train_ppo import build_ppo_config
+        from scripts.train_common import build_ppo_config
 
         with pytest.raises(ValueError, match="retired"):
             build_ppo_config(cfg)
 
     def test_off_values_still_build(self):
         """A config that sets these options to their off values must build."""
-        from scripts.train_ppo import build_ppo_config
+        from scripts.train_common import build_ppo_config
 
         build_ppo_config({"ppo": {"per_head_clipping": False, "clip_value": False,
                                   "per_head_entropy": False, "entropy_floor": 0.0,

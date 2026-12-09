@@ -95,10 +95,8 @@ class MultiDiscreteMasker:
         if not self.cfg.enabled:
             return self.catalog.static_valid_mask()
 
-        # Update dwell tracking
         self._update_dwell(current_settings)
 
-        # Start with static mask
         mask = self.catalog.static_valid_mask()
 
         pump_delta_limit = self.cfg.pump_max_delta
@@ -114,11 +112,8 @@ class MultiDiscreteMasker:
         # within epsilon of current: always valid; `~(<=)`, not `>`, so a NaN delta counts as moved
         moved = ~(delta <= self.cfg.epsilon)
 
-        # Delta constraint. 0.0 means FREEZE (only hold / the current
-        # value pass the epsilon test above); a NEGATIVE limit disables
-        # the constraint. The test must be `>= 0`, not `> 0`, or a 0.0
-        # limit silently DISABLES the constraint instead of freezing.
-        # Dwell constraint (skip during emergency).
+        # A 0.0 delta limit freezes and a negative one disables, so `>= 0`, not `> 0`.
+        # Dwell is skipped during an emergency.
         blocked = moved & (((limit >= 0.0) & (delta > limit))
                            | ((not emergency) & (dwell > 0) & (self._steps_since_change[:, None] < dwell)))
         blocked[:, 0] = False  # hold is always valid (its NaN value would otherwise read as moved)

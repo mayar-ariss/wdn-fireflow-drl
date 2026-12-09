@@ -30,7 +30,7 @@ def build_replay_schema_md(
         max_levels: Maximum levels per actuator (L).
 
     Returns:
-        Schema dict with version, fields, and hash.
+        Schema dict with fields and hash.
     """
     fields = [
         {"name": "obs", "dtype": "float32", "shape": [obs_dim]},
@@ -44,7 +44,6 @@ def build_replay_schema_md(
         {"name": "returns", "dtype": "float32", "shape": []},
     ]
     schema: Dict[str, Any] = {
-        "version": "v1_ppo_multi_discrete",
         "fields": fields,
         "n_actuators": n_actuators,
         "max_levels": max_levels,

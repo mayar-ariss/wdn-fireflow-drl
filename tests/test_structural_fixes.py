@@ -17,31 +17,49 @@ import numpy as np
 import pytest
 
 from scripts import ROOT
-from scripts.common import load_config, purge_run_dir, should_skip
+from scripts.common import load_config
+from scripts.runs import purge_run_dir, should_skip
 from wds.envs import env as env_mod
 from wds.envs.env import (build_obs_norm, make_env, observation_norm_fingerprint,
                           validate_observation_contract)
 from wds.envs.epanet_control import _normalize_linear_obs
 
-CFG = ROOT / "data" / "networks" / "morganfield" / "configs" / "smoke_md.yaml"
+CFG = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_bar.yaml"
 
 
 # --- 1. crash must not look complete ---------------------------------------
+@pytest.mark.parametrize("crashed,interrupted,final,done", [
+    (True, False, False, False), (False, True, True, False), (False, False, True, True)])
+def test_crash_does_not_write_final_or_mark_done(tmp_path, crashed, interrupted, final, done):
+    """final.pkl and .run_hash only on a clean exit; the envs close on every path."""
+    from scripts.train_common import finish_run
+
+    class _Env:
+        closed = False
+        def close(self): self.closed = True
+
+    class _Cursor:
+        def coverage(self):
+            return {"scenarios_seen": 1, "scenarios_total": 1, "scenario_coverage": 1.0,
+                    "scenario_passes": 1.0}
+
+    (tmp_path / "checkpoints").mkdir()
+    env = _Env()
+    finish_run(tmp_path, "h", env=env, cursor=_Cursor(), crashed=crashed, interrupted=interrupted,
+               checkpoint=dict(params={}, opt_state={}, rng=None, env_step=1, update_count=1,
+                               action_space="continuous", provenance=None))
+    assert env.closed
+    assert (tmp_path / "checkpoints" / "final.pkl").exists() == final
+    assert (tmp_path / "checkpoints" / ".run_hash").exists() == done
+
+
 @pytest.mark.parametrize("mod_name", ["scripts.train_ppo", "scripts.train_ppo_cont"])
-def test_crash_does_not_write_final_or_mark_done(mod_name):
-    """`mark_done` and `save_checkpoint(final.pkl)` must be gated on _crashed."""
+def test_both_trainers_wrap_up_through_finish_run(mod_name):
     import importlib
 
     src = inspect.getsource(importlib.import_module(mod_name).main)
-    assert "_crashed = True" in src, "no crash flag set"
-    assert "if _crashed:" in src, "crash flag never consulted"
-    # both artefacts must live in the NOT-crashed branch
-    tail = src[src.index("if _crashed:"):]
-    else_branch = tail[tail.index("else:"):]
-    assert "final.pkl" in else_branch, "final.pkl not gated on a clean exit"
-    assert "mark_done" in else_branch, "mark_done not gated on a clean exit"
-    # env.close() must run unconditionally: it removes the EPANET workdir
-    assert "env.close()" in src[:src.index("if _crashed:")], "env.close() left the always-run path"
+    assert "_crashed = True" in src and "crashed=_crashed" in src
+    assert "finish_run(" in src[src.index("finally:"):]
 
 
 # --- 2. network scope ------------------------------------------------------
@@ -59,7 +77,7 @@ def test_config_is_required_no_network_default():
 
 def test_pin_rejects_a_network_outside_the_shipped_set():
     """The pin is the scope: it must reject every name outside the shipped set."""
-    from scripts.common import network_name_from_config
+    from wds.paths import network_name_from_config
 
     assert network_name_from_config(load_config(CFG)) == "morganfield"
     with pytest.raises(ValueError, match="ships networks"):
@@ -102,6 +120,7 @@ def test_normalize_linear_obs_is_clipped():
 
 def test_observation_norm_is_off_by_default_and_bounded_when_on():
     base = load_config(CFG)
+    base["env"].pop("observation_norm", None)   # the shipped env turns it on
     e = make_env(base)
     try:
         obs, _ = e.reset()
@@ -145,10 +164,10 @@ def test_purge_run_dir_defeats_should_skip(tmp_path):
 def test_resolve_labels_path_rejects_foreign_network(monkeypatch):
     """Label files across networks share ALL 5000 scenario ids, so a swapped
     file joins on 100% of rows and raises nothing."""
-    import scripts.common as common
-    from scripts.common import resolve_labels_path
+    import wds.paths as paths
+    from wds.paths import resolve_labels_path
 
-    cfg = load_config(ROOT / "data/networks/morganfield/configs/c1_mlp_cont.yaml")
+    cfg = load_config(ROOT / "data/networks/morganfield/configs/h1_prv_hinge.yaml")
     ok = resolve_labels_path(cfg)
     assert ok is not None and "morganfield" in ok.as_posix()
 
@@ -157,7 +176,7 @@ def test_resolve_labels_path_rejects_foreign_network(monkeypatch):
     with pytest.raises(ValueError, match="references network 'fountain_run'"):
         resolve_labels_path({**cfg, "scenario_sampling": {"labels_path": FOREIGN}})
     # ...so widen it, as adding a network would, to reach the AGREEMENT check below
-    monkeypatch.setattr(common, "NETWORKS", common.NETWORKS | {"fountain_run"})
+    monkeypatch.setattr(paths, "NETWORKS", paths.NETWORKS | {"fountain_run"})
 
     # spelling 1: top level, as the shipped configs write it
     a = copy.deepcopy(cfg)

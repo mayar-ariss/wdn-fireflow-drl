@@ -2,12 +2,7 @@ from __future__ import annotations
 
 
 # --- repo-root bootstrap -------------------------------------------------
-# Running this file as `python scripts/.../x.py` puts the script's own
-# directory (not the repo root) on sys.path; if another checkout of this
-# framework is pip-installed in the active environment, absolute imports
-# (scripts/wds/rl) would silently resolve there. Pin this
-# repo's root to the front of sys.path so this repo always imports
-# itself.
+# Pin this repo's root first so a pip-installed checkout cannot shadow scripts/wds/rl.
 import sys as _sys
 from pathlib import Path as _Path
 
@@ -43,7 +38,6 @@ def _extract_tank_connections(inp_path: Path, node_index: Dict[str, int]) -> Lis
     """Find junction indices that are directly connected to tanks/reservoirs."""
     tank_connected_junctions: List[int] = []
 
-    # Get tank and reservoir IDs
     tank_ids = {str(parts[0]) for section in ("TANKS", "RESERVOIRS")
                 for parts in read_section_rows(inp_path, section)}
 
@@ -97,14 +91,12 @@ def _bfs_distances(adj: List[List[int]], sources: List[int]) -> List[int]:
     n_nodes = len(adj)
     distances = [-1] * n_nodes
 
-    # Initialize BFS from all sources
     queue: deque = deque()
     for src in sources:
         if 0 <= src < n_nodes:
             distances[src] = 0
             queue.append(src)
 
-    # BFS
     while queue:
         node = queue.popleft()
         for neighbor in adj[node]:
@@ -173,7 +165,7 @@ def main(argv: List[str] | None = None) -> None:
     out_path = Path(args.out)
 
     # Network pin: reject foreign INPs and foreign data/networks/ outputs.
-    from scripts.common import network_name_from_inp, _guard_network_path
+    from wds.paths import network_name_from_inp, _guard_network_path
     network_name_from_inp(inp_path)
     _guard_network_path(out_path, "--out")
 
@@ -209,7 +201,6 @@ def main(argv: List[str] | None = None) -> None:
     deg = Counter(edge_senders)
     node_degree = [deg[i] for i in range(len(junction_ids))]
 
-    # Build adjacency list for distance computation
     adj = _build_adjacency_list(len(junction_ids), edge_senders, edge_receivers)
 
     # Find tank-connected, pump-outlet, and valve-outlet junctions
@@ -238,7 +229,6 @@ def main(argv: List[str] | None = None) -> None:
     dist_pump_max = max(dist_to_pump) if dist_to_pump else 1
     dist_valve_max = max(dist_to_valve) if dist_to_valve else 1
 
-    # Normalized node attributes
     node_attr: List[List[float]] = []
     for i, jid in enumerate(junction_ids):
         elev = elevations[i]
@@ -269,7 +259,7 @@ def main(argv: List[str] | None = None) -> None:
         ])
 
     # Build extended edge_attr with computed features
-    # [length, diameter, roughness, is_pipe, is_pump, is_valve, head_loss_coef_norm, elev_diff_norm]
+    # [length_norm, diameter_norm, roughness_norm, is_pipe, is_pump, is_valve, head_loss_coef_norm, elev_diff_norm]
     edge_attr_extended: List[List[float]] = []
 
     # First pass: compute all head loss coefficients for normalization
@@ -285,7 +275,9 @@ def main(argv: List[str] | None = None) -> None:
     # Normalize elevation difference to [-1, 1]
     elev_diff_absmax = max(abs(e) for e in elev_diffs) if elev_diffs else 1.0
 
-    # Build extended edge attributes
+    # Scale length/diameter/roughness to [0, 1]: raw (length up to ~2e4) they swamp the GNN messages
+    raw_max = [max((a[k] for a in edge_attr), default=0.0) for k in range(3)]
+
     for i, attr in enumerate(edge_attr):
         etype = edge_type[i]
         is_pipe = 1.0 if etype == 0 else 0.0
@@ -299,9 +291,9 @@ def main(argv: List[str] | None = None) -> None:
         elev_diff_norm = elev_diffs[i] / (elev_diff_absmax + 1e-8)
 
         edge_attr_extended.append([
-            attr[0],  # length (raw, for reference)
-            attr[1],  # diameter (raw)
-            attr[2],  # roughness (raw)
+            round(attr[0] / (raw_max[0] + 1e-8), 6),  # length_norm
+            round(attr[1] / (raw_max[1] + 1e-8), 6),  # diameter_norm
+            round(attr[2] / (raw_max[2] + 1e-8), 6),  # roughness_norm
             is_pipe,
             is_pump,
             is_valve,
@@ -319,7 +311,6 @@ def main(argv: List[str] | None = None) -> None:
     critical_mask = [bool(i in critical_indices) for i in range(len(junction_ids))]
 
     spec: Dict[str, Any] = {
-        "version": 6,  # schema 6 carries critical_mask
         "nodes": {
             "node_ids": junction_ids,
             "n_nodes": int(len(junction_ids)),
@@ -360,9 +351,9 @@ def main(argv: List[str] | None = None) -> None:
             "edge_type": edge_type,
             "edge_ids": edge_ids,
             "edge_attr_names": [
-                "length",
-                "diameter",
-                "roughness",
+                "length_norm",
+                "diameter_norm",
+                "roughness_norm",
                 "is_pipe",
                 "is_pump",
                 "is_valve",
@@ -370,6 +361,7 @@ def main(argv: List[str] | None = None) -> None:
                 "elev_diff_norm",  # -1 = steep downhill, +1 = steep uphill
             ],
             "edge_attr": edge_attr_extended,
+            "edge_attr_raw_max": {"length": raw_max[0], "diameter": raw_max[1], "roughness": raw_max[2]},
             "edge_type_map": {"pipe": 0, "pump": 1, "valve": 2},
             "bidirectional": True,
         },
@@ -384,7 +376,7 @@ def main(argv: List[str] | None = None) -> None:
     print(f"      - elevation_norm, base_demand_norm, degree_norm")
     print(f"      - proximity_to_tank, proximity_to_pump, proximity_to_valve, is_customer")
     print(f"    edge_attr (8 features):")
-    print(f"      - length, diameter, roughness")
+    print(f"      - length_norm, diameter_norm, roughness_norm")
     print(f"      - is_pipe, is_pump, is_valve")
     print(f"      - head_loss_coef_norm, elev_diff_norm")
     print(f"    elevation range: [{elev_min:.2f}, {elev_max:.2f}] m")

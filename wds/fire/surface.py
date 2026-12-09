@@ -11,7 +11,7 @@ Behave library (``scripts/validation/behave_reference/``).
 Internally everything is in Behave's base units (ft, lb, Btu, min); the public
 function takes and returns SI.
 
-Scope, all as in Behave's defaults: the wind limit is OFF (Andrews et al. 2013);
+Scope, all as in Behave's defaults: the wind limit is off (Andrews et al. 2013);
 the wind adjustment factor is the unsheltered one (no canopy) unless given; the
 fire shape is Anderson's (1983) length-to-width ratio, capped at 8.
 """

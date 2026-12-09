@@ -24,7 +24,7 @@ def _make_env(**kw):
     return core_env(
         "morganfield",
         service_pressure_min_m=20.0,
-        initial_actuation_mode="max", initial_tank_mode="full",
+        initial_tank_mode="full",
         step_penalty_clip=30.0, **kw,
     )
 
@@ -33,7 +33,7 @@ def _trajectory(env, scenario, n_steps=4):
     env.reset_with_scenario(scenario)
     out = []
     for _ in range(n_steps):
-        obs, r, done, mask, info = env.step(0)
+        obs, r, done, info = env.step()
         # obs too: on morganfield a base-demand leak moves no reward or min-pressure
         # bit (the binding node is regulated) but shifts the pressure observation
         out.append((float(r),
@@ -47,7 +47,7 @@ def _trajectory(env, scenario, n_steps=4):
 
 
 def test_reuse_engages_and_leaks_nothing():
-    if not Path("data/networks/morganfield/specs/action_catalog.json").exists():
+    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
         pytest.skip("morganfield specs not generated")
     # Reference: a FRESH env runs scenario B directly.
     fresh = _make_env()
@@ -79,7 +79,7 @@ def test_reuse_engages_and_leaks_nothing():
 
 
 def test_signature_change_forces_rebuild():
-    if not Path("data/networks/morganfield/specs/action_catalog.json").exists():
+    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
         pytest.skip("morganfield specs not generated")
     env = _make_env()
     try:
@@ -98,7 +98,7 @@ def test_actuator_writes_do_not_leak_across_reuse():
     because hold never writes. Drive every actuator to a non-hold level for a
     full episode, then verify a reused reset reproduces a FRESH env's hold
     trajectory bit-for-bit."""
-    if not Path("data/networks/morganfield/specs/action_catalog.json").exists():
+    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
         pytest.skip("morganfield specs not generated")
     fresh = _make_env()
     try:
@@ -116,7 +116,7 @@ def test_actuator_writes_do_not_leak_across_reuse():
                       for k in range(cat.n_actuators)])
         for _ in range(4):
             decode_and_apply(a, cat, env)
-            out = env.step(0)
+            out = env.step()
             if out[2]:
                 break
         got = _trajectory(env, _scenario("B", 3.0))

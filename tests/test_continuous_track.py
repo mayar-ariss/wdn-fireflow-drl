@@ -57,16 +57,18 @@ def test_spec_is_well_formed_and_contains_the_design(net):
 
 @pytest.mark.parametrize("net", NETS)
 def test_spec_excludes_isolators_and_matches_the_screened_catalog(net):
-    """The continuous space inherits the v11 catalog's empirical exclusions."""
-    from wds.envs.catalog import MultiDiscreteActionCatalog
+    """The continuous space is the screened catalog's PRV heads (pumps dropped),
+    so it inherits the catalog's empirical exclusions."""
+    from wds.envs.catalog import ACTUATOR_TYPE_PUMP, MultiDiscreteActionCatalog
 
-    cat_p = ROOT / "data" / "networks" / net / "specs" / "multi_discrete_v11" / "action_catalog_md.json"
+    cat_p = ROOT / "data" / "networks" / net / "specs" / "multi_discrete" / "action_catalog_md.json"
     if not cat_p.exists():
-        pytest.skip("v11 catalog not built")
+        pytest.skip("multi_discrete catalog not built")
     cat = MultiDiscreteActionCatalog.from_json(str(cat_p))
     s = _spec(net)
-    assert list(s.actuator_ids) == list(cat.actuator_ids)
-    assert np.array_equal(s.actuator_types, np.asarray(cat.actuator_types))
+    prv = np.asarray(cat.actuator_types) != ACTUATOR_TYPE_PUMP
+    assert list(s.actuator_ids) == [a for a, k in zip(cat.actuator_ids, prv) if k]
+    assert not s.is_pump.any()
 
     spec_yaml = ROOT / "data" / "networks" / net / "actuator_spec.yaml"
     import yaml
@@ -97,8 +99,12 @@ def test_obs_map_declares_exactly_the_wrapper_features(net):
                       .read_text(encoding="utf-8"))
     aug = json.loads((d / "observation_map.json").read_text(encoding="utf-8"))
     s = _spec(net)
-    assert aug["obs_dim"] == base["obs_dim"] + s.n + 1
+    added = [sg for sg in aug["segments"] if sg["start"] >= base["obs_dim"]]
+    assert [sg["name"] for sg in added] == [
+        "actuator_delta", "fire_active", "tank_state", "fire_phase", "prv_regime"]
+    assert aug["obs_dim"] == base["obs_dim"] + sum(sg["length"] for sg in added)
     segs = {sg["name"]: sg for sg in aug["segments"]}
+    assert segs["prv_regime"]["meta"]["ids"] == list(s.actuator_ids)
     assert segs["actuator_delta"]["length"] == s.n
     assert segs["actuator_delta"]["start"] == base["obs_dim"]
     assert segs["fire_active"]["length"] == 1
@@ -255,7 +261,7 @@ def test_env_hold_is_a_noop_and_rate_limit_binds():
     from wds.envs.continuous import make_continuous_env
 
     net = "morganfield"
-    cfg_p = ROOT / "data" / "networks" / net / "configs" / "c1_mlp_cont.yaml"
+    cfg_p = ROOT / "data" / "networks" / net / "configs" / "h1_prv_hinge.yaml"
     if not cfg_p.exists():
         pytest.skip("continuous config not built")
     cfg = load_config(cfg_p)
@@ -313,7 +319,7 @@ def test_env_action_out_of_range_is_clipped_not_rejected():
     from scripts.common import load_config
     from wds.envs.continuous import make_continuous_env
 
-    cfg_p = ROOT / "data" / "networks" / "morganfield" / "configs" / "c1_mlp_cont.yaml"
+    cfg_p = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_prv_hinge.yaml"
     if not cfg_p.exists():
         pytest.skip("continuous config not built")
     cfg = load_config(cfg_p)

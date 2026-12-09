@@ -9,11 +9,10 @@ run:
   name: morganfield_h1_bar
   output_dir: runs/morganfield
 env: !include env_hinge.yaml
-scenarios: !include scenarios.yaml
 algorithm: ppo
 action_space:
   type: multi_discrete
-  catalog_path: data/networks/morganfield/specs/multi_discrete_v11/action_catalog_md.json
+  catalog_path: data/networks/morganfield/specs/multi_discrete/action_catalog_md.json
 ppo:
   clip_epsilon: 0.2
   vf_coef: 0.5

@@ -1,101 +1,27 @@
 """Animated network state over the demand cycle: pressures, actuators, demand.
 
 One GIF per network, in the visual language of ``../salhab_tunable`` (via
-``figures/common.py``): navy pipes, black square sources, and a sequential
-viridis pressure ramp running from the service-band floor to the cap.
-
-Layout, left to right::
+``figures/common.py``). Layout, left to right::
 
     MAP                          | DEMAND       total system demand vs time
       pipes + junctions          | BAND         min / median / max pressure
       coloured by pressure,      |              against the [floor, cap] band
       actuators overlaid         | ACTUATORS    what each device is doing
 
-Why the node ramp is SEQUENTIAL over the band
----------------------------------------------
-``figures.common.floor_anchored_norm`` is diverging and symmetric about the floor,
-which is right for the BARE field in Figure 1 where nodes sit far below it. It is
-wrong here for two reasons. A verified design never goes below the floor, so half a
-diverging map is dead. And the quantity being shown is one-sided — metres held ABOVE
-the floor — the design's excess pressure.
+Node pressure uses a sequential viridis ramp from the floor to the cap, not the
+diverging ``floor_anchored_norm`` of Figure 1: a verified design never goes below the
+floor, so half a diverging map would be dead, and red and blue stay free for devices.
+Dark is on the floor (the target), bright is wasted head, crimson is a band breach.
 
-So the ramp runs sequentially from the floor to the cap:
+Actuator glyphs follow ``figures/common.py``: icon shape is the device class, size is
+installed head capacity, and fill intensity is the flow passing now as a fraction of
+the device's own peak. Flow, not head, because a PRV pins its outlet head, so head
+would sit near full on every glyph. A device that is not regulating (a valve EPANET
+does not report Active, or a Closed pump) is drawn at the pale floor of its ramp.
+The regime lives in the fill; the glyph edge is neutral and carries no information.
 
-    dark      AT the floor         — the operating target
-    bright    at the 55 m cap      — headroom being thrown away
-    crimson   outside the band     — illegal, and drawn as an alarm, not a shade
-
-Sequential also keeps red and blue free for the DEVICES, which is exactly why
-``../salhab_tunable``'s Fig. S4 pairs its Reds/Blues actuator glyphs with a
-sequential viridis pressure field rather than a diverging one. Dark is good, and it
-is good in a way that is literally the objective function; the shaded wedge in the
-middle-right panel is the same wasted head plotted against time.
-
-Actuator glyphs — the ../salhab_tunable device convention
----------------------------------------------------------
-Taken from that repo's ``src/cl_wdn/plotting.py``, the source of the actuator
-encoding in its Supplementary Fig. S4 (activity keyframes) and main-text Figs. 3-4,
-and ported into ``figures/common.py`` so both repos draw devices the same way:
-
-* **the icon SHAPE carries the device class** — the P&ID centrifugal-pump body for a
-  pump, the bowtie for a valve, from ``figures/assets/{pump,TCV}.svg``;
-* **size is installed CAPACITY** — the head the device is sized to move — fixed for
-  the whole cycle;
-* **colour intensity is what the device is doing NOW**, as a fraction of its own
-  peak, along the class ramp — truncated ``Reds`` for pumps, truncated ``Blues`` for
-  valves, held away from white so the faintest device stays visible and below navy so
-  a strong valve never reads as a source square;
-* **every mapping carries its own colorbar**, one per class, stacked pump-above-valve.
-
-The one place this departs from that repo is WHICH quantity the intensity carries,
-and the departure is forced by the design rather than chosen. There, the sizing field
-modulates head, so head gain/loss is both the capacity and the output and the ratio
-moves. Here head is the variable the design HOLDS: a PRV pins its outlet head — that
-identity is what the design is built on. Across the day every device's head stays
-close to its own maximum, so an intensity mapped from head would sit pinned near full
-on every glyph, every frame, and show nothing at all.
-
-What moves is THROUGHPUT, tracking the demand pattern. So
-the intensity is the flow each device is passing as a fraction of its own peak over
-the cycle. Head is the bottom-right panel, where its flatness is the point.
-
-Two additions this package needs and that repo does not have. Where one host pipe
-carries both a pump and a valve the two icons are offset in opposite directions along
-the pipe, exactly as Fig. S4 does for its dual-role edges. And a device that is NOT
-REGULATING is pinned to the pale FLOOR of its own class ramp — very light blue for a
-valve, very light red for a pump — whatever flow it happens to be passing. EPANET
-calls a valve Active only while it is holding its setpoint; Open (out of authority)
-and Closed (a removed pipe wearing a valve's name) are both "not regulating", and
-both read as an absent device rather than a working one. A pump is paled only
-when it is Closed, since a pump has no Active state to lose. That distinction is
-invisible in the pressure statistics, so it is drawn.
-
-The regime lives in the FILL, never on the glyph EDGE: an alarm colour on a device
-that is merely idle reads as a fault, and on this figure red means a BAND BREACH and
-nothing else. The outline is neutral on every glyph and carries no information.
-
-Sources — a reservoir is not a tank
------------------------------------
-``../salhab_tunable`` draws every source the same way because its array ``Network``
-has only one kind. EPANET has two, and they are not the same object:
-
-* a **RESERVOIR** is an infinite head at a fixed grade. It has no state — it cannot
-  run down and it cannot fill — so it stays the solid black square that repo uses.
-  Beware the naming: classify by node type, never by name — a source *called*
-  ``T-*`` can be a RESERVOIR, and then it draws as a square like any other.
-* a **TANK** is finite storage, and its level is the only node quantity on this
-  figure that integrates the whole day instead of reporting an instant. It is drawn
-  as a **capsule** — the stadium a ground storage tank actually is in elevation —
-  filled in the same black to its current level. For a cylinder the stored volume is
-  proportional to level, so the fill reads linearly as volume; ``min_level`` is
-  empty and ``max_level`` is full, i.e. the fill is the fraction of USABLE storage
-  rather than of the shell.
-
-morganfield has three tanks (T-1/T-2/T-3); the day starts with all three full.
-
-Static setpoints do not mean static devices: a PRV holds its outlet pressure flat
-while its dissipation swings with demand, and that is what the bottom-right panel
-plots, on the same two class colours.
+A reservoir (fixed head) is a black square. A tank is a capsule filled to its level,
+from ``min_level`` (empty) to ``max_level`` (full). Classify by node type, not name.
 
 Run::
 
@@ -131,17 +57,7 @@ from matplotlib.colors import Normalize
 
 STATUS_CLOSED, STATUS_OPEN, STATUS_ACTIVE = 0, 1, 2
 
-# Glyph encoding: ../salhab_tunable's, via figures.common (see the module docstring).
-# Marker SIZE is the device's installed capacity, fixed all cycle; marker OPACITY
-# along the class ramp is what it is doing right now as a fraction of that capacity.
-# An idle device stays faintly visible rather than vanishing, so the eye tracks the
-# same device all the way through.
-#
-# The class colours are that repo's truncated Reds/Blues rather than this repo's
-# Okabe-Ito pair. They can collide with the node ramp — the nodes here are
-# viridis — so the glyphs are lifted off it: they carry the SVG device shapes, a
-# drawn edge, and a size no junction marker reaches, and the map's own colorbar sits
-# on the opposite side from theirs.
+# Glyph area range: no junction marker reaches it, so glyphs stand off the viridis nodes.
 S_MIN, S_MAX = 60.0, 340.0
 
 TANK_W_FRAC, TANK_H_FRAC = 0.021, 0.036
@@ -179,9 +95,7 @@ GIF holds exactly 288 distinct frames that loop without a stutter.
 def _capsule(x, y, w, h, n=24):
     """Stadium outline centred on ``(x, y)``: a rectangle capped by two semicircles.
 
-    The shape a ground storage tank actually is in elevation, and the shape a fill
-    can be read off linearly — for a cylinder the stored volume is proportional to
-    level, so a half-full capsule is half the usable volume.
+    For a cylinder volume is proportional to level, so the fill reads linearly.
     """
     r = w / 2.0
     hh = max(h / 2.0 - r, 0.0)
@@ -202,11 +116,8 @@ def _capsule_marker():
 def _regulating(kind, status):
     """Is the device exercising its authority at this step?
 
-    EPANET reports a valve Active only while it is holding its setpoint; Open means
-    the inlet head fell below it and Closed means it is passing nothing at all. A
-    pump has no Active state — it is running or it is shut — so only Closed idles it.
-    A missing status column is read as working, so a model without one draws every
-    device as regulating.
+    A valve regulates only while EPANET reports it Active; a pump only while it is
+    not Closed. A missing status (NaN) counts as regulating.
     """
     if not np.isfinite(status):
         return True
@@ -238,20 +149,17 @@ def collect(network: str):
 
     wn = wntr.network.WaterNetworkModel(str(model))
     wn.options.hydraulic.demand_model = "DD"
-    # One day: that is all the demand there is (288 pattern points at 300 s), and it
-    # is the window the design is scored on — from t=0, tanks full.
+    # One day (288 steps at 300 s): the scored window, from t=0 with tanks full.
     res = run(wn, hours=24.0)
 
     rj = real_junctions(wn)
     n_all = res.node["pressure"].shape[0]
-    # The day drawn starts at t=0, the DEFINED initial condition: tanks full (the
-    # shipped .inp carries ``init_level = max_level``), so the storage capsules start
-    # full rather than part-way through some earlier day.
+    # t=0 is the defined initial state: the .inp sets ``init_level = max_level``.
     sl = slice(0, DAY_STEPS + 1)
     P = pressures(res, rj)[sl]                            # (steps, nodes)
 
-    # THE CONTRACT BAND, scored by the env from configs/env.yaml ([25, 55]).
-    _e = yaml.safe_load((d / "configs" / "env.yaml").read_text())
+    # The contract band the env scores, from configs/env_hinge.yaml ([25, 55] m).
+    _e = yaml.safe_load((d / "configs" / "env_hinge.yaml").read_text())
     floor = float(_e["service_pressure_min_m"])
     cap = float(_e["service_pressure_max_m"])
 
@@ -273,10 +181,7 @@ def collect(network: str):
         if a and b and valid_mask(np.array([a, b])).all():
             segs.append([a, b])
 
-    # A RESERVOIR is an infinite head — it has no state to draw, so it stays a
-    # solid square. A TANK is finite storage whose level is the one node quantity
-    # in this figure that integrates the whole day rather than reporting an
-    # instant, so it gets a capsule drawn at its current fill.
+    # Reservoirs draw as squares, tanks as capsules (see the module docstring).
     resv = []
     for r in wn.reservoir_name_list:
         c = wn.get_node(r).coordinates
@@ -289,11 +194,8 @@ def collect(network: str):
         c = T.coordinates
         if not (c and valid_mask(np.array([c])).all()):
             continue
-        # wntr reports a tank's "pressure" as head minus elevation, i.e. the water
-        # LEVEL above its own floor — verified against init_level on all three
-        # morganfield tanks. Fill is the fraction of USABLE storage, so an empty
-        # capsule means the tank is at min_level and has nothing left to give,
-        # not that it is physically dry.
+        # wntr's tank "pressure" is head minus elevation, i.e. the water level.
+        # Fill is the usable fraction: empty means min_level, not physically dry.
         level = _series(res, "node", "pressure", t)
         level = level[sl] if level is not None else np.full(P.shape[0], np.nan)
         lo, hi = float(T.min_level), float(T.max_level)
@@ -326,11 +228,9 @@ def collect(network: str):
         status = status[sl] if status is not None else np.full(P.shape[0], np.nan)
         flow = _series(res, "link", "flowrate", e["id"])
         flow = (flow[sl] * 1000.0) if flow is not None else np.zeros(P.shape[0])
-        # A pump ADDS head, a valve DISSIPATES it: one signed "activation".
+        # A pump adds head, a valve dissipates it: one signed "activation".
         act = (head_v - head_u) if e["type"] == "pump" else (head_u - head_v)
-        # Across a CLOSED valve the two sides are hydraulically decoupled, so the
-        # head difference is not a dissipation at all — morganfield's isolators
-        # read -72 m that way. Blank those steps instead of plotting a fiction.
+        # Across a closed valve the sides are decoupled, so the difference is blanked.
         act = np.where(status == STATUS_CLOSED, np.nan, act)
         acts.append({
             "id": e["id"],
@@ -366,8 +266,7 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
     n_steps = P.shape[0]
     hours = np.arange(n_steps) * 5.0 / 60.0
     frames = list(range(0, n_steps, stride))
-    # The block closes the cycle: its last sample is 24:00, which IS 00:00. Keeping
-    # both makes the loop stutter on a repeated frame, so the wrap is dropped.
+    # 24:00 is 00:00: drop the wrap sample so the loop does not stutter.
     if len(frames) > 1 and abs(float(hours[frames[-1]]) - 24.0) < 1e-9:
         frames.pop()
 
@@ -392,10 +291,8 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
     plt.rcParams.update({"font.size": 10, "font.family": "serif",
                          "mathtext.fontset": "cm", "axes.linewidth": 0.8})
     fig = plt.figure(figsize=(13.2, 7.0), dpi=dpi)
-    # left=0.075 reserves a GUTTER for the two flow colorbars. Inset INTO the map
-    # panel they would sit on top of the network wherever it reaches the left edge.
-    # wspace=0.24 keeps the pressure colorbar and its floor label clear of both the
-    # map and the right-hand column; bottom=0.105 leaves room for the footer.
+    # left reserves a gutter for the flow colorbars, so they do not cover the map;
+    # wspace clears the pressure colorbar label, bottom leaves room for the footer.
     gs = fig.add_gridspec(3, 2, width_ratios=[1.35, 1.0],
                           hspace=0.46, wspace=0.24,
                           left=0.075, right=0.925, top=0.90, bottom=0.135)
@@ -410,17 +307,8 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
     if basemap:
         ext = square_extent(C[:, 0], C[:, 1])
     else:
-        # Fill the panel: a square extent leaves a wide network floating in space.
-        # 7 %, not 4 %: node markers and actuator glyphs have PIXEL size, so a node
-        # sitting exactly on the data limit is drawn half outside the axes and reads
-        # as a cropped network.
-        # Extent from EVERYTHING DRAWN, not just the scored junctions.
-        #
-        # ``C`` holds the real J-* coordinates, but the LineCollection draws every
-        # pipe — including the ones running out to reservoirs, tanks and the KYPIPE
-        # assembly nodes, which sit OUTSIDE the J-* hull. Sizing the axes to C alone
-        # clips those: morganfield's northern transmission spur runs to a node
-        # beyond the junction bounding box and would be cut off at the panel edge.
+        # Fit everything drawn, not just C: pipes run to sources beyond the J-* hull.
+        # 7 % pad because markers have pixel size and would be cut at the data limit.
         _pts = [C]
         if segs:
             _pts.append(np.asarray([p for seg in segs for p in seg], dtype=float))
@@ -444,7 +332,7 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
     for s in ax_map.spines.values():
         s.set_visible(False)
 
-    # Sequential across the band: dark IS the target. See module docstring.
+    # Sequential across the band: dark is the target (see the module docstring).
     import matplotlib as _mpl
     norm = Normalize(vmin=floor, vmax=cap)
     cmap = _mpl.colormaps[NODE_CMAP].with_extremes(under=OUT_OF_BAND,
@@ -454,17 +342,13 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
     ns = 12.0 if n_nodes > 400 else (28.0 if n_nodes > 100 else 70.0)
     nodes = ax_map.scatter(C[:, 0], C[:, 1], c=P[0], cmap=cmap, norm=norm,
                            s=ns, linewidths=0.3, edgecolors="0.25", zorder=3)
-    # The node currently closest to the floor is named in the title bar ("tightest:
-    # J-xx at +y m over floor"), never ringed on the map: red is reserved for a BAND
-    # BREACH on this figure, and a ring drawn in the alarm colour around a junction
-    # that is merely the lowest LEGAL one reads as a violation.
+    # The tightest node is named in the title, not ringed: red means a band breach.
     if len(resv):
         ax_map.scatter(resv[:, 0], resv[:, 1], marker="s", s=64,
                        facecolor=SOURCE_COLOR, edgecolor="w", linewidths=0.7,
                        zorder=5)
 
-    # Tank capsules. Sized in DATA units off the x-extent, which is safe because
-    # ax_map is equal-aspect, so the capsule keeps its shape at any zoom.
+    # Tank capsules, sized in data units: safe because ax_map is equal-aspect.
     tanks = data["tanks"]
     tank_fills = []
     if len(tank_xy):
@@ -476,8 +360,7 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
             shell = Polygon(_capsule(tx, ty, tw, th), closed=True, facecolor="w",
                             edgecolor=SOURCE_COLOR, linewidth=0.9, zorder=5)
             ax_map.add_patch(shell)
-            # Same ink as a reservoir square: black IS the water. What the capsule
-            # adds is how much of it is left.
+            # Black is the water, as in the reservoir square; height is what is left.
             water = Rectangle((tx - tw / 2.0, ty - th / 2.0), tw, 0.0,
                               facecolor=SOURCE_COLOR, edgecolor="none", zorder=5.1)
             water.set_clip_path(shell)
@@ -489,11 +372,8 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
     cb.set_label("gauge pressure [m]  ·  dark = on the floor, bright = head wasted",
                  fontsize=7)
     cb.ax.tick_params(labelsize=7)
-    # The floor annotation idiom from salhab_tunable: colorbar axes are in DATA
-    # units, so the level can be drawn directly and labelled off the y-transform.
-    # The ramp BEGINS at the floor, so the label goes at the bottom of the bar
-    # and the shared service-band floor P_MIN is named only when the config's
-    # floor differs from it.
+    # Colorbar axes are in data units, so the floor is labelled at its own level.
+    # P_MIN is named only when the config's floor differs from it.
     note = (f"{floor:g} m floor " if abs(floor - P_MIN) <= 1e-6
             else f"{floor:g} m floor\n(band floor {P_MIN:g}) ")
     cb.ax.text(-0.9, floor, note, fontsize=6.0, va="center", ha="right",
@@ -503,20 +383,15 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
     # ---- actuator glyphs (../salhab_tunable convention) -----------------
     pump_i = [i for i, a in enumerate(acts) if a["kind"] == "pump"]
     valve_i = [i for i, a in enumerate(acts) if a["kind"] != "pump"]
-    # Capacity = the largest head this device is sized to move, which is what its SIZE
-    # encodes for the whole animation.
+    # Capacity (glyph size) = the largest head the device moves over the day.
     caps = np.array([np.nanmax(np.abs(a["activation"])) if
                      np.any(np.isfinite(a["activation"])) else 0.0 for a in acts])
     cap_max = float(np.nanmax(caps)) if len(caps) else 1.0
-    # Throughput drives the colour intensity frame by frame. It is normalised per
-    # device against its OWN peak, so each one uses the full ramp across the day
-    # rather than being flattened by whichever station happens to be the largest.
+    # Intensity is flow over each device's own peak, so small devices span the ramp too.
     duty = np.array([float(np.nanmax(np.abs(a["flow"]))) if len(a["flow"]) else 0.0
                      for a in acts])
 
-    # A host pipe carrying BOTH a pump and a valve would stack them at one midpoint,
-    # so they are pushed apart along the pipe — Fig. S4's treatment of its dual-role
-    # edges.
+    # A pump and valve on one host pipe would stack at its midpoint, so push them apart.
     if act_xy is not None and len(acts):
         by_host = {}
         for i, a in enumerate(acts):
@@ -531,8 +406,7 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
                 act_xy[i] = act_xy[i] + sign * DUAL_ROLE_OFFSET * vec
 
     glyphs, gidx = {}, {}
-    # The valve sits UNDER the pump, as in Fig. S4: on a dual-role host the pump is
-    # the device doing the work the eye should land on first.
+    # Valve under pump, as in Fig. S4: on a shared host the pump should read first.
     if act_xy is not None and len(valve_i):
         glyphs["valve"] = ax_map.scatter(
             act_xy[valve_i, 0], act_xy[valve_i, 1], marker=icon_marker("TCV.svg"),
@@ -547,14 +421,9 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
             edgecolor=GLYPH_EDGE, linewidths=GLYPH_EDGE_LW, zorder=8)
         gidx["pump"] = pump_i
 
-    # One colorbar per device class, stacked pump above valve, each showing the ramp
-    # the icons actually render as. A mapping gets a colorbar; these are the mappings.
-    # FIGURE axes in the left gutter the gridspec reserves, not insets into the map:
-    # inset bars are drawn ON TOP of the network wherever it reaches the panel's left
-    # edge. Ticks and label go to the RIGHT of each bar so they read into the gutter's
-    # free space rather than off the figure. ``location`` has to be given at
-    # construction — setting the tick side afterwards is overridden by the colorbar's
-    # own layout.
+    # One colorbar per class in the left gutter (an inset would cover the map).
+    # ``location`` must be set at construction: the colorbar's layout overrides a
+    # tick side set afterwards.
     for key, color, y0 in (("pump", PUMP_COLOR, 0.56), ("valve", VALVE_COLOR, 0.16)):
         if key not in glyphs:
             continue
@@ -576,8 +445,7 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
                mec=GLYPH_EDGE, mew=GLYPH_EDGE_LW, ms=11, label="pump"),
         Line2D([], [], ls="none", marker=icon_marker("TCV.svg"), mfc=VALVE_COLOR,
                mec=GLYPH_EDGE, mew=GLYPH_EDGE_LW, ms=11, label="PRV"),
-        # The floor of the ramp is a STATE, not merely a low number, so it gets its
-        # own swatch: this is the exact fill an out-of-authority or shut device draws.
+        # The ramp floor is a state, so it gets a swatch: a non-regulating device's fill.
         Line2D([], [], ls="none", marker=icon_marker("TCV.svg"),
                mfc=glyph_rgba(VALVE_COLOR, [0.0])[0], mec=GLYPH_EDGE,
                mew=GLYPH_EDGE_LW, ms=11, label="not regulating"),
@@ -586,10 +454,7 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
           if len(tank_xy) else []),
     ], loc="upper right", fontsize=7, frameon=True, framealpha=0.9,
         borderpad=0.4, handletextpad=0.5, labelspacing=0.35)
-    # Figure coords, centred on the map's FINAL box (the colorbar has already stolen
-    # its space by now), and wrapped onto two lines. Centred on ax_map.transAxes at
-    # fontsize 7 this string is wider than the panel: it runs off the figure's left
-    # edge and under the right-hand column.
+    # Figure coords, centred on the map's final box: the string is wider than the map.
     _mp = ax_map.get_position()
     fig.text(_mp.x0 + _mp.width / 2.0, 0.055,
              "glyph size $\\propto$ head it is sized to move   ·   colour intensity "
@@ -610,9 +475,7 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
     # Light fill only: a heavy band between min and max fills the whole panel
     # and hides the very traces it is meant to frame.
     ax_bnd.fill_between(hours, pmin, pmax, color="#0072B2", alpha=0.10, lw=0)
-    # The wedge between the floor and the median IS the objective: head the network
-    # is holding and throwing away. Shading it makes the quantity being minimised
-    # the most visible thing in the panel.
+    # The floor-to-median wedge is the wasted head the objective minimises.
     ax_bnd.fill_between(hours, floor, pmed, color="#D55E00", alpha=0.13, lw=0,
                         label="wasted head")
     ax_bnd.plot(hours, pmax, color="#0072B2", lw=1.1, label="max")
@@ -634,18 +497,9 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
                   framealpha=0.85, borderpad=0.25, handlelength=1.2,
                   columnspacing=0.9)
 
-    # ---- actuator activation (MEDIANS, twin axes) ------------------------
-    # One median trace per DEVICE CLASS on its OWN axis, matching salhab_tunable's
-    # operating-point panel. The twin axis is the point, not decoration: on a shared
-    # scale spanning every device a PRV median's daily swing of a few metres is a flat
-    # line, and a pump median's centimetre swing is invisible either way. Each class is
-    # autoscaled to its own range so the shape reads.
-    #
-    # These are much flatter than salhab_tunable's schedule and that is the DESIGN,
-    # not the plot. That field re-sets every actuator at all 288 steps; this one is a
-    # fixed-setpoint zoned design — a PRV holds its outlet pressure, so what moves is
-    # the FLOW beneath the setting, not the setting.
-    # The residual swing is the flow-dependent part of the head each device moves.
+    # ---- actuator activation (medians, twin axes) ------------------------
+    # One median per class on its own axis: on a shared scale both swings look flat.
+    # Fixed setpoints keep them flat; the residual swing is flow-dependent head.
     n_shut = 0
     live = {"pump": [], "prv": []}
     for a in acts:
@@ -680,11 +534,8 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
             ax.tick_params(axis="y", labelsize=7, labelcolor=colour)
             lo, hi = float(np.nanmin(med)), float(np.nanmax(med))
             swing = hi - lo
-            # FLOOR the visible span. A fixed-setpoint design can have a genuinely
-            # zero swing, and autoscaling to that
-            # magnifies EPANET's convergence residual into what looks like structure.
-            # At least 1 m, or 4 % of the level, so flat reads as flat and a real swing
-            # still fills the panel.
+            # Span at least 1 m or 4 % of the level: autoscaling a zero swing would
+            # magnify EPANET's convergence residual into fake structure.
             span = max(swing, 1.0, 0.04 * abs(0.5 * (lo + hi)))
             mid = 0.5 * (lo + hi)
             ax.set_ylim(mid - 0.65 * span, mid + 0.65 * span)
@@ -738,9 +589,7 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
                 now, duty_i = a["flow"][k], duty[i]
                 f = (0.0 if (not np.isfinite(now) or duty_i <= 1e-12)
                      else float(np.clip(abs(now) / duty_i, 0.0, 1.0)))
-                # A device that is not regulating is drawn as an ABSENT device, not a
-                # working one. Intensity means "exercising its authority", and a PRV
-                # that has fallen out of authority is not, whatever flow it passes.
+                # A non-regulating device draws as absent, whatever flow it passes.
                 frac.append(f if _regulating(a["kind"], a["status"][k]) else 0.0)
             glyphs[key].set_facecolor(glyph_rgba(colour, frac))
         for tk, (water, th_) in zip(tanks, tank_fills):
@@ -770,7 +619,7 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
 
 
 def main() -> int:
-    from scripts.common import NETWORKS
+    from wds.paths import NETWORKS
 
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-n", "--network", action="append", choices=sorted(NETWORKS))

@@ -1,24 +1,13 @@
-"""Per-scenario do-nothing baselines + rescuable labels over a TRAIN corpus.
+"""Per-scenario do-nothing baselines + rescuable labels over a train corpus.
 
-Two sweeps, both with reset reuse (ENinitH(10) re-initialises link flows on
-every reset):
+  1. Do-nothing over every train scenario -> ``dn_return``.
+  2. A static posture arm (PRVs at design+delta, pumps 1.0, one write at t=0)
+     over the do-nothing deaths -> ``rescuable`` (do-nothing died and the
+     posture ran the full horizon), used for the trainers' oversampling.
 
-  1. DO-NOTHING over every train scenario -> ``scenario_baselines.json``
-     ({scenario_id: episode_return}) -- the scenario-baseline conditioning
-     feature appended to the observation, and the per-scenario control
-     variate the paired evaluation uses.
-  2. A static POSTURE arm (PRVs at design+delta via the v11 catalog, pumps
-     1.0, one write at t=0 -- baselines bypass the advisory mask) over the
-     scenarios where do-nothing DIED -> ``rescuable`` labels for the trainers'
-     oversampling (rescuable := do-nothing died early AND the posture ran
-     the full horizon).
-
-Tier per scenario comes from its own ``fire.metadata.tier``. Output
-lands NEXT TO the corpus (``<root>/train/scenario_baselines.json`` and
-``scenario_labels.json``) so a corpus and its labels travel together.
-
-Budget: ~5000 do-nothing episodes + deaths-only posture episodes per network;
-roughly an hour per network at 4 workers. Run once per corpus generation.
+Writes ``<root>/train/scenario_labels.json`` next to the corpus so they travel
+together, stamped with the corpus hash: the trainers refuse labels of another
+corpus. Roughly an hour per network at 4 workers; run once per corpus.
 """
 from __future__ import annotations
 
@@ -39,7 +28,7 @@ DEFAULT_POSTURE_DELTA = {"morganfield": -5.0}
 
 def _load_cfg(network: str):
     from config_loader import load_config
-    return load_config(f"data/networks/{network}/configs/1_mlp_ppo_small_md.yaml")
+    return load_config(f"data/networks/{network}/configs/h1_bar.yaml")
 
 
 def _posture_action(catalog, network: str, delta: float):
@@ -73,7 +62,7 @@ def _worker(args):
 
     cfg = _load_cfg(network)
     catalog = MultiDiscreteActionCatalog.from_json(
-        str(ROOT / "data/networks" / network / "specs/multi_discrete_v11/action_catalog_md.json"))
+        str(ROOT / "data/networks" / network / "specs/multi_discrete/action_catalog_md.json"))
     env = make_env(cfg, catalog=catalog)
     action = (np.zeros(catalog.n_actuators, dtype=np.int64) if arm == "do_nothing"
               else _posture_action(catalog, network, delta))
@@ -133,7 +122,6 @@ def main():
     print(f"  do-nothing deaths: {len(deaths)}")
     posture = sweep(net, "posture", delta, deaths, args.workers) if deaths else {}
 
-    baselines = {sid: r["return"] for sid, r in dn.items()}
     labels = {}
     for s in scenarios:
         sid = s["scenario_id"]
@@ -146,12 +134,13 @@ def main():
             "rescuable": bool(p and not p["died"]),
             "posture_return": p["return"] if p else None,
         }
-    (root / "train" / "scenario_baselines.json").write_text(json.dumps(baselines))
-    (root / "train" / "scenario_labels.json").write_text(json.dumps(labels))
+    from wds.scenarios.library import scenario_list_hash
+    (root / "train" / "scenario_labels.json").write_text(
+        json.dumps({"corpus_hash": scenario_list_hash(scenarios), "scenarios": labels}))
     n_resc = sum(1 for v in labels.values() if v["rescuable"])
     n_t3 = sum(1 for v in labels.values() if v["tier"] == 3)
     print(f"  labels: {len(deaths)} deaths, {n_resc} rescuable at {delta:+.1f} m, {n_t3} tier-3")
-    print(f"OK {net}: wrote scenario_baselines.json + scenario_labels.json under {root/'train'}")
+    print(f"OK {net}: wrote scenario_labels.json under {root/'train'}")
 
 
 if __name__ == "__main__":

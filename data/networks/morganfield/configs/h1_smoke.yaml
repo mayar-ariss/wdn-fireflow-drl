@@ -25,15 +25,13 @@ run:
 
 env: !include env_hinge.yaml
 
-scenarios: !include scenarios.yaml
-
 algorithm: ppo
 
 action_space:
   type: continuous
-  spec_dir: data/networks/morganfield/specs/continuous_v2
-  continuous_spec: data/networks/morganfield/specs/continuous_v2/action_spec_cont.json
-  catalog_path: data/networks/morganfield/specs/multi_discrete_v11/action_catalog_md.json
+  spec_dir: data/networks/morganfield/specs/continuous
+  continuous_spec: data/networks/morganfield/specs/continuous/action_spec_cont.json
+  catalog_path: data/networks/morganfield/specs/multi_discrete/action_catalog_md.json
   extra_features: true
 
 # Winnable-distribution sampling. `exclude_conveyance_limited` is set

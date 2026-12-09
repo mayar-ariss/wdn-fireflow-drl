@@ -1,29 +1,14 @@
 #!/usr/bin/env python3
 """Optimiser-health audit of completed PPO runs, from ``logs/metrics.jsonl``.
 
-WHY THIS EXISTS. A run can peak and then decay, with the peak landing anywhere
-in training, so reading the final return scores a run on its worst moment. The
-table separates three candidate causes:
+A run can peak and then decay, so the final return scores it on its worst
+moment. The table separates entropy collapse (``ent_final < 0.5 x ent_peak``;
+UP marks a run that got more exploratory), critic failure
+(``explained_variance`` pre/post peak) and a saturated trust region
+(``clip_fraction`` median above 0.20, ``approx_kl``, KL-guard stops).
 
-  * entropy collapse: ``ent_final < 0.5 x ent_peak`` together with a decay
-    (``--mechanism`` prints both; UP marks a run that got MORE exploratory).
-  * critic failure: ``explained_variance`` before and after the peak
-    (``--mechanism``); if it improves, the value function is the healthy part.
-  * a SATURATED TRUST REGION: ``clip_fraction`` medians above a healthy
-    0.10-0.20, ``approx_kl`` against ``target_kl``, and how often the KL guard
-    stops an update.
-
-The usual driver is the return distribution, not exploration: a live step pays
-a bounded income while an early death pays the absorbing charge for every
-remaining step, so episode returns are bimodal and ``value_std`` is large.
-Per-batch advantage normalisation then lets one early death dominate the
-rollout it lands in, and ``n_epochs`` x minibatches takes many gradient steps
-on that batch.
-
-READ ``peak_frac`` FIRST. A fixed step budget is the wrong stopping rule whenever
-peaks are spread; select checkpoints by an eval sweep, never by the curve
-(``episode_return_mean``, not ``return_mean`` — the latter is the GAMMA-DISCOUNTED
-rollout return and reads low).
+Read ``peak_frac`` first and select checkpoints by an eval sweep, not by the
+curve. The curve is ``episode_return_mean``; ``return_mean`` is discounted.
 
 Usage:
     python scripts/analysis/run_health.py                    # all completed runs
@@ -46,16 +31,14 @@ from typing import Dict, Optional
 
 import numpy as np
 
-from scripts.common import NETWORKS
+from wds.paths import NETWORKS
 
 
 def resolve_bars(explicit: str = "") -> Dict[str, Optional[float]]:
     """Live do-nothing bars, read from each network's current ``baselines_md``.
 
-    Bars are reward-generation specific, so they are read from the baseline
-    files (re-measured whenever the reward is) and never hard-coded. A network
-    with no baseline file gets ``None``: its ">bar" column is reported as
-    unavailable rather than scored against a bar from another reward.
+    Bars are reward-generation specific, so never hard-code them. A network with
+    no baseline file gets ``None`` and its ">bar" column reads n/a.
     """
     bars, missing = {}, []
     for net in sorted(NETWORKS):

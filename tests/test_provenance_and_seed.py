@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from scripts.common import (apply_seed_override, load_conveyance_labels,
-                            provenance_drift, training_provenance)
+from scripts.common import apply_seed_override
+from scripts.provenance import provenance_drift, training_provenance
+from wds.paths import load_conveyance_labels
 
 ROOT = Path(__file__).resolve().parents[1]
 NET = "morganfield"
@@ -96,7 +97,7 @@ def test_seed_override_suffixes_even_when_the_name_already_claims_that_seed():
 
 def _shipped_cfg():
     from scripts.common import load_config
-    return load_config(ROOT / "data" / "networks" / NET / "configs" / "c1_mlp_cont.yaml")
+    return load_config(ROOT / "data" / "networks" / NET / "configs" / "h1_prv_hinge.yaml")
 
 
 def test_training_provenance_stamps_the_design():
@@ -144,15 +145,13 @@ def test_train_and_corpus_hashes_are_distinct_quantities():
 
     Both keys are stamped and they must not be conflated: comparing the sample
     hash against a corpus hash reports spurious drift. Only ``*_corpus_hash``
-    may drive the drift check, and the backward read of ``*_scenarios_hash`` is
-    allowed for eval/stress alone.
+    may drive the drift check.
     """
     cur = {"train_corpus_hash": "sha256:same", "eval_corpus_hash": "sha256:same"}
-    rec = {"train_scenarios_hash": "sha256:sampled", "eval_scenarios_hash": "sha256:same"}
+    rec = {"train_scenarios_hash": "sha256:sampled", "eval_scenarios_hash": "sha256:other"}
     msgs = provenance_drift(rec, cur)
-    assert not any("CORPUS DRIFT (eval)" in m for m in msgs), "eval backward read must apply"
-    assert not any("CORPUS DRIFT (train)" in m for m in msgs), \
-        "train_scenarios_hash must never be read as a corpus hash"
+    assert not any("CORPUS DRIFT" in m for m in msgs), \
+        "*_scenarios_hash must never be read as a corpus hash"
 
 
 # ---------------------------------------------------------------------------
@@ -193,9 +192,13 @@ def test_conveyance_label_is_a_volume_certificate_not_a_posture():
 
 
 def test_conveyance_labels_load_for_the_shipped_corpus():
-    d = load_conveyance_labels(_shipped_cfg(), "train")
-    assert d, "run scripts/data/label_scenario_severity.py"
+    from wds.scenarios.library import load_scenarios, scenario_list_hash
+    train = load_scenarios(ROOT / "data" / "networks" / NET / "scenarios" / "train")
+    d = load_conveyance_labels(_shipped_cfg(), "train", scenario_list_hash(train))
+    assert d, "regenerate the corpus: scripts/data/generate_scenarios.py writes scenario_severity.json"
     assert all("conveyance_limited" in v for v in d.values())
+    with pytest.raises(ValueError, match="rebuild it"):
+        load_conveyance_labels(_shipped_cfg(), "train", "sha256:another-corpus")
 
 
 # ---------------------------------------------------------------------------
@@ -211,9 +214,3 @@ def test_absent_stamps_are_notes_and_real_mismatches_are_warnings():
     src = (ROOT / "scripts" / "eval_policy.py").read_text(encoding="utf-8")
     assert "(notes if not _got_df else warnings).append(dm)" in src
     assert "(notes if not _got_cf else warnings).append(cm)" in src
-    assert 'notes.append("baseline predates reward_fingerprint' in src
-
-
-def test_onboarding_hash_covers_skip_scenarios():
-    src = (ROOT / "scripts" / "data" / "onboard_network.py").read_text(encoding="utf-8")
-    assert "skip_scenarios={bool(skip_scenarios)}" in src

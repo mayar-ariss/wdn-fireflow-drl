@@ -4,18 +4,14 @@
 Reads every ``runs/<net>/<run>/`` that carries an ``action_space: continuous``
 run spec and prints, per run:
 
-* the OPTIMISER-HEALTH row: median ``clip_fraction``, median joint
-  ``ratio_std``, median ``approx_kl``, the KL-guard abort rate and the
-  explained variance. A run whose clip median exceeds 0.20 is not evidence
-  about the task.
-* the probe series (``probe_delta_vs_dn``) -- A TRIPWIRE, NOT A SELECTION ROW.
-  Its standard error is far larger than the between-checkpoint spread it would
-  have to resolve, and it scores train scenarios the policy trains on. Read it
-  for collapses between checkpoints; select checkpoints on the paired
-  evaluation -- never on the training curve, which tracks greedy performance
-  poorly on this benchmark.
-* the OUTCOME row when an ``eval_md_*.json`` exists: the paired delta vs
-  do-nothing with its CI, median, win rate and sign test.
+* the optimiser-health row: medians of ``clip_fraction``, joint ``ratio_std``
+  and ``approx_kl``, KL-guard abort rate, explained variance. A clip median
+  above 0.20 is not evidence about the task.
+* the probe series (``probe_delta_vs_dn``) -- A TRIPWIRE, NOT A SELECTION ROW:
+  its SE dwarfs the between-checkpoint spread and it scores train scenarios.
+  Select checkpoints on the paired evaluation.
+* the outcome row when an ``eval_md_*.json`` exists: paired delta vs do-nothing
+  with CI, median, win rate and sign test.
 
 Usage::
 
@@ -71,9 +67,7 @@ def summarize(run_dir: Path) -> dict | None:
         "probe_last": round(float(probes[-1][1]), 2) if probes else None,
         "probe_best": (max(probes, key=lambda t: t[1]) if probes else None),
     }
-    # Only the CANONICAL eval files. A run directory can also hold archived
-    # evaluations (`eval_md_eval.<tag>.json`), and those sort AFTER the real
-    # one, so a bare glob silently reports the archived result.
+    # canonical eval files only: archived `eval_md_eval.<tag>.json` sort after the real one
     for ev in sorted(q for q in run_dir.glob("eval_md_*.json")
                      if re.fullmatch(r"eval_md_[a-z]+(_\d+)?", q.stem)):
         d = json.loads(ev.read_text(encoding="utf-8"))
@@ -133,8 +127,7 @@ def main() -> int:
               f"{(r['probe_last'] if r['probe_last'] is not None else float('nan')):+7.2f}{flag}")
         if "eval" in r:
             e = r["eval"]
-            # A verdict on the MEAN alone can quote a tail-carried result as a
-            # crossing. Name which statistics actually agree.
+            # the mean alone can call a tail-carried result a crossing; name which statistics agree
             win = e["win_rate"] or 0.0
             sp = e["sign_test_p"]
             robust_for = win > 0.5 and sp is not None and sp < 0.05

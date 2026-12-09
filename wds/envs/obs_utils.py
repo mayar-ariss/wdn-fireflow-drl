@@ -1,8 +1,4 @@
-"""Observation map utilities shared across WDS environment modules.
-
-This module consolidates utility functions for parsing and extracting
-information from observation map JSON structures.
-"""
+"""Observation map utilities shared across WDS environment modules."""
 from __future__ import annotations
 
 from typing import Any, Dict, Tuple
