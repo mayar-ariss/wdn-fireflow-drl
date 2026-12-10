@@ -2,8 +2,8 @@
 Wildfire scenario generator: one fire per scenario through the impact chain.
 
 hazard -> exposure -> damage -> response, in ``wds/fire/chain.py`` (see
-``docs/fire_impact_chain.md``): Behave surface spread for a Scott & Burgan fuel
-model and an elliptical fire; services exposed along pipe catchments; lost
+``docs/fire_impact_chain.md``): the fire's minimum travel time over the real fuels,
+terrain and buildings under an hourly wind record; services exposed along pipe catchments; lost
 structures leave meter-limited leaks and stop consuming; pumps lose power near
 the front; engines draw the ISO needed fire flow. Each scenario's fire is a
 ``mode: profile`` fire-flow profile plus ``fire.impacts`` that the env applies each step.
@@ -91,7 +91,7 @@ def main() -> None:
     print(f"[*] {inp_path.name}: fire sites are the {len(consumers)} consumer (J-*) junctions of {len(junctions)}")
 
     from scripts.common import resolve_num_workers
-    workers = resolve_num_workers(args.workers)
+    workers = resolve_num_workers(args.workers, mem_per_worker_mb=1500)    # a stress fire's hourly graphs peak ~1.5 GB
     gen, ep = cfg["generation"], cfg["episode"]
     stamp = {"config_hash": config_hash(cfg),
              "generated_with": {"python": platform.python_version(), "numpy": np.__version__,
@@ -107,7 +107,8 @@ def main() -> None:
         print(f"[*] {split}: {count} scenarios (workers={workers})")
         rows = _build_split(split=split, count=count, base_seed=int(gen["seed"]) + offset,
                             dt_minutes=int(ep["dt_minutes"]), horizon_steps=int(ep["horizon_steps"]),
-                            geometry=geometry, fire_cfg=fire_cfg, workers=workers)
+                            geometry=geometry, land=_landscape(inp_path.parent, fire_cfg["chain"]["landscape"]),
+                            fire_cfg=fire_cfg, workers=workers)
         split_dir = out_root / split
         split_dir.mkdir(parents=True, exist_ok=True)
         (split_dir / "scenarios.jsonl").write_text("".join(line + "\n" for line, _ in rows))
@@ -159,6 +160,14 @@ def consumer_junctions(junction_ids: Iterable[str]) -> List[str]:
     return [j for j in junction_ids if str(j).startswith("J-")]
 
 
+def _landscape(net_dir: Path, lc: Dict[str, Any]):
+    """The network's landscape, as ``fire.chain.landscape`` configures it."""
+    from wds.fire.landscape import load_landscape
+    return load_landscape(net_dir / lc["dir"], cropland_as=lc["cropland_as"], max_gap_m=float(lc["max_gap_m"]),
+                          fire_resistant=float(lc["fire_resistant"]), cell_m=float(lc["cell_m"]),
+                          crop_fuels=lc.get("crop_fuels"))
+
+
 def _deep_update(base: Dict[str, Any], over: Dict[str, Any]) -> None:
     for k, v in over.items():
         if isinstance(v, dict) and isinstance(base.get(k), dict):
@@ -189,7 +198,7 @@ def _build_split(*, count: int, workers: int, **state) -> List[Tuple[str, dict]]
 
 
 def _build_one(*, idx: int, split: str, base_seed: int, dt_minutes: int, horizon_steps: int,
-               geometry, fire_cfg: Dict[str, Any]) -> Tuple[str, dict]:
+               geometry, land, fire_cfg: Dict[str, Any]) -> Tuple[str, dict]:
     """One scenario: the tier (fire-danger class), then one fire through the chain.
     Returns its canonical JSONL line and its manifest row.
 
@@ -202,7 +211,7 @@ def _build_one(*, idx: int, split: str, base_seed: int, dt_minutes: int, horizon
     rng = np.random.default_rng(seed)
     p = np.asarray(fire_cfg["tier_distribution"], dtype=float)
     tier = int(rng.choice(np.arange(1, p.size + 1), p=p / p.sum()))
-    out = build_chain_fire(rng, fire_cfg["chain"], tier, geometry, horizon_steps, dt_minutes)
+    out = build_chain_fire(rng, fire_cfg["chain"], tier, geometry, land, horizon_steps, dt_minutes)
     meta = out["metadata"]
     spec = ScenarioSpec(
         scenario_id=scenario_id, seed=seed, dt_minutes=dt_minutes, horizon_steps=horizon_steps,

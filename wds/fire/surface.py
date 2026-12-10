@@ -9,7 +9,8 @@ Each step below names the Behave method it ports, so a reader can diff the two.
 Behave library (``scripts/validation/behave_reference/``).
 
 Internally everything is in Behave's base units (ft, lb, Btu, min); the public
-function takes and returns SI.
+functions take and return SI. ``surface_rates`` runs many fuels, slopes and wind
+directions at once: the fuel bed once per model and moisture, the rest on arrays.
 
 Scope, all as in Behave's defaults: the wind limit is off (Andrews et al. 2013);
 the wind adjustment factor is the unsheltered one (no canopy) unless given; the
@@ -19,6 +20,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
+
+import numpy as np
 
 from wds.fire.fuel_models import FuelModel, fuel_model
 
@@ -72,32 +76,18 @@ def _wind_ft_min(speed_m_s: float) -> float:
     return float(speed_m_s) * FTMIN_PER_MS
 
 
-def surface_fire(
-    fuel: FuelModel | int | str,
-    moisture: tuple,
-    wind_speed_m_s: float = 0.0,
-    *,
-    wind_height: str = "20ft",
-    wind_dir_from_upslope_deg: float = 0.0,
-    slope_rise_over_run: float = 0.0,
-    wind_adjustment_factor: float | None = None,
-) -> SurfaceFire:
-    """Surface fire behaviour for one fuel model, moisture set, wind and slope.
-
-    ``moisture`` is (1-h, 10-h, 100-h, live herbaceous, live woody) as fractions,
-    e.g. ``MOISTURE_SCENARIOS["D2L2"]``. ``wind_height`` is ``"midflame"``,
-    ``"20ft"`` (the US fire-weather standard) or ``"10m"`` (divided by 1.15, as
-    Behave does). ``wind_dir_from_upslope_deg`` is the direction the wind pushes
-    the fire, clockwise from upslope; on flat ground it only sets the heading.
-    """
-    fm = fuel if isinstance(fuel, FuelModel) else fuel_model(fuel)
-    m1, m10, m100, m_herb, m_woody = (float(x) for x in moisture)
+@lru_cache(maxsize=None)
+def _fuelbed(fm: FuelModel, moisture: tuple):
+    """The fuel bed, which wind and slope leave alone, once per fuel model and moisture:
+    ``(reaction intensity, no-wind no-slope rate, sigma, packing, relative packing)``, in
+    Behave's units; None for a non-burnable model."""
+    m1, m10, m100, m_herb, m_woody = moisture
 
     # --- setFuelLoad / setMoistureContent / setSAVR (standard fuel models) ---
     load_d = [fm.w1, fm.w10, fm.w100, 0.0, 0.0]
     load_l = [fm.w_herb, fm.w_woody, 0.0, 0.0, 0.0]
     if sum(load_d) + sum(load_l) <= 0.0:
-        return _no_fire(fm)
+        return None
     moist_d = [m1, m10, m100, m1, 0.0]          # dead herbaceous takes the 1-h moisture
     moist_l = [m_herb, m_woody, 0.0, 0.0, 0.0]
     sav_d = [fm.sav_1h, 109.0, 30.0, fm.sav_herb, 0.0]
@@ -230,59 +220,37 @@ def surface_fire(
         eta_s = 0.0 if den < 1e-6 else min(1.0, 0.174 / den)
         ri += gamma * w_load[k] * w_heat[k] * eta_m * eta_s
 
-    # --- calculateMidflameWindSpeed (unsheltered WAF unless given) ---
-    wind = _wind_ft_min(wind_speed_m_s)
-    if wind_height == "midflame":
-        midflame = wind
-    elif wind_height in ("20ft", "10m"):
-        if wind_height == "10m":
-            wind /= 1.15
-        waf = (wind_adjustment_factor if wind_adjustment_factor is not None
-               else 1.83 / math.log((20.0 + 0.36 * depth) / (0.13 * depth)))
-        midflame = waf * wind
-    else:
-        raise ValueError(f"wind_height must be midflame, 20ft or 10m, not {wind_height!r}")
-
-    # --- calculateWindFactor / calculateSlopeFactor ---
-    wind_c = 7.47 * math.exp(-0.133 * sigma ** 0.55)
-    wind_b = 0.02526 * sigma ** 0.54
-    wind_e = 0.715 * math.exp(-0.000359 * sigma)
-    phi_w = 0.0 if midflame < 1e-7 else midflame ** wind_b * wind_c * rel_packing ** -wind_e
-    phi_s = 5.275 * packing ** -0.3 * float(slope_rise_over_run) ** 2
-
-    # --- calculateNoWindNoSlopeSpreadRate / calculateWindSpeedLimit ---
+    # --- calculateNoWindNoSlopeSpreadRate ---
     r0 = 0.0 if heat_sink < 1e-7 else ri * prop_flux / heat_sink
-    wind_limit = 0.9 * ri
-    if phi_s > 0.0 and phi_s > wind_limit:
-        phi_s = wind_limit
+    return ri, r0, sigma, packing, rel_packing
 
-    # --- calculateDirectionOfMaxSpread (vector sum of wind and slope) ---
-    wd = math.radians(float(wind_dir_from_upslope_deg))
-    x = r0 * phi_s + r0 * phi_w * math.cos(wd)
-    y = r0 * phi_w * math.sin(wd)
-    forward = r0 + math.hypot(x, y)
-    azimuth = math.degrees(math.atan2(y, x))
-    if azimuth < -1e-20:
-        azimuth += 360.0
-    if abs(azimuth) < 0.5:
-        azimuth = 0.0
 
-    # --- calculateEffectiveWindSpeed ---
-    if r0 > 0.0 and forward > r0:
-        phi_e = forward / r0 - 1.0
-        eff_wind = ((phi_e * rel_packing ** wind_e) / wind_c) ** (1.0 / wind_b)
-    else:
-        eff_wind = 0.0
+def surface_fire(
+    fuel: FuelModel | int | str,
+    moisture: tuple,
+    wind_speed_m_s: float = 0.0,
+    *,
+    wind_height: str = "20ft",
+    wind_dir_from_upslope_deg: float = 0.0,
+    slope_rise_over_run: float = 0.0,
+    wind_adjustment_factor: float | None = None,
+) -> SurfaceFire:
+    """Surface fire behaviour for one fuel model, moisture set, wind and slope.
 
-    # --- FireSize::calculateFireBasicDimensions (surface fire) ---
-    u_mph = eff_wind / FTMIN_PER_MPH
-    if u_mph > 1e-7:
-        lb = 0.936 * math.exp(0.1147 * u_mph) + 0.461 * math.exp(-0.0692 * u_mph) - 0.397
-        lb = min(lb, 8.0)
-    else:
-        lb = 1.0
-    ecc = math.sqrt(lb * lb - 1.0) / lb if lb * lb - 1.0 > 0.0 else 0.0
-    backing = forward * (1.0 - ecc) / (1.0 + ecc)
+    ``moisture`` is (1-h, 10-h, 100-h, live herbaceous, live woody) as fractions,
+    e.g. ``MOISTURE_SCENARIOS["D2L2"]``. ``wind_height`` is ``"midflame"``,
+    ``"20ft"`` (the US fire-weather standard) or ``"10m"`` (divided by 1.15, as
+    Behave does). ``wind_dir_from_upslope_deg`` is the direction the wind pushes
+    the fire, clockwise from upslope; on flat ground it only sets the heading.
+    """
+    fm = fuel if isinstance(fuel, FuelModel) else fuel_model(fuel)
+    bed = _fuelbed(fm, tuple(float(x) for x in moisture))
+    if bed is None:
+        return _no_fire(fm)
+    ri, sigma = bed[0], bed[2]
+    forward, backing, lb, ecc, azimuth, midflame, eff_wind = (float(v) for v in _head(
+        bed, fm.depth_ft, wind_speed_m_s, wind_height, wind_adjustment_factor,
+        float(slope_rise_over_run), float(wind_dir_from_upslope_deg)))
     flanking = (forward + backing) / lb * 0.5
 
     # --- residence time, heat per unit area, Byram intensity and flame length ---
@@ -305,6 +273,72 @@ def surface_fire(
         midflame_wind_m_s=midflame * M_S_PER_FT_MIN,
         effective_wind_m_s=eff_wind * M_S_PER_FT_MIN,
     )
+
+
+def surface_rates(fuels, moisture: tuple, wind_m_s: float, slope_rise_over_run, wind_dir_from_upslope_deg) -> tuple:
+    """``surface_fire``'s head and backing rates (m/s), length to width and direction of
+    maximum spread (clockwise from upslope) at once, for arrays of burnable fuel model
+    numbers, slopes and wind directions under one moisture set and 20-ft wind."""
+    models, inv = np.unique(fuels, return_inverse=True)
+    m = tuple(float(x) for x in moisture)
+    beds = np.array([_fuelbed(fuel_model(int(f)), m) for f in models], float).reshape(-1, 5)[inv]
+    depth = np.array([fuel_model(int(f)).depth_ft for f in models], float)[inv]
+    forward, backing, lb, _, azimuth, _, _ = _head(tuple(beds.T), depth, wind_m_s, "20ft", None,
+                                                   slope_rise_over_run, wind_dir_from_upslope_deg)
+    return forward * M_S_PER_FT_MIN, backing * M_S_PER_FT_MIN, lb, azimuth
+
+
+def _head(bed, depth, wind_m_s, wind_height, waf, slope_rise_over_run, wind_dir_from_upslope_deg) -> tuple:
+    """The fire a fuel bed (``_fuelbed``) makes under wind and slope, as numbers or arrays
+    alike: head and backing rates, length to width, eccentricity, direction of maximum
+    spread, midflame and effective wind (Behave's units)."""
+    ri, r0, sigma, packing, rel_packing = bed
+
+    # --- calculateMidflameWindSpeed (unsheltered WAF unless given) ---
+    wind = _wind_ft_min(wind_m_s)
+    if wind_height == "midflame":
+        midflame = wind
+    elif wind_height in ("20ft", "10m"):
+        if wind_height == "10m":
+            wind /= 1.15
+        waf = waf if waf is not None else 1.83 / np.log((20.0 + 0.36 * depth) / (0.13 * depth))
+        midflame = waf * wind
+    else:
+        raise ValueError(f"wind_height must be midflame, 20ft or 10m, not {wind_height!r}")
+
+    # --- calculateWindFactor / calculateSlopeFactor ---
+    wind_c = 7.47 * np.exp(-0.133 * sigma ** 0.55)
+    wind_b = 0.02526 * sigma ** 0.54
+    wind_e = 0.715 * np.exp(-0.000359 * sigma)
+    phi_w = np.where(midflame < 1e-7, 0.0, midflame ** wind_b * wind_c * rel_packing ** -wind_e)
+    phi_s = 5.275 * packing ** -0.3 * slope_rise_over_run ** 2
+
+    # --- calculateWindSpeedLimit ---
+    wind_limit = 0.9 * ri
+    phi_s = np.where((phi_s > 0.0) & (phi_s > wind_limit), wind_limit, phi_s)
+
+    # --- calculateDirectionOfMaxSpread (vector sum of wind and slope) ---
+    wd = np.radians(wind_dir_from_upslope_deg)
+    x = r0 * phi_s + r0 * phi_w * np.cos(wd)
+    y = r0 * phi_w * np.sin(wd)
+    forward = r0 + np.hypot(x, y)
+    azimuth = np.degrees(np.arctan2(y, x))
+    azimuth = np.where(azimuth < -1e-20, azimuth + 360.0, azimuth)
+    azimuth = np.where(np.abs(azimuth) < 0.5, 0.0, azimuth)
+
+    # --- calculateEffectiveWindSpeed ---
+    with np.errstate(divide="ignore", invalid="ignore"):     # the other branch of each where
+        phi_e = forward / r0 - 1.0
+        eff_wind = np.where((r0 > 0.0) & (forward > r0),
+                            ((phi_e * rel_packing ** wind_e) / wind_c) ** (1.0 / wind_b), 0.0)
+
+    # --- FireSize::calculateFireBasicDimensions (surface fire) ---
+    u_mph = eff_wind / FTMIN_PER_MPH
+    lb = np.where(u_mph > 1e-7, np.minimum(
+        0.936 * np.exp(0.1147 * u_mph) + 0.461 * np.exp(-0.0692 * u_mph) - 0.397, 8.0), 1.0)
+    ecc = np.sqrt(np.maximum(lb * lb - 1.0, 0.0)) / lb
+    backing = forward * (1.0 - ecc) / (1.0 + ecc)
+    return forward, backing, lb, ecc, azimuth, midflame, eff_wind
 
 
 def _savr_bin(sav: float):

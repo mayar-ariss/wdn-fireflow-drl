@@ -1,5 +1,5 @@
-"""The wildfire impact chain (wds/fire): Behave parity, the analytic ellipse,
-scenario sampling, and the env applying ``fire.impacts``."""
+"""The wildfire impact chain (wds/fire): Behave parity, scenario sampling on the
+landscape, and the env applying ``fire.impacts``."""
 from __future__ import annotations
 
 import copy
@@ -12,9 +12,8 @@ import pytest
 import yaml
 
 from conftest import INP_PATH, burst_scenario, core_env
-from wds.fire.chain import (EllipseFire, build_chain_fire, iso_needed_fire_flow_lps,
-                            load_geometry, meter_coef_si)
-from wds.fire.surface import FTMIN_PER_MS, KW_PER_M_PER_BTU_FT_S, surface_fire
+from wds.fire.chain import build_chain_fire, iso_needed_fire_flow_lps, load_geometry, meter_coef_si, replay_fire
+from wds.fire.surface import FTMIN_PER_MS, KW_PER_M_PER_BTU_FT_S, surface_fire, surface_rates
 
 REF = Path(__file__).resolve().parents[1] / "scripts/validation/behave_reference/surface_reference.csv"
 CFG = Path(__file__).resolve().parents[1] / "data/networks/morganfield/scenario_config.yaml"
@@ -39,24 +38,25 @@ def test_surface_fire_matches_behave():
             assert v == pytest.approx(float(r[k]), rel=1e-7, abs=1e-9), (r["fm"], k, r)
 
 
+
+def test_surface_rates_matches_behave_for_many_fuels_at_once():
+    groups = {}
+    for r in csv.DictReader(REF.open()):
+        if r["wind_mode"] == "1" and int(r["fm"]) >= 100:     # 20-ft wind, burnable
+            m = tuple(float(r[k]) for k in ("m1", "m10", "m100", "mh", "mw"))
+            groups.setdefault((m, float(r["wind_mph"])), []).append(r)
+    assert sum(map(len, groups.values())) > 100 and max(map(len, groups.values())) > 1
+    for (m, mph), rs in groups.items():
+        col = lambda k: np.array([float(r[k]) for r in rs])        # noqa: E731
+        head, back, lb, dirn = surface_rates(col("fm").astype(int), m, mph * 0.44704, col("slope_pct") / 100.0,
+                                             col("wind_dir"))
+        for k, got in (("ros_ftmin", head * FTMIN_PER_MS), ("back_ftmin", back * FTMIN_PER_MS), ("lb", lb),
+                       ("dir_max", dirn)):
+            assert got == pytest.approx(col(k), rel=1e-7, abs=1e-9), (m, mph, k)
+
 def test_non_burnable_fuel_does_not_spread():
     out = surface_fire("NB1", (0.06, 0.07, 0.08, 0.6, 0.9), 10.0)
     assert out.ros_head_m_s == 0.0 and out.fireline_intensity_kw_m == 0.0
-
-
-def test_ellipse_arrival_matches_behave_ray_spread():
-    surf = surface_fire("GR2", (0.06, 0.07, 0.08, 0.6, 0.9), 6.0)
-    assert surf.length_to_width > 1.5
-    fire = EllipseFire.from_surface(surf, 100.0, 200.0, t0_s=600.0, t_stop_s=1e9, heading_deg=30.0)
-    for off_deg in (0.0, 45.0, 90.0, 135.0, 180.0, 250.0):
-        d = 500.0
-        bearing = math.radians(30.0 + off_deg)
-        pt = (100.0 + d * math.sin(bearing), 200.0 + d * math.cos(bearing))
-        want = 600.0 + d / surf.ros_towards(math.radians(off_deg))
-        assert fire.arrival_s(pt)[0] == pytest.approx(want, rel=1e-9)
-    # growth stops at t_stop: the far head point is never reached
-    stopped = EllipseFire.from_surface(surf, 0.0, 0.0, 0.0, t_stop_s=60.0, heading_deg=0.0)
-    assert np.isinf(stopped.arrival_s((0.0, surf.ros_head_m_s * 61.0)))[0]
 
 
 def test_service_flow_and_needed_fire_flow():
@@ -72,16 +72,27 @@ def chain_setup():
 
     cfg = yaml.safe_load(CFG.read_text())["fire"]["chain"]
     cfg["tiers"] = {int(k): v for k, v in cfg["tiers"].items()}
+    from scripts.data.generate_scenarios import _landscape
+
     wn = wntr.network.WaterNetworkModel(INP_PATH)
     geo = load_geometry(INP_PATH, [j for j in wn.junction_name_list if j.startswith("J-")])
-    return cfg, geo
+    return cfg, geo, _landscape(CFG.parent, cfg["landscape"])
 
 
 def test_chain_scenario_is_deterministic_and_consistent(chain_setup):
-    cfg, geo = chain_setup
-    a = build_chain_fire(np.random.default_rng(7), cfg, 2, geo, 288, 5)
-    b = build_chain_fire(np.random.default_rng(7), cfg, 2, geo, 288, 5)
+    cfg, geo, land = chain_setup
+    a = build_chain_fire(np.random.default_rng(7), cfg, 2, geo, land, 288, 5)
+    b = build_chain_fire(np.random.default_rng(7), cfg, 2, geo, land, 288, 5)
     assert a == b
+    # the ignition burns and the front reaches a consumer junction in time
+    h = a["metadata"]["hazard"]
+    (r,), (c,) = land.rowcol((h["x0"], h["y0"]))
+    assert land.burnable[r, c] and land.fuel[r, c] == h["ignition_fuel"]
+    fire = replay_fire(cfg, land, h)
+    assert fire.burned_ha(288 * 300.0) == pytest.approx(h["burned_ha"])
+    assert fire.buildings_burned(288 * 300.0) == h["buildings_burned"]
+    t = fire.arrival_s(np.vstack([geo.catch_pts[i] for i in np.flatnonzero(geo.consumer)])).min()
+    assert t < 288 * 300.0 - (math.ceil(max(cfg["response"]["response_minutes"]) / 5) + 1) * 300.0
     junctions = set(geo.junctions)
     lost = {}
     for lk in a["impacts"]["leaks"]:
@@ -100,28 +111,28 @@ def test_chain_scenario_is_deterministic_and_consistent(chain_setup):
 
 
 def test_services_add_up_to_the_sdwis_connection_count(chain_setup):
-    cfg, geo = chain_setup
+    cfg, geo, _ = chain_setup
     base = geo.base_lps[geo.consumer]
     per = base.sum() / cfg["damage"]["service_connections"]
     total = sum(max(1, round(float(b) / per)) for b in base)
     assert abs(total - cfg["damage"]["service_connections"]) <= 0.02 * cfg["damage"]["service_connections"]
 
 
+@pytest.mark.slow       # 16 tier-3 fires, each built and replayed hour by hour: about 5 min
 def test_engines_never_start_after_the_site_burned_out_and_pumps_trip_at_first_contact(chain_setup):
-    cfg, geo = chain_setup
+    cfg, geo, land = chain_setup
     dt_s, step = 300.0, lambda t: int(math.ceil(t / 300.0 - 1e-9))
     pts = np.vstack(geo.catch_pts)
     splits = np.cumsum([len(c) for c in geo.catch_pts])[:-1]
     idx = {j: i for i, j in enumerate(geo.junctions)}
-    th = np.linspace(0.0, 2.0 * math.pi, 20000, endpoint=False)
     buf = cfg["damage"]["power_loss_buffer_m"]
-    rim = buf * np.c_[np.sin(th), np.cos(th)]
+    grid = np.mgrid[-buf:buf:5.0, -buf:buf:5.0].reshape(2, -1).T
+    disk = grid[np.hypot(*grid.T) <= buf]
     late = step(max(cfg["damage"]["structure_burn_hours"]) * 3600.0) + 1      # rounding of arrival + burn
     n_pumps = 0
-    for seed in range(40):
-        out = build_chain_fire(np.random.default_rng(seed), cfg, 3, geo, 288, 5)
-        h = out["metadata"]["hazard"]
-        fire = EllipseFire(**{k: h[k] for k in EllipseFire.__dataclass_fields__})
+    for seed in range(16):
+        out = build_chain_fire(np.random.default_rng(seed), cfg, 3, geo, land, 288, 5)
+        fire = replay_fire(cfg, land, out["metadata"]["hazard"])
         first = [a.min() for a in np.split(fire.arrival_s(pts), splits)]
         start = {}
         for s, row in out["bursts"][0]["per_step_requested_lps"].items():
@@ -131,11 +142,13 @@ def test_engines_never_start_after_the_site_burned_out_and_pumps_trip_at_first_c
             assert s - step(first[idx[j]]) <= late, (seed, j)
         got = {p["pump"]: p["start_step"] for p in out["impacts"]["pumps"]}
         for p, xy in zip(geo.pumps, geo.pump_xy):
-            t = (fire.t0_s if math.hypot(fire.x0 - xy[0], fire.y0 - xy[1]) <= buf
-                 else float(fire.arrival_s(xy + rim).min()))
+            t = float(fire.arrival_s(xy, buf)[0])
             assert got.get(p) == (step(t) if t < 288 * dt_s else None), (seed, p)
+            # no point within the buffer burns before the trip
+            r, c = land.rowcol(xy + disk)
+            assert t <= fire.t0_s + fire.tau[r, c].min(), (seed, p)
             n_pumps += p in got
-    assert n_pumps > 0                       # tier 3 on 40 seeds trips some station
+    assert n_pumps > 0                       # tier 3 on 16 seeds trips some station
 
 
 # ---------------------------------------------------------------------------
@@ -241,3 +254,21 @@ def test_env_reuse_after_impacts_leaks_nothing():
         np.testing.assert_allclose(got, ref, rtol=0, atol=1e-6)
     finally:
         env.close()
+
+
+def test_wind_follows_a_record_from_the_ignitions_hour_scaled_to_the_tier():
+    from wds.fire.chain import draw_wind
+    # three days of reports: 3 m/s from the south, then a calm hour, then from the west
+    hours = np.arange(72) + 400_000 * 24
+    u = np.tile(np.r_[np.full(10, 3.0), 0.0, np.full(13, 4.0)], 3)
+    frm = np.where(u > 0, np.tile(np.r_[np.full(11, 180.0), np.full(13, 270.0)], 3), np.nan)
+    u[30] = np.nan                                  # day 2 misses a report at 06:00
+    obs = np.c_[hours, u, frm]
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        w, h, rec = draw_wind(rng, obs, 8.5 * 3600, 6.0, 4, nearest=50)
+        assert rec.endswith("T08")
+        assert w == pytest.approx([6.0, 6.0, 0.0, 8.0]) and h == [0.0, 0.0, 0.0, 90.0]
+    # a 6-hour stretch from 05:00 crosses day 2's gap: only days 1 and 3 qualify
+    recs = {draw_wind(rng, obs, 5 * 3600, 3.0, 6, nearest=50)[2] for _ in range(30)}
+    assert len(recs) == 2

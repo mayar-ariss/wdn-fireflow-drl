@@ -79,8 +79,8 @@ the pump flanges residential. This repository does not regenerate the demand.
 where every parameter is marked SOURCED or ASSUMPTION. Each scenario is one fire through
 an impact chain (`wds/fire/`, `docs/fire_impact_chain.md`):
 
-- hazard: Behave surface spread (Rothermel, Scott & Burgan fuels, elliptical shape) for one
-  fuel model, flat ground and constant wind; tiers 1 / 2 / 3, drawn with probability
+- hazard: Behave surface spread (Rothermel, Scott & Burgan fuels) by minimum travel time over
+  the real ground, crops and buildings under a real day's hourly wind; tiers 1 / 2 / 3, drawn with probability
   0.50 / 0.35 / 0.15, are the day's fire-danger class (moisture and wind), not fire size;
 - exposure and damage: services along each junction's pipe catchment are exposed as the
   front passes; a lost structure leaves a meter-limited leak until crews isolate it and stops
@@ -102,8 +102,10 @@ split is a worse fire day than any in training (`generation.stress_overrides`: t
 class, 12-16 m/s wind, 8-16 h of growth); do-nothing collapses on 34 of its 50 scenarios
 against 99 of the 300 eval ones. `docs/fire_impact_chain.md` brackets every assumption's
 effect on that rate (`scripts/validation/scenario_sensitivity.py`).
-`docs/fire_spread_model.md` sets out a fuel-, terrain- and weather-driven landscape hazard
-to replace the chain's single-fuel ellipse.
+The hazard is a minimum-travel-time fire on 40 m pixels of land cover, fuels, crops and terrain,
+under hourly wind from a real fire-season record, with every building footprint a node, building to building by Hamada (`wds/fire/landscape.py`); `docs/fire_spread_model.md` plans the next engine.
+The shipped corpus and the counts above predate it (single-fuel ellipse): regenerate the
+corpus before training.
 
 ## Environment, actions and reward
 

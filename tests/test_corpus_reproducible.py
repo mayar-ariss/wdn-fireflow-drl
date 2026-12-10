@@ -37,7 +37,7 @@ def test_shipped_corpus_is_what_the_config_generates(tmp_path):
         "scenario_config.yaml changed since the corpus was generated: regenerate it")
     assert stamp["splits"]["train"]["corpus_hash"] == scenario_list_hash(load_scenarios(SHIPPED / "train"))
 
-    # eval and stress run the same code as train in seconds; train's seeds are its own
+    # eval and stress run the same code as train in minutes; train's seeds are its own
     cfg["generation"]["n_train"] = 0
     (tmp_path / "cfg.yaml").write_text(yaml.safe_dump(cfg), encoding="utf-8")
     subprocess.run([sys.executable, "scripts/data/generate_scenarios.py", "--config", str(tmp_path / "cfg.yaml"),

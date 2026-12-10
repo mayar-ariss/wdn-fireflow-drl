@@ -75,13 +75,21 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
 - One fire model, the impact chain (`wds/fire/chain.py`, `docs/fire_impact_chain.md`); the circular front and its
   corpus were removed on 2026-12-07 (in git history before that). Parameters live in `fire.chain`, each marked SOURCED
   or ASSUMPTION in `data/networks/morganfield/scenario_config.yaml`, the only copy.
-- Hazard: Behave surface spread (Rothermel/Albini, Scott & Burgan fuels, Anderson ellipse; `wds/fire/surface.py`
-  matches compiled Behave to 1e-9) for ONE fuel model per fire, flat ground, constant wind. The tier is drawn first
-  (`tier_distribution` 0.5 / 0.35 / 0.15) and is the day's fire-danger class (moisture D3L3 / D2L2 / D1L1, 20-ft wind
-  1-4 / 4-8 / 8-12 m/s), not a size. Ignition is uniform in the consumer box + 2 km; fires that never let an engine
-  start before the horizon are resampled.
+- Hazard: minimum travel time on 40 m pixels (`cell_m`; `wds/fire/landscape.py`), each the most common fuel of its 10 m
+  pixels: WorldCover land cover burning as the nearest LANDFIRE fuel model of its family, with LANDFIRE terrain; every
+  Microsoft building footprint is a node of the graph. Vegetation spreads at
+  Behave's Rothermel rate (`wds/fire/surface.py` matches compiled Behave to 1e-9); a building catches from the front
+  with `structure_loss_prob` and lights buildings within 30 m by Hamada; each crop field burns as the CDL's crop leaves
+  it (corn GR2, soybeans GR1, winter wheat not at all). The wind changes hourly, following a real fire-season record
+  at EVV (`fire.chain.wind`); the front grows hour by hour from where it stood. A fire's graph is 9.2 M edges per hour
+  of wind: a scenario takes 1-4 s and ~1 GB (a 16-h stress fire 1.5 GB). The tier is drawn first (`tier_distribution` 0.5 /
+  0.35 / 0.15) and is the day's fire-danger class (moisture D3L3 / D2L2 / D1L1, 20-ft wind 1-4 / 4-8 / 8-12 m/s), not
+  a size. The ignition is uniform in the consumer box + 2 km, town included, among the pixels whose fire reaches a
+  junction in time (the ellipse's conditioning: one reverse run at each step's fastest hour, then a forward check).
+- The shipped corpus is still the single-fuel ellipse's (before 2026-12-09). Regenerate it (train on the MIT server),
+  then baselines, labels and bars. On the landscape, do-nothing collapses on 23 % of eval (69 of 300), against 33 %.
 - Exposure and damage: a junction serves its base-demand share of the system's 2,221 connections (EPA SDWIS,
-  KY1130293); its services lie along the nearer half of each pipe it ends (demand is allocated by length); each is exposed when the front reaches its spot and lost with `structure_loss_prob` (0.1, unsourced). A lost
+  KY1130293); its services lie along the nearer half of each pipe it ends (demand is allocated by length); each is lost when the building with the nearest centroid within 30 m burns, or, with no building that near, with `structure_loss_prob` (0.1, unsourced) when the front reaches its spot. A lost
   service is a meter-limited emitter (20 gpm at 15 psi) until isolated and stops consuming domestic demand. Pumps lose
   power from the front's first contact with the 100 m disk around them (exact, not sampled). Buried mains are not damaged. `[COORDINATES]` are feet (x 0.3048).
 - Response: engines draw the ISO needed fire flow (500 gpm = 31.5451 L/s) in fire-arrival order, at most `n_engines`
@@ -117,8 +125,8 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
   mains and drains storage), and never filter training scenarios on `rescuable`, which a posture defines.
 - `scenario_labels.json` (`compute_scenario_baselines.py`) is not shipped and must be computed for this corpus
   before any config that reads it is trained.
-- `docs/fire_spread_model.md` plans a landscape hazard (an engine on LANDFIRE fuels); only `EllipseFire.arrival_s` would
-  change.
+- `docs/fire_spread_model.md` plans an external landscape engine; §9-10 there record the in-repo landscape hazard
+  that replaced the ellipse, and what it changed.
 
 ## 4. Environment and reward
 
