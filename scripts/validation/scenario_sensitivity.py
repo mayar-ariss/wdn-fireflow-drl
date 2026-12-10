@@ -57,8 +57,11 @@ ARMS = {
     "ibuf_1000": {"ignition_buffer_m": 1000.0},
     "ibuf_4000": {"ignition_buffer_m": 4000.0},
     "ign_afternoon": {"ignition_hours": [10.0, 18.0]},
-    "fuel_GR2": {"fuel_models": {"GR2": 1.0, "TL6": 0.0}},
-    "fuel_TL6": {"fuel_models": {"GR2": 0.0, "TL6": 1.0}},
+    "crop_none": {"landscape": {"cropland_as": None, "crop_fuels": None}},
+    "crops_uniform": {"landscape": {"crop_fuels": None}},     # every field as cropland_as
+    "gap_15": {"landscape": {"max_gap_m": 15.0}},
+    "gap_50": {"landscape": {"max_gap_m": 50.0}},
+    "resistant_0.3": {"landscape": {"fire_resistant": 0.3}},
     "wind_x0.75": "wind", "wind_x1.25": "wind",            # every tier's range scaled
 }
 

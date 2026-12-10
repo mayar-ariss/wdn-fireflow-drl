@@ -1,0 +1,65 @@
+{
+ "crs": "EPSG:5070",
+ "cell_m": 30.0,
+ "bbox": [
+  698655.0,
+  1650345.0,
+  716175.0,
+  1669305.0
+ ],
+ "shape": [
+  632,
+  584
+ ],
+ "margin_m": 2000.0,
+ "source": "LANDFIRE (USGS), public domain",
+ "layers": {
+  "fbfm40": {
+   "service": "https://lfps.usgs.gov/arcgis/rest/services/Landfire_LF2025/LF2025_FBFM40_CONUS/ImageServer",
+   "sha256": "da78fc0cdaf7b5a37cc4efc396e8a64566574d9e6a460e50fba65e0a20eb1d0d",
+   "nodata_cells": 0
+  },
+  "slope_pct": {
+   "service": "https://lfps.usgs.gov/arcgis/rest/services/Landfire_Topo/LF2020_SlpP_CONUS/ImageServer",
+   "sha256": "51115235682bb724b19d70c81854cbb64b7d83c4d1b52e792a8e8028269cf86b",
+   "nodata_cells": 0
+  },
+  "aspect": {
+   "service": "https://lfps.usgs.gov/arcgis/rest/services/Landfire_Topo/LF2020_Asp_CONUS/ImageServer",
+   "sha256": "b23cb301857761dbd8b50e73a84cacbdc9798aca9f545aa7d844c5f1bcfe7dea",
+   "nodata_cells": 0
+  }
+ },
+ "worldcover": {
+  "source": "ESA WorldCover 10 m 2021 v200 (CC BY 4.0)",
+  "tiles": [
+   "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N36W090_Map.tif"
+  ],
+  "sha256": "e450078d53a685d0abc129c8bfdeddfa95d9ee35be8a4a33a4b6f9e306def7c9"
+ },
+ "cdl": {
+  "source": "USDA NASS Cropland Data Layer 2025 (public domain), CropScape",
+  "year": 2025,
+  "sha256": "5cab053d6f5cd6d121affc80be85b9a6bc94a6b73eff40fac695f3031a3cb3f2"
+ },
+ "buildings": {
+  "source": "Microsoft Global ML Building Footprints (ODbL)",
+  "tiles": [
+   "https://minedbuildings.z5.web.core.windows.net/global-buildings/2026-02-03/global-buildings.geojsonl/RegionName=UnitedStates/quadkey=032000212/part-00080-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz",
+   "https://minedbuildings.z5.web.core.windows.net/global-buildings/2026-02-03/global-buildings.geojsonl/RegionName=UnitedStates/quadkey=032000213/part-00004-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz",
+   "https://minedbuildings.z5.web.core.windows.net/global-buildings/2026-02-03/global-buildings.geojsonl/RegionName=UnitedStates/quadkey=032000230/part-00005-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz",
+   "https://minedbuildings.z5.web.core.windows.net/global-buildings/2026-02-03/global-buildings.geojsonl/RegionName=UnitedStates/quadkey=032000231/part-00061-4feead82-d499-422b-94cb-c036c212127a.c000.csv.gz"
+  ],
+  "n": 6080,
+  "sha256": "d211fef6845fafc032c475e8de19bee85884edf054279a57271b1aade840e10d"
+ },
+ "wind": {
+  "source": "ASOS EVV via Iowa Environmental Mesonet",
+  "years": [
+   2005,
+   2025
+  ],
+  "n": 76149,
+  "sha256": "6fd5ee4340b1c0c363027dde014de1959eddc958310652a7f994c2270a198390"
+ }
+}

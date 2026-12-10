@@ -3,7 +3,22 @@
 > **Status, 2026-12-08.** The generator is the impact chain (`docs/fire_impact_chain.md`): Behave Rothermel spread
 > with one fuel model per fire, flat ground and constant wind, plus exposure, damage and response layers. This
 > document is the plan for its next hazard: an engine on LANDFIRE fuels whose arrival times replace
-> `EllipseFire.arrival_s`, the only hazard output the other layers read. Nothing here is built yet.
+> `EllipseFire.arrival_s`, the only hazard output the other layers read.
+>
+> **2026-12-09.** Stage 0 is done, and an in-repo minimum-travel-time hazard on those fuels exists but is not wired into
+> the generator (§9). On real fuels a surface fire exposes 3-6 % as many junctions as the ellipse: the town does not
+> burn. No engine from §2 is built.
+>
+> **2026-12-09, later.** That hazard is now the generator's, with Hamada spread through town on Microsoft building
+> footprints, cropland burning as cured GR2, and ignitions drawn over everything that reaches the network (§10).
+> `EllipseFire` is removed. The shipped corpus is still the ellipse's until it is regenerated.
+>
+> **2026-12-09, later still.** Fuel is made at 10 m (WorldCover land cover burning as LANDFIRE fuel models) and the
+> fire runs on 40 m pixels of it with LANDFIRE terrain; every building footprint is a node, spreading building to
+> building by Hamada pair by pair (§11). §10's district means are gone.
+>
+> **2026-12-09, latest.** Scars were still ellipses across farmland. Each field now burns as its crop leaves it (USDA
+> Cropland Data Layer), and the wind changes every hour, following a real fire-season record at Evansville (§12).
 
 Paths without a root are in this repo; `mAIn/` and `netmatch/` are the author's sibling repositories `mAIn` and
 `salhab_netmatch`. "Proposed" marks a design choice made here rather than taken from a source.
@@ -17,7 +32,7 @@ Paths without a root are in this repo; `mAIn/` and `netmatch/` are the author's 
 
   The first to pass the four §3 gates wins. If both pass, pyretechnics wins, provided you accept its non-commercial licence.
 - **Fallback:** mAIn's minimum-travel-time (MTT) solver with Rothermel rates and constant weather. **ELMFIRE** is the building-spread cross-check.
-- **Sampling:** target-first. Pick the hydrant first, then ignitions that reach it; on Morganfield random ignitions almost never do.
+- **Sampling:** target-first. Pick the hydrant first, then ignitions that reach it; on Morganfield random ignitions almost never do. (Done in-repo, §10, as one reverse run from every junction at once: a single target concentrates ignitions next to it.)
 
 ## 1. Why a landscape engine
 
@@ -170,3 +185,210 @@ This is importance sampling, so stamp the acceptance rate and the weights. FSim 
 6. **Promote.** Make the corpus canonical, then re-measure do-nothing bars and scenario labels before training.
 
 Not verified: no engine was run, and no external URL or NIFC data was opened. References to this repo's code were checked on 2026-12-08; the hull areas and the netmatch coordinate join were checked when the plan was written; the rest comes from the cited sources. The LANDFIRE and FPA-FOD tabulations (burnable shares, fire counts, sizes, discovery and containment times, perimeter counts) were not re-derived here.
+
+## 9. Stage 0 results (2026-12-09)
+
+**Inputs.** `scripts/data/fetch_landscape.py` writes `data/networks/morganfield/landscape/`: LF2025 FBFM40 and LF2020
+slope and aspect on LANDFIRE's 30 m grid (EPSG:5070), the ignition box plus 2 km (584 × 632 cells), with each
+file's sha256. This replaces §6's 27 % burnable and 62 % NB3, which came from another LANDFIRE version or box.
+
+| FBFM40 | Ignition box | Consumer catchment points | Consumer junctions | Pumps |
+|---|---|---|---|---|
+| NB3 cropland | 69.4 % | 7.9 % | 2.3 % | |
+| NB1 urban | 8.8 % | 77.3 % | 86.5 % | 4 of 5 (the fifth in NB8 water) |
+| Burnable | 21.1 % | 14.8 % | 10.8 % | 0 |
+
+The box's burnable fuel is GR2 11.8 %, TL6 2.8 %, TL2 2.6 %, TL9 1.2 % and GR1 1.2 %. The ground is flat: median
+slope 3 %, 99th percentile 17 %, and 73 % of cells have no aspect.
+
+**Hazard.** `wds/fire/landscape.py` is a minimum-travel-time solver (Finney 2002, FlamMap's algorithm) on those
+rasters, built for this stage rather than taken from §2. Each cell spreads at its Behave rate (`surface_fire` for its
+fuel, slope and aspect), paths take 48 directions and pay for every cell they cross, and a point is exposed when the
+front comes within 30 m of it (the 100 ft home ignition zone). `LandscapeFire.arrival_s` has
+`EllipseFire.arrival_s`'s contract (since removed). On uniform fuel it matches the ellipse to 4 % at L/B 1.6 and 6 % at L/B 2.5,
+with under 1 % mean bias; a one-cell firebreak holds; a windless fire runs upslope at Behave's head rate
+(`tests/test_fire_landscape.py`). A fire takes about 3 s. Constant weather, surface fire only.
+
+**Paired on the 300 eval fires** (a replay script, removed with the ellipse): each fire keeps its ignition point
+and time, growth stop, wind, heading and tier moisture; only the fuel and the ground change.
+
+| | Ellipse | Landscape, cropland as GR2 | Landscape, cropland non-burnable |
+|---|---|---|---|
+| Fires that ignite (burnable ignition cell) | 300 | 210 | 93 |
+| Fires that expose ≥ 1 consumer junction | 300 | 147 | 69 |
+| Junction exposures, all fires | 6,056 | 383 | 160 |
+| Junctions exposed, median, tier 1 / 2 / 3 | 2 / 13 / 40 | 1 / 0 / 0 | 0 / 0 / 0 |
+| Fires that de-power a pump, tier 1 / 2 / 3 | 2 / 21 / 43 % | 1 / 1 / 0 % | 1 / 0 / 0 % |
+
+**What it means.**
+- For a surface fire, the town is an island. 77 % of the exposure points are in NB1 cells, so only the vegetated
+  fringe is exposed. The corpus's fire draw and pump outages come almost entirely from burning the town as grass.
+- Whether fires reach junctions in town is a structure-ignition question (embers, radiant heat, house-to-house spread:
+  §6 risk 2, open decision 3), not a vegetation one. The ellipse corpus is the upper bound and the landscape is the
+  lower bound.
+- Ignition sampling must change with the hazard: 90 of the 300 eval ignitions fall in NB1 cells, where a surface fire
+  cannot start. Target-first sampling (Short answer) is required, not optional.
+
+## 10. Town spread and the generator (2026-12-09; the grid and town model are superseded by §11)
+
+**Buildings.** `fetch_landscape.py` also writes `buildings.csv`: the 6,080 Microsoft Global ML Building Footprints
+(ODbL) in the landscape box, each as centroid, area and gap to its nearest neighbour. OpenStreetMap has 1,072 there.
+The median footprint is 154 m² and the median gap is 10 m; 84 % of buildings stand within 30 m of another.
+
+**Town spread.** NB1 cells spread by Hamada (1951) with the HAZUS low-wind correction, re-implemented from ELMFIRE's
+published equations (`hamada` in `wds/fire/landscape.py`). Each cell uses its 150 m district's mean plan dimension
+(√area) and gap. A district whose buildings average more than 30 m apart does not burn (`max_gap_m`). That leaves 9,864
+of the 25,488 NB1 cells, 39 %, as town. At a 14 m plan dimension and 10 m gap the head runs 87 m/h in calm, 317 m/h at
+6 m/s and 801 m/h at 12 m/s. Downwind, Hamada's rate grows with the gap, because a longer jump outpaces the slower
+ignition; that is why `max_gap_m` must bound it. Each cell's ellipse is now general (head, backing, L/B, the ignition
+`(head - back) / 2` behind the centre), so Rothermel and Hamada cells share one solver.
+
+**Sampling.** The ellipse's conditioning, without its rejected runs. After the weather, Dijkstra on the transposed
+spread graph, from every consumer junction at once, gives every cell's time to reach the network. The ignition is
+drawn uniformly over the cells of the ignition box, town included, that reach it early enough. A first version drew a target
+junction and then an ignition reaching it (§4 steps 1 and 3-5). That weights the few cells next to each junction
+heavily: 90 % of ignitions lay within 240 m of a junction, against 2.1 km for the ellipse. Ignitions now lie a
+median 215 m from a junction (ellipse 181 m), 90th percentile 1.7 km (2.1 km), and 23 % in town. A scenario costs about
+4.5 s of CPU, 2 s of it building the graph, against G4's 69 s.
+
+**Cropland.** With NB3 unburnable (69 % of the box), fires stay near town: of 200 training-distribution fires, 10 %
+ignite more than 1 km from a junction and 40 % in town. Burning it as cured GR2, as §7.4 read it for the ellipse,
+gives 26 % and 24 % (the ellipse: 27 % beyond 1 km). That is now the default (`cropland_as`), an assumption for the
+spring and fall fire seasons, when fields are stubble or fallow.
+
+**Generator.** `build_chain_fire` takes the landscape (`fire.chain.landscape` in the config). Structures in burned town
+are lost; vegetation exposure keeps `structure_loss_prob`. `EllipseFire`, `fuel_models` and the replay script are
+removed. `figures/fire_dashboard/` draws the burn scars.
+
+**Results, eval and stress regenerated** (not shipped; `docs/fire_impact_chain.md` has the table):
+- Burned area by midnight, median [p10-p90]: tier 1 8 ha [1-39], tier 2 232 [19-772], tier 3 952 [128-3,230],
+  stress 3,870 [768-7,050]. Some stress fires reach the landscape's edge, so that is a lower bound.
+- Do-nothing collapse is 127 of 300 eval scenarios (42 %), against 99 (33 %) for the ellipse; tier 1 / 2 / 3: 36 / 51
+  / 51 %, against 14 / 54 / 62 %. Tier 1 is higher because fires lit in town spread building to building even in
+  calm.
+- With cropland unburnable (and target-first sampling), fires stayed in and around town, and collapse was 64 %, from
+  burned town's lost structures.
+
+**What it means.**
+- Scars follow the ground: fires run across stubble, slow in woodland, stop at water and roads, and burn through
+  town building to building.
+- Cropland is the assumption that sets where fires come from; the town assumptions set how much a fire that arrives
+  costs. `docs/fire_impact_chain.md` Sensitivity brackets both.
+- Tier-1 town fires are the least plausible: a calm, humid day still burns town at about 90-130 m/h. Real departments
+  contain most such fires, and nothing in the chain lets engines slow the front.
+
+## 11. 40 m pixels from 10 m data, and buildings as nodes (2026-12-09)
+
+**Why.** Under one steady wind, a fire on uniform fuel grows an ellipse, at any resolution and in any correct model;
+real grass fires do too. At 30 m, LANDFIRE draws the farmland as large uniform blocks (the largest NB3 patch is
+1,772 ha) and the town as NB1. A finer grid changes a scar only with finer data, so the fuel is now made at
+WorldCover's 10 m, with the buildings drawn in. The fire first ran on those 10 m pixels; it now runs on 40 m pixels
+for cost (`cell_m`, any multiple of 10 m), and the buildings are nodes of the graph, so they survive the coarsening.
+
+**Inputs.** `fetch_landscape.py` adds `worldcover.tif`, ESA WorldCover 2021 v200 (CC BY 4.0) warped by modal class to
+the same box at 10 m (three pixels to a LANDFIRE cell, 1,896 × 1,752), and `buildings.geojson`, the 6,080 footprints as
+polygons (it replaces `buildings.csv`). The LANDFIRE layers are byte-identical to §9's.
+
+| WorldCover | Share | LANDFIRE under it |
+|---|---|---|
+| Cropland | 67.2 % | 91 % NB3 |
+| Tree cover | 19.5 % | 65 % timber litter, 16 % grass, 7 % NB1 |
+| Grassland | 9.1 % | 66 % grass, 22 % NB1 |
+| Water | 2.3 % | 93 % non-burnable |
+| Built-up | 1.4 % | 83 % NB1 |
+| Bare | 0.5 % | 55 % grass, 27 % non-burnable |
+
+LANDFIRE calls 6.9 % of the box NB1; WorldCover calls 1.4 % built-up. Most of the town is yards and trees.
+
+**Fuel.** At 10 m, WorldCover decides what covers a pixel, LANDFIRE which model it burns as: tree cover takes the
+timber model (TU, TL) of the nearest LANDFIRE timber cell, grassland and wetland the nearest grass model (GR, GS),
+shrubland the nearest shrub model; cropland is `cropland_as` (GR2); built-up, water and bare are non-burnable (`COVER`
+in `wds/fire/landscape.py`); footprints are roofs, non-burnable. A 40 m pixel (474 × 438 of them) takes the most common
+of its sixteen; its slope and aspect are those of the LANDFIRE cell under its centre. Fuel ends up GR2 76 %, TL2 9.1 %,
+TL6 5.4 %, TL9 3.5 %, GR1 1.0 %, roof 0.1 %, other non-burnable 3.9 %.
+
+**Buildings.** Each building is a node joined to the 40 m pixels that hold its footprint's 10 m pixels (centre inside,
+plus the one under its centroid) or their eight neighbours: two per building at the median, four at p90. 574 buildings
+touch no vegetation pixel; they catch only from other buildings. Gaps are the least distance between outlines, sampled
+every 5 m or closer: 7,508 pairs lie within 30 m (median gap 16 m), and 5,127 buildings have a neighbour that close. In
+the spread graph:
+- the front at a vegetation pixel joined to a building lights it in 1 ms, if the building catches; whether it does is
+  drawn per building and fire with `structure_loss_prob` (`catch_seed` in the metadata replays it);
+- a burning building lights each vegetation pixel joined to it in Hamada's time to cross a building of its size with no
+  gap, at his rate towards that pixel's centre;
+- a burning building lights every building within `max_gap_m` in Hamada's time between them: the pitch
+  `(a_i + a_j) / 2 + gap` at Hamada's rate for building `i`'s size and the pair's gap, in the bearing between their
+  centroids. For a regular array this is Hamada's district rate exactly (`tests/test_fire_landscape.py`).
+
+**Damage.** A service's structure is the building whose centroid is nearest, within 30 m: lost when that building
+burns. A service with no building that near keeps the old rule, `structure_loss_prob` when the front comes within 30 m.
+
+**Cost.** A fire's graph has 9.2 M edges (207,612 pixels, 48 directions, plus the building edges). Building it takes
+0.8 s (Behave per distinct fuel, slope and aspect, 9,776 keys, then a table lookup per pixel; the CSR written row by
+row without a COO copy); the reverse field 0.2 s and the forward run 0.04 s; peak memory 0.4 GB. Loading the landscape
+takes 2 s. The 350 eval and stress scenarios generate in 2.5 min on 8 workers. The same code at 10 m: 149 M edges, a
+fire in about 11 s, 4.3 GB.
+
+**Results, eval and stress regenerated** (not shipped; `docs/fire_impact_chain.md` has the table): burned area by
+midnight, median, tier 1 / 2 / 3 1.8 / 352 / 3,053 ha, stress 6,578; do-nothing collapses on 75 of 300 eval scenarios
+(tier 1 / 2 / 3: 10 / 37 / 57 %) and 36 of 50 stress, against 99 (14 / 54 / 62 %) and 34 for the ellipse. §10's high
+tier-1 collapse is gone: building by building with a 0.1 catch chance, a calm-day fire in town stays small.
+
+**What it means.**
+- In town, fire moves house to house by Hamada across built-up pixels that do not burn, through yard and tree pixels
+  where they are the most common cover, and stops at roads and paving 40 m wide or more.
+- Features narrower than half a pixel vanish: a 10 m road or a 15 m tree line is outvoted by what surrounds it. At
+  `cell_m: 10` they come back.
+- Across farmland a scar is still an ellipse: WorldCover's cropland is one class, burned as one fuel under one wind.
+  The remaining causes of irregular scars there are field-by-field crop state (USDA's Cropland Data Layer, 30 m) and
+  wind that shifts during the fire.
+
+## 12. Crop fields and hourly wind (2026-12-09)
+
+**Why.** Under one steady wind, a fire on uniform fuel grows an ellipse at any resolution. After §11, 76 % of the
+landscape was one fuel (WorldCover's cropland, burned as GR2) and every fire had one wind, so most scars were still
+ellipses. Two things break that in real fires, and both now come from data: the patchwork of fields, and wind that
+turns and gusts during the burning period.
+
+**Crop fields.** `fetch_landscape.py` adds `cdl.tif`, USDA NASS's Cropland Data Layer for 2025 (public domain), which
+CropScape clips on LANDFIRE's own grid. In the box it is corn 41 %, soybeans 21.5 %, deciduous forest 8.3 %,
+grass/pasture 7.9 %, developed open space 4.4 %, woody wetland 3.2 %, double-crop wheat/soybeans 2.9 %. A 10 m pixel
+that WorldCover calls cropland burns as the residue of the crop on its 30 m CDL cell in the fire seasons
+(`crop_fuels`, an assumption): corn stover as GR2, soybean stubble, short and sparse, as GR1, winter wheat (sown in
+October, green from February) not at all; cropland of any other class as `cropland_as` (GR2). At 40 m the fuel is
+GR2 52 %, GR1 22 %, unburnable crops 2.8 %.
+
+**Hourly wind.** `fetch_landscape.py` adds `wind.csv`: Evansville Regional's (EVV, an ASOS 50 km north-east; Henderson's EHR
+is nearer but its record was not checked) routine hourly reports from 2005 to 2025 inside Kentucky's fire seasons (15 Feb-30 Apr, 1 Oct-15 Dec;
+KRS 149.400), 76,149 reports, 0.5 % without a speed, from the Iowa Environmental Mesonet. 10 m speeds become 20 ft by
+dividing by 1.15, as Behave does (Turner & Lawson 1978). Over 4 hours the wind turns a median 30° / 20° / 10° at tier-1 / 2 / 3
+speeds, 110° / 60° / 50° at the 90th percentile. A fire's tier still draws its wind at ignition; the hours after
+follow one record (`draw_wind` in `wds/fire/chain.py`): a stretch starting at the ignition's hour of day, every speed
+reported, drawn among the 50 (`nearest`) whose first speed is closest to the draw, its speeds scaled to the draw and
+its directions as reported (the last one holding through calm). Headings are no longer uniform: they follow the
+station's, mostly from the south-west. Only 29 fire-season hours reach the stress tier's 12-16 m/s, so stress fires
+scale stronger records' speeds up.
+
+**Growth under a changing wind.** Each hour has its own spread graph (one CSR structure; each hour's seconds). The
+front grows under hour k's graph from a source joined to every node burned by the hour's start, at 0 s, and to every
+node whose best step into it was part-crossed then, in the rest of that step at hour k's rate. That is FSim's restart
+from each day's perimeter (Finney et al. 2011), hourly, without losing the steps under way: cutting a steady wind into
+120 two-minute periods reproduces the single run to 1e-9 (`tests/test_fire_landscape.py`). The ignition conditioning
+keeps one reverse run, each step at its fastest hour's rate, a lower bound on the arrival from every pixel; an
+ignition drawn from it is kept if its forward run reaches the network in time, else drawn again. That is still
+uniform over the pixels that reach the network, and exact (never redrawn) under a steady wind.
+
+**Cost.** An hour's graph takes about 0.3 s, mostly the step costs on 48 directions. Behave's rates for the
+16,995 fuel, slope and aspect keys take 0.01 s, all at once: the fuel bed, which wind and slope leave alone, once
+per fuel model and moisture, the rest on arrays. The graph's layout is packed once per fire and each hour fills
+in its seconds; identical hours are built once. A training scenario, 2-8 h of growth, takes 1-4 s and about
+1 GB; a stress scenario, up to 16 h, up to 1.5 GB. The corpus is generated once; training reads it.
+
+**Results, eval and stress regenerated** (not shipped; `docs/fire_impact_chain.md` has the table): burned area by
+midnight, median, tier 1 / 2 / 3 1.9 / 172 / 1,392 ha, stress 5,416, against 1.8 / 352 / 3,053 and 6,578 under §11's
+steady wind and uniform cropland; do-nothing collapses on 69 of 300 eval scenarios (tier 1 / 2 / 3: 8 / 39 / 47 %)
+and 27 of 50 stress. An ignition took at most 6 draws (90th percentile 2).
+
+**What it means.** Scars bend as the wind turns, finger along corn fields, lag in soybeans and stop at wheat, water
+and town ground without fuel. Under a strong, steady wind a large fire is still a long plume, as real ones are.
+

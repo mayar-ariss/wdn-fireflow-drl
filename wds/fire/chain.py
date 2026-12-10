@@ -2,14 +2,21 @@
 
 Model described in ``docs/fire_impact_chain.md``; parameters in ``fire.chain``.
 
-HAZARD    Behave surface + size: Rothermel/Albini spread for one fuel model,
-          Anderson elliptical shape, point ignition, constant wind, flat
-          ground, growth stopped after a sampled period (``EllipseFire``).
+HAZARD    Minimum travel time on pixels of fuel and terrain (40 m, from 10 m
+          land cover and the crop in each field) and buildings, building to
+          building by Hamada (``wds/fire/landscape.py``): point ignition, hourly
+          wind from a real fire-season record, growth stopped after a sampled
+          period. The ignition is uniform over the burnable pixels, town
+          included, that reach the network in time.
 EXPOSURE  Pipe polylines and pump stations. A junction's catchment is the
           nearer half of each pipe it ends; its services lie along it by length.
-DAMAGE    Mains are not damaged. Each exposed structure is lost with p_loss and
-          drains through its meter as an EPANET emitter until isolated. A pump
-          loses power while the fire is within a buffer of it.
+DAMAGE    Mains are not damaged. A service's structure is the building with the
+          nearest centroid within the exposure distance: lost if that building burns (a building
+          catches from the front with p_loss, from a burning neighbour by Hamada);
+          with no building that near, lost with p_loss when the front comes
+          within it. A lost structure drains through its meter as an EPANET
+          emitter until isolated. A pump loses power while the fire is within a
+          buffer of it.
 RESPONSE  Engines arrive after a delay and draw the ISO needed fire flow at
           reached junctions in arrival order, at most ``n_engines`` at a time
           (drawn per scenario from ``engines``), skipping a site whose
@@ -21,13 +28,13 @@ burst, plus ``fire.impacts`` for the env to apply.
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Any, Dict, List, Sequence
 
 import numpy as np
 
 from wds.fire.fuel_models import MOISTURE_SCENARIOS
-from wds.fire.surface import surface_fire
+from wds.fire.landscape import Landscape, LandscapeFire
 
 FT_TO_M = 0.3048            # INP coordinates are feet
 GPM_TO_LPS = 0.0630901964
@@ -125,59 +132,6 @@ def _densify(line: np.ndarray, step_m: float) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------
-# Hazard: Behave elliptical fire, analytic arrival time
-# ---------------------------------------------------------------------------
-@dataclass(frozen=True)
-class EllipseFire:
-    """A point-ignition elliptical fire (Behave FireSize), all SI.
-
-    At ``tau`` seconds after ignition the burned area is the ellipse with
-    semi-axes ``a tau`` (along the heading) and ``b tau``, centred ``c tau``
-    ahead of the ignition (which sits at its rear focus). Growth stops at
-    ``t_stop_s``.
-    """
-    x0: float
-    y0: float
-    t0_s: float                 # ignition, seconds after the episode starts
-    t_stop_s: float             # growth stops (containment / weather change)
-    heading_deg: float          # compass direction the head spreads towards
-    a: float                    # m/s
-    b: float                    # m/s
-    c: float                    # m/s
-    ros_head_m_s: float
-    intensity_head_kw_m: float
-
-    @classmethod
-    def from_surface(cls, fire, x0, y0, t0_s, t_stop_s, heading_deg) -> "EllipseFire":
-        a = (fire.ros_head_m_s + fire.ros_back_m_s) / 2.0
-        return cls(float(x0), float(y0), float(t0_s), float(t_stop_s), float(heading_deg),
-                   a, a / fire.length_to_width, a - fire.ros_back_m_s,
-                   fire.ros_head_m_s, fire.fireline_intensity_kw_m)
-
-    def _local(self, pts):
-        p = np.asarray(pts, dtype=float).reshape(-1, 2) - (self.x0, self.y0)
-        h = math.radians(self.heading_deg)
-        d = np.array([math.sin(h), math.cos(h)])           # x east, y north
-        return p @ d, p @ np.array([d[1], -d[0]])
-
-    def _tau(self, pts) -> np.ndarray:
-        """Seconds after ignition the front reaches each point (unbounded growth)."""
-        u, v = self._local(pts)
-        if self.a <= 0.0:
-            return np.where((u == 0.0) & (v == 0.0), 0.0, np.inf)
-        a2 = self.a ** 2
-        qa = 1.0 - self.c ** 2 / a2
-        qb = 2.0 * u * self.c / a2
-        qc = -(u ** 2 / a2 + v ** 2 / self.b ** 2)
-        return (-qb + np.sqrt(qb ** 2 - 4.0 * qa * qc)) / (2.0 * qa)
-
-    def arrival_s(self, pts) -> np.ndarray:
-        """Arrival time (s from episode start) at each point; inf if never reached."""
-        tau = self._tau(pts)
-        return np.where(tau <= self.t_stop_s - self.t0_s, self.t0_s + tau, np.inf)
-
-
-# ---------------------------------------------------------------------------
 # One scenario
 # ---------------------------------------------------------------------------
 def _uniform(rng, lo_hi) -> float:
@@ -190,21 +144,57 @@ def _step_at(t_s: float, dt_s: float) -> int:
     return int(math.ceil(t_s / dt_s - 1e-9))
 
 
+def draw_wind(rng: np.random.Generator, obs: np.ndarray, t0_s: float, u0: float, n_hours: int,
+              nearest: int) -> tuple:
+    """Hourly 20-ft wind (m/s) and heading (compass, blowing to) for ``n_hours`` from a fire
+    lit ``t0_s`` after midnight with ``u0`` at ignition, and the record's first hour: a
+    stretch of ``obs`` (``Landscape.wind_obs``) starting at the same hour of day, with every
+    speed reported and a direction at its start, drawn among the ``nearest`` whose first
+    speed is closest to ``u0`` (ties kept), its speeds scaled by ``u0`` over that one."""
+    hour, u, frm = obs.T
+    reported = np.r_[0, np.cumsum(np.isfinite(u))]
+    i = np.arange(len(u) - n_hours + 1)
+    ok = (reported[i + n_hours] - reported[i] == n_hours) & (u[i] > 0) & np.isfinite(frm[i]) & \
+        (hour[i] % 24 == int(t0_s // 3600) % 24)
+    i = i[ok]
+    if not i.size:
+        raise ValueError(f"no {n_hours}-hour wind record starts at hour {int(t0_s // 3600) % 24}")
+    gap = np.abs(u[i] - u0)
+    i = i[gap <= np.sort(gap)[min(nearest, gap.size) - 1]]
+    i = int(i[rng.integers(i.size)])
+    f = frm[i:i + n_hours].copy()
+    for k in range(1, n_hours):      # calm or variable: the last direction holds
+        if not np.isfinite(f[k]):
+            f[k] = f[k - 1]
+    return (u[i:i + n_hours] * (u0 / u[i])).tolist(), ((f + 180.0) % 360.0).tolist(), \
+        str(np.datetime64(int(hour[i]), "h"))
+
+
+def replay_fire(cfg: Dict[str, Any], land: Landscape, hazard: Dict[str, Any]) -> LandscapeFire:
+    """The fire a scenario's ``metadata.hazard`` records, ignited, under ``fire.chain`` ``cfg``."""
+    h = hazard
+    return LandscapeFire(land, MOISTURE_SCENARIOS[h["moisture_scenario"]], h["wind_20ft_m_s"], h["heading_deg"],
+                         h["t0_s"], h["t_stop_s"], float(cfg["landscape"]["exposure_m"]),
+                         float(cfg["damage"]["structure_loss_prob"]), h["catch_seed"]).ignite(h["x0"], h["y0"])
+
+
 def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
-                     geo: Geometry, horizon_steps: int, dt_minutes: int,
-                     max_tries: int = 200) -> Dict[str, Any]:
+                     geo: Geometry, land: Landscape, horizon_steps: int, dt_minutes: int,
+                     max_tries: int = 50) -> Dict[str, Any]:
     """Sample one fire and its impacts. Returns ``{"bursts", "impacts", "metadata"}``.
 
-    Ignitions that do not reach a consumer junction early enough for an engine
-    to draw before the horizon are resampled: they pose no control problem.
+    The weather is drawn, then the ignition uniformly over the pixels of the
+    ignition box from which the front reaches a consumer junction early enough for
+    an engine to draw before the horizon. One reverse run from every junction, each
+    step at its fastest hour's rate, finds every pixel that might; a forward run keeps
+    one that does (always, under a steady wind). A pixel that cannot burn never reaches it.
+    Fires that reach no junction pose no control problem; the weather is redrawn if
+    none can.
     """
     dt_s = dt_minutes * 60.0
     horizon_s = horizon_steps * dt_s
     weather = cfg["tiers"][tier]
     moisture = MOISTURE_SCENARIOS[weather["moisture"]]
-    fuels = cfg["fuel_models"]
-    codes = sorted(fuels)
-    probs = np.array([float(fuels[k]) for k in codes])
     all_catch = np.vstack(geo.catch_pts)
     splits = np.cumsum([len(c) for c in geo.catch_pts])[:-1]
     # latest first arrival that still lets the slowest response start a draw;
@@ -213,31 +203,45 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
                                      dt_s) + 1) * dt_s
     lo = geo.xy[geo.consumer].min(axis=0) - float(cfg["ignition_buffer_m"])
     hi = geo.xy[geo.consumer].max(axis=0) + float(cfg["ignition_buffer_m"])
+    ignitable = land.burnable.ravel() & np.all((land.centres >= lo) & (land.centres <= hi), axis=1)
+    consumer_pts = np.vstack([geo.catch_pts[i] for i in np.flatnonzero(geo.consumer)])
 
     for attempt in range(max_tries):
-        fuel = codes[int(rng.choice(len(codes), p=probs / probs.sum()))]
-        wind = _uniform(rng, weather["wind_20ft_m_s"])
-        heading = float(rng.uniform(0.0, 360.0))
-        surf = surface_fire(fuel, moisture, wind, wind_height="20ft")
+        u0 = _uniform(rng, weather["wind_20ft_m_s"])
         t0 = _uniform(rng, cfg["ignition_hours"]) * 3600.0
         t_stop = t0 + _uniform(rng, cfg["spread_duration_hours"]) * 3600.0
-        x0, y0 = rng.uniform(lo, hi)
-        fire = EllipseFire.from_surface(surf, x0, y0, t0, t_stop, heading)
-        catch_arr = np.split(fire.arrival_s(all_catch), splits)
-        first = np.array([a.min() for a in catch_arr])
-        reached = np.flatnonzero(geo.consumer & (first < horizon_s))
-        if reached.size and first[reached].min() < latest_s:
-            break
+        if t0 >= latest_s:
+            continue
+        # shortcut: ASOS bearings are true north, taken as the INP grid's north (1.3 deg apart
+        # at Morganfield); convert them for a network far from its CRS's central meridian
+        wind, heading, record = draw_wind(rng, land.wind_obs, t0, u0, max(1, math.ceil((t_stop - t0) / 3600.0)),
+                                          int(cfg["wind"]["nearest"]))
+        catch_seed = int(rng.integers(2 ** 31))
+        fire = LandscapeFire(land, moisture, wind, heading, t0, t_stop, float(cfg["landscape"]["exposure_m"]),
+                             float(cfg["damage"]["structure_loss_prob"]), catch_seed)
+        cells = np.flatnonzero(ignitable & (fire.time_to(consumer_pts).ravel() < latest_s - t0))
+        for draws in range(1, max_tries + 1 if cells.size else 1):
+            cell = int(cells[rng.integers(cells.size)])
+            if fire.ignite(*land.centres[cell]).arrival_s(consumer_pts).min() < latest_s:
+                break
+        else:
+            continue
+        break
     else:
-        raise RuntimeError(f"no fire reached the network in {max_tries} ignitions; "
+        raise RuntimeError(f"no ignition reached the network in {max_tries} weather draws; "
                            "widen ignition_hours / spread_duration_hours or the tier winds")
+    catch_arr = np.split(fire.arrival_s(all_catch), splits)
+    first = np.array([a.min() for a in catch_arr])
+    reached = np.flatnonzero(geo.consumer & (first < horizon_s))
 
     order = reached[np.argsort(first[reached], kind="stable")]
     arr_step = {int(i): _step_at(float(first[i]), dt_s) for i in order}
 
     # --- damage: each service placed on the catchment by pipe length ---------
     # A lost structure stops consuming domestic demand from its leak's start
-    # (the env derives that from n_services_lost / n_services).
+    # (the env derives that from n_services_lost / n_services). A service's
+    # structure is its nearest building within exposure_m: lost, but for the
+    # fire-resistant share, when that building burns.
     dmg = cfg["damage"]
     coef_one = meter_coef_si(float(dmg["service_flow_gpm"]), float(dmg["service_loss_psi"]))
     # demand per service: the consumer base demand over the system's connections
@@ -247,8 +251,13 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
     for i in order:
         n_srv = max(1, round(float(geo.base_lps[i]) / srv_lps))
         w = geo.catch_w[i]
-        t_srv = catch_arr[i][rng.choice(w.size, size=n_srv, p=w / w.sum())]
-        lost = t_srv[(rng.random(n_srv) < float(dmg["structure_loss_prob"])) & (t_srv < horizon_s)]
+        k = rng.choice(w.size, size=n_srv, p=w / w.sum())
+        bid = land.nearest_building(geo.catch_pts[i][k], float(cfg["landscape"]["exposure_m"]))
+        t_bldg = fire.building_arrival_s(bid)
+        t_srv = np.where(bid > 0, t_bldg, catch_arr[i][k])
+        p_loss = np.where(bid > 0, np.where(np.isfinite(t_bldg), 1.0 - land.fire_resistant, 0.0),
+                          float(dmg["structure_loss_prob"]))
+        lost = t_srv[(rng.random(n_srv) < p_loss) & (t_srv < horizon_s)]
         burn_s = _uniform(rng, dmg["structure_burn_hours"]) * 3600.0
         burned_out[int(i)] = _step_at(float(first[i]) + burn_s, dt_s)
         iso = _step_at(_uniform(rng, dmg["isolation_delay_hours"]) * 3600.0, dt_s)
@@ -262,15 +271,9 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
 
     # --- damage: pump power --------------------------------------------------
     pumps = []
-    # The front's first contact with the station's buffer disk: at ignition if
-    # the disk holds it, else on the rim, the fire being convex and growing.
-    # 720 rim points leave a sagitta under 1 mm.
-    buf = float(dmg["power_loss_buffer_m"])
-    th = np.linspace(0.0, 2.0 * math.pi, 720, endpoint=False)
-    rim = buf * np.c_[np.sin(th), np.cos(th)]
+    # the front's first contact with the station's buffer disk
     for p, pxy in zip(geo.pumps, geo.pump_xy):
-        t = (fire.t0_s if math.hypot(fire.x0 - pxy[0], fire.y0 - pxy[1]) <= buf
-             else float(fire.arrival_s(pxy + rim).min()))
+        t = float(fire.arrival_s(pxy, float(dmg["power_loss_buffer_m"]))[0])
         if t < horizon_s:
             start = _step_at(t, dt_s)
             pumps.append({"pump": p, "start_step": start, "cause": "power",
@@ -319,10 +322,13 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
         "metadata": {
             "tier": int(tier),
             "fire_model": "chain",
-            "hazard": {**asdict(fire), "fuel_model": fuel, "moisture_scenario": weather["moisture"],
-                       "wind_20ft_m_s": wind, "flame_length_head_m": surf.flame_length_m,
-                       "length_to_width": surf.length_to_width},
+            "hazard": {"x0": fire.x0, "y0": fire.y0, "t0_s": t0, "t_stop_s": t_stop, "heading_deg": heading,
+                       "wind_20ft_m_s": wind, "wind_record": record, "moisture_scenario": weather["moisture"],
+                       "ignition_fuel": int(land.fuel.flat[cell]),
+                       "catch_seed": catch_seed, "burned_ha": fire.burned_ha(horizon_s),
+                       "buildings_burned": fire.buildings_burned(horizon_s)},
             "ignition_attempts": attempt + 1,
+            "ignition_draws": draws,
             "n_reached_junctions": int(order.size),
             "n_fire_sites": len(sites),
             "n_engines": n_engines,

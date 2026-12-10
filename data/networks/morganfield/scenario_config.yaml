@@ -1,8 +1,9 @@
 # Morganfield wildfire scenarios: the impact chain (wds/fire/chain.py, docs/fire_impact_chain.md)
 # =============================================================================================
 #
-#   hazard    Behave SURFACE + SIZE: Rothermel spread for a Scott & Burgan fuel
-#             model, Anderson elliptical shape, point ignition, constant wind.
+#   hazard    minimum travel time on 40 m pixels of fuel, crops and terrain, and
+#             buildings (Rothermel spread; building to building by Hamada); point
+#             ignition, hourly wind from a real fire-season record.
 #   exposure  services along each junction's pipe catchment; pump stations.
 #   damage    lost structures -> open services draining through their meters
 #             (emitters) and lost domestic demand; pump power loss near the front.
@@ -10,7 +11,9 @@
 #
 # Every number is SOURCED (cited) or an ASSUMPTION. Each ASSUMPTION is bracketed by
 # scripts/validation/scenario_sensitivity.py (docs/fire_impact_chain.md, Sensitivity);
-# the comments give the do-nothing collapse each bracket gives, base 32 %.
+# the comments give the do-nothing collapse each bracket gives. Landscape keys: base
+# 19.5 %. The rest were measured under the single-fuel ellipse hazard this replaced
+# (base 32 %): rerun them.
 # Fire draw is curtailed by the env's pressure-driven analysis below 25 m (the
 # band floor, EpanetControlEnv.pda_required_pressure), not the 14 m hydrant
 # residual: EPANET 2.2 has one threshold for every demand.
@@ -47,20 +50,63 @@ fire:
   tier_distribution: [0.5, 0.35, 0.15]
   chain:
     # SOURCED: Scott & Burgan (2005) moisture scenarios (1-h,10-h,100-h,herb,woody).
-    # ASSUMPTION: the class each tier maps to, and the 20-ft wind ranges
-    # (all x0.75 / x1.25: 30.5 / 32.5 %).
+    # ASSUMPTION: the class each tier maps to, and the range of the 20-ft wind at
+    # ignition (all x0.75 / x1.25: 30.5 / 32.5 % under the ellipse).
     tiers:
       1: {moisture: D3L3, wind_20ft_m_s: [1.0, 4.0]}
       2: {moisture: D2L2, wind_20ft_m_s: [4.0, 8.0]}
       3: {moisture: D1L1, wind_20ft_m_s: [8.0, 12.0]}
-    # ASSUMPTION: one fuel model per fire, by these weights. Morganfield's box
-    # is 62 % NB3 cropland, read as cured GR2 (docs/fire_spread_model.md §7.4),
-    # and hardwood stands as TL6. Set per site from LANDFIRE FBFM40. One fuel
-    # everywhere also burns urban and cropland a real fire would skip. The most
-    # influential assumption: all TL6 / all GR2 give 11 / 36.5 %.
-    fuel_models: {GR2: 0.7, TL6: 0.3}
-    # ASSUMPTION: ignition uniform in the consumer bounding box grown by this
-    # (1000 / 4000 m: 32 / 29 %).
+    # The wind after ignition. SOURCED: hourly ASOS reports at Evansville Regional
+    # (EVV, 50 km NE; 0.5 % of hours without a speed), in Kentucky's fire seasons (15 Feb-30
+    # Apr, 1 Oct-15 Dec; KRS 149.400); 10 m to 20 ft by dividing by 1.15 (Turner &
+    # Lawson 1978). A fire's wind follows one record hour by hour, drawn among the
+    # `nearest` reports at the ignition's hour of day whose wind is closest to the
+    # tier's draw, its speeds scaled to that draw.
+    wind:
+      station: EVV
+      years: [2005, 2025]
+      nearest: 50
+    # The ground the fire burns (wds/fire/landscape.py), written by
+    # scripts/data/fetch_landscape.py into this folder of the network's:
+    # SOURCED: ESA WorldCover 2021 land cover (10 m) says what covers the ground,
+    # LANDFIRE LF2025 FBFM40 which fuel model it burns as (the nearest 30 m cell
+    # of its family), with LF2020 slope and aspect; Microsoft Global ML Building
+    # Footprints (6,080 buildings, roofs not fuel); USDA NASS Cropland Data Layer
+    # for the crop in each field.
+    landscape:
+      dir: landscape
+      cdl_year: 2025
+      # Pixel size, a multiple of WorldCover's 10 m; each pixel takes the most
+      # common fuel of its 10 m pixels. Chosen for cost: at 40 m a fire takes
+      # ~1 s and 0.4 GB, at 10 m ~11 s and 4.3 GB (houses, yards and roads
+      # resolved). Buildings are graph nodes at any size.
+      cell_m: 40.0
+      # ASSUMPTION: cropland (67 % of the landscape) burns as cured grass, as the
+      # residue its crop leaves in the spring and fall fire seasons
+      # (docs/fire_spread_model.md §7.4), by the CDL's class for the field
+      # (null: does not burn); cropland of any other class as cropland_as.
+      # LANDFIRE and FSim leave it unburnable, which keeps fires near town
+      # (all unburnable: 29.0 %; every field GR2: 20.5 %).
+      cropland_as: GR2
+      crop_fuels:
+        1: GR2      # corn: stover left standing and lying after harvest
+        5: GR1      # soybeans: a short, sparse residue, a fraction of corn's
+        24: null    # winter wheat: sown in October, green from February
+        26: null    # double crop winter wheat / soybeans: as winter wheat
+      # SOURCED: a structure is exposed by fire within 100 ft of it, the home
+      # ignition zone (Cohen 2000, J. For. 98(3):15).
+      exposure_m: 30.0
+      # A burning building lights another in Hamada's (1951) time between them,
+      # with the HAZUS low-wind correction, as ELMFIRE implements it.
+      # ASSUMPTION: buildings farther apart than this do not pass fire (the home
+      # ignition zone again; 15 / 50 m: 21.5 / 22.5 %).
+      max_gap_m: 30.0
+      # ASSUMPTION: no building resists fire (Hamada's f_b): wood-frame houses
+      # (0.3: 22.0 %).
+      fire_resistant: 0.0
+    # ASSUMPTION: ignition uniform in the consumer bounding box grown by this,
+    # town included, among the pixels whose fire reaches a consumer junction early
+    # enough for an engine to draw before the horizon.
     ignition_buffer_m: 2000.0
     # ASSUMPTION: ignition time uniform over the whole day (10-18 h: 33.5 %).
     ignition_hours: [0.0, 24.0]
@@ -69,8 +115,10 @@ fire:
     # (1-4 / 4-12 h: 22.5 / 37 %).
     spread_duration_hours: [2.0, 8.0]
     damage:
-      # ASSUMPTION: P(structure lost | front reaches it). No local data
-      # (0.05 / 0.2 / 0.3: 30.5 / 33.5 / 33.5 %).
+      # ASSUMPTION: P(a building catches | the front reaches it), drawn per
+      # building and fire; for a service with no building within exposure_m,
+      # P(its structure is lost | the front comes that near). No local data
+      # (0.05 / 0.2 / 0.3, ellipse hazard: 30.5 / 33.5 / 33.5 %).
       structure_loss_prob: 0.1
       # ASSUMPTION: time from front arrival to plumbing failure; an engine
       # skips a site not reached by then (0.25-1 / 1-4 h: 32 / 33 %).
