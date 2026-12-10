@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wildfire scenario corpus</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap">
+<style>
+/* VOICE work: a fire-behaviour analyst's incident board, dense and exact
+   IDEA a fire progression map: the burn scar growing over the fuel map and the water mains
+   PICTURE the fuel map with how often each cell burns, the chosen fire's scar replayed on top
+   COLOUR white ground, charcoal header band, ember ramp for the danger tiers, water blue for mains and engines
+   TYPE Hanken Grotesk 700 + Hanken Grotesk
+   LAYOUT laptop: header band, then map left and the chosen fire right, histograms below; phone: one column, map first */
+:root{color-scheme:light;--bg:#fff;--ink:#16181b;--ink2:#5d6166;--rule:#e4e3df;--plane:#f3f2ee;--band:#16181b;--bandink:#f4f3ef;--water:#2f6f9f;--leak:#b8327f;--off:#dc3c3d;--t1:#f29a4a;--t2:#d9531e;--t3:#9c1f17;
+  --g0:#c9dde9;--g1:#f4f0e4;--g2:#dcd9d3;--g3:#6d6672;--g4:#e4e6b4;--g5:#cddaa8;--g6:#a9c79c;--g7:#e9e7e2;--g8:#dde5c4;--g9:#fdfcfa;--burn:#f0a95a;--front:#e2461b;--townburn:#7e1a24;--freq:#16181b}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#15181c;--ink:#ecebe7;--ink2:#a3a7ad;--rule:#2c3036;--plane:#1d2126;--band:#0d0f12;--bandink:#f4f3ef;--water:#6fa8d6;--leak:#e06aae;--off:#eb6263;--t1:#f6a35c;--t2:#e8662c;--t3:#c0392b;
+  --g0:#1e3646;--g1:#22262b;--g2:#2f3237;--g3:#8d8494;--g4:#3a3c25;--g5:#323e28;--g6:#28402c;--g7:#2a2c30;--g8:#2c3a27;--g9:#17191c;--burn:#c98a45;--front:#ff6a3a;--townburn:#f2c14e;--freq:#f4f3ef}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#15181c;--ink:#ecebe7;--ink2:#a3a7ad;--rule:#2c3036;--plane:#1d2126;--band:#0d0f12;--bandink:#f4f3ef;--water:#6fa8d6;--leak:#e06aae;--off:#eb6263;--t1:#f6a35c;--t2:#e8662c;--t3:#c0392b;
+  --g0:#1e3646;--g1:#22262b;--g2:#2f3237;--g3:#8d8494;--g4:#3a3c25;--g5:#323e28;--g6:#28402c;--g7:#2a2c30;--g8:#2c3a27;--g9:#17191c;--burn:#c98a45;--front:#ff6a3a;--townburn:#f2c14e;--freq:#f4f3ef}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-inline:max(4vw,16px)}
+.wrap{max-width:1400px;margin-inline:auto}
+.hd{background:var(--band);color:var(--bandink)}
+h1{font-size:clamp(28px,3.4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance;font-weight:700;max-width:30ch}
+.lede{margin:0 0 20px;max-width:78ch;color:color-mix(in srgb,var(--bandink) 78%,transparent)}
+h2{font-size:22px;line-height:1.2;margin:0;letter-spacing:-.01em}
+.filters{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-bottom:22px}
+.seg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.seg>span{font-size:14px;margin-right:4px;color:color-mix(in srgb,var(--bandink) 70%,transparent)}
+button{font:inherit;font-size:15px;min-height:40px;padding:6px 14px;border-radius:6px;cursor:pointer;border:1px solid var(--rule);background:var(--bg);color:var(--ink)}
+button:hover{border-color:var(--ink2)}
+button:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--water);outline-offset:2px}
+.hd button{background:transparent;color:var(--bandink);border-color:rgba(244,243,239,.3)}
+.hd button[aria-pressed=true]{background:var(--bandink);color:#16181b;border-color:var(--bandink)}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:2px;background:rgba(244,243,239,.14);border-radius:8px;overflow:hidden}
+.kpi{background:var(--band);padding:12px 14px}
+.kpi b{display:block;font-size:clamp(24px,2.4vw,32px);line-height:1.1;font-weight:700}
+.kpi span{font-size:14px;color:color-mix(in srgb,var(--bandink) 72%,transparent)}
+.board{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px 36px;align-items:start}
+.fig{position:relative}
+.fig>canvas,.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.map{width:100%;max-height:82vh;min-height:320px;background:var(--plane);border-radius:8px;touch-action:manipulation}
+.legend{list-style:none;padding:0;margin:12px 0 0;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--ink2)}
+.legend li{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.legend svg{width:18px;height:18px;flex:none}
+.legend .sw{margin:0;border:1px solid var(--rule)}
+.legend b{font-weight:500;color:var(--ink);margin-right:2px}
+.ramp{display:inline-block;width:54px;height:10px;border-radius:3px;background:linear-gradient(90deg,color-mix(in srgb,var(--freq) 10%,var(--plane)),color-mix(in srgb,var(--freq) 65%,var(--plane)))}
+.pick{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+.pick .btns{display:flex;gap:6px;flex-wrap:wrap}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;margin:0 0 16px;font-size:15px}
+.facts div{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--rule);padding:6px 0}
+.facts dt{color:var(--ink2)}
+.facts dd{margin:0;font-weight:500;text-align:right;white-space:nowrap}
+.clock{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.clock output{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;width:4ch}
+input[type=range]{flex:1;accent-color:var(--t2);height:40px}
+.tl{height:280px}
+.dist .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:10px 24px;margin-bottom:18px}
+.dist p{margin:6px 0 0;color:var(--ink2);max-width:80ch}
+.hists{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px 28px}
+.hcard h3{font-size:15px;font-weight:700;margin:0 0 4px}
+.hcard h3 span{font-weight:400;color:var(--ink2)}
+.hist{height:140px}
+.scroll{overflow-x:auto;margin-top:28px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:500;color:var(--ink2)}
+td{font-variant-numeric:tabular-nums}
+caption{text-align:left;font-weight:700;padding-bottom:8px}
+.foot{font-size:14px;color:var(--ink2);border-top:1px solid var(--rule)}
+.foot code{overflow-wrap:anywhere}
+.tip{position:fixed;z-index:9;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.4;padding:7px 10px;border-radius:6px;max-width:260px}
+.empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--ink2);font-size:15px}
+svg text{font:13px "Hanken Grotesk",system-ui,sans-serif;fill:var(--ink2);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+@media (max-width:1000px){.hists{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){.board{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.hists{grid-template-columns:minmax(0,1fr)}.facts{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="band hd"><div class="wrap">
+  <h1 id="title">Simulated wildfires</h1>
+  <p class="lede" id="lede">Loading the scenario corpus…</p>
+  <div class="filters">
+    <div class="seg" id="f-split" role="group" aria-label="Split"><span>Split</span></div>
+    <div class="seg" id="f-tier" role="group" aria-label="Fire-danger tier"><span>Tier</span></div>
+    <div class="seg" id="f-fuel" role="group" aria-label="Ignition fuel model"><span>Ignition fuel</span></div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+</div></header>
+
+<main class="band"><div class="wrap board">
+  <section aria-label="Map">
+    <div class="fig map" id="mapfig"><canvas id="map" tabindex="0" aria-label="Map of the network with every filtered fire's footprint; click an ignition to choose that fire"></canvas></div>
+    <ul class="legend" id="ground"></ul>
+    <ul class="legend">
+      <li><svg viewBox="0 0 18 18"><path d="M1 13 9 7l8 3" fill="none" stroke="var(--water)" stroke-width="2"/></svg>Water main</li>
+      <li><span class="ramp"></span>How often a pixel burns by midnight, across the fires shown</li>
+      <li><span class="sw" style="background:var(--burn)"></span>Chosen fire: burned</li>
+      <li><span class="sw" style="background:var(--front)"></span>burned in the last hour</li>
+      <li><span class="sw" style="background:var(--townburn)"></span>building burned</li>
+      <li><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="3" fill="var(--ink)"/></svg>Front has passed</li>
+      <li><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="6" fill="var(--water)" stroke="var(--bg)" stroke-width="2"/></svg>Engine drawing</li>
+      <li><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="5" fill="none" stroke="var(--leak)" stroke-width="2"/></svg>Open leak</li>
+      <li><svg viewBox="0 0 18 18"><rect x="5" y="5" width="8" height="8" fill="var(--ink)"/></svg>Pump</li>
+      <li><svg viewBox="0 0 18 18"><rect x="4" y="4" width="10" height="10" fill="var(--off)"/></svg>Pump without power</li>
+    </ul>
+  </section>
+  <section aria-label="Chosen fire">
+    <div class="pick">
+      <h2 id="sel">No fire chosen</h2>
+      <div class="btns"><button id="prev" type="button">Previous</button><button id="next" type="button">Next</button><button id="rand" type="button">Random</button></div>
+    </div>
+    <dl class="facts" id="facts"></dl>
+    <div class="clock"><button id="play" type="button">Play</button><input type="range" id="t" min="0" max="288" step="1" value="0" aria-label="Time of day"><output id="tlabel" for="t">00:00</output></div>
+    <div class="fig tl" id="tlfig"><svg id="tl" role="img" aria-label="Fire flow requested, leak flow and pump outages over the day"></svg></div>
+  </section>
+</div></main>
+
+<section class="band dist"><div class="wrap">
+  <div class="head">
+    <div><h2>How the fires vary</h2><p id="dist-note">Each panel counts the filtered fires, stacked by tier. The vertical rule marks the chosen fire.</p></div>
+    <ul class="legend" id="tier-legend"></ul>
+  </div>
+  <div class="hists" id="hists"></div>
+  <div class="scroll"><table id="tiers"></table></div>
+</div></section>
+
+<footer class="band foot"><div class="wrap" id="foot"></div></footer>
+<div class="tip" id="tip" hidden></div>
+<script src="fires.js"></script>
+<script>
+{
+const D = window.FIRES, $ = id => document.getElementById(id);
+if (!D) {
+  $('lede').textContent = 'No data found. Run python figures/fire_dashboard/make_dashboard.py, then open runs/fire_dashboard/index.html.';
+} else (async () => {
+const H = D.horizon_steps, DT = D.dt_minutes * 60, DAY = H * DT, NB = 24;
+const nf = new Intl.NumberFormat('en-US', {maximumFractionDigits: 0});
+const f1 = v => v < 10 ? String(+v.toFixed(1)) : nf.format(v);
+const sig = v => Math.abs(v) >= 100 ? nf.format(v) : String(+v.toPrecision(2));
+const hhmm = s => { const m = Math.round(s / 60); return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const css = n => getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim();
+const q = (a, p) => { if (!a.length) return NaN; const s = [...a].sort((x, y) => x - y), i = (s.length - 1) * p, lo = Math.floor(i); return s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo); };
+// zlib-compressed little-endian bytes, base64 (make_dashboard.py's pack)
+const inflate = async (b64, T) => { const b = atob(b64), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  return new T(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); };
+$('lede').textContent = 'Unpacking the fires…';
+const G = D.grid, CLS = await inflate(G.classes, Uint8Array);
+const SPLITS = {};
+for (const [name, rows] of Object.entries(D.splits)) SPLITS[name] = rows.map(r => {
+  const o = {split: name}; D.cols.forEach((c, i) => o[c] = r[i]);
+  o.t0h = o.t0 / 3600; o.fuel = String(o.fuel);
+  o.arr = new Map(); for (let i = 0; i < o.reached.length; i += 2) o.arr.set(o.reached[i], o.reached[i + 1]);
+  return o;
+});
+await Promise.all(Object.values(SPLITS).flat().map(async r => {
+  r._scar = {r0: r.scar[0], c0: r.scar[1], h: r.scar[2], w: r.scar[3], s: await inflate(r.scar[4], Uint16Array)}; }));
+const scar = r => r._scar;
+const code = r => D.fuels[r.fuel][0];
+const M = [
+  {k: 'area', t: 'Area burned by midnight', u: 'ha', s: 'log1'},
+  {k: 'bldgs', t: 'Buildings burned by midnight', u: 'buildings', s: 'log1'},
+  {k: 'wind', t: '20-ft wind at ignition', u: 'm/s', s: 'lin'},
+  {k: 't0h', t: 'Ignition time', u: 'h', s: 'lin', d: [0, 24], tk: [0, 6, 12, 18, 24]},
+  {k: 'reach', t: 'Junctions reached', u: 'of ' + D.junctions.length, s: 'log1'},
+  {k: 'sites_n', t: 'Fire sites drawn', u: 'hydrants', s: 'lin', unit: 1},
+  {k: 'peak', t: 'Peak fire draw', u: 'L/s', s: 'lin', unit: D.nff_lps},
+  {k: 'lost', t: 'Structures lost', u: 'services', s: 'log1'},
+];
+const TF = {lin: [v => v, v => v], log: [v => Math.log10(v), v => 10 ** v], log1: [v => Math.log10(v + 1), v => 10 ** v - 1]};
+const st = {split: Object.keys(SPLITS)[0], tiers: new Set([1, 2, 3]), fuels: new Set(Object.keys(D.fuels)), sel: null, step: 0};
+let F = [], dom = {};
+
+// ---- header: filters, title, KPIs --------------------------------------
+const btn = (label, pressed, on, sw) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-pressed', pressed);
+  if (sw) { const s = document.createElement('span'); s.className = 'sw'; s.style.background = `var(--t${sw})`; b.append(s); }
+  b.append(label); b.onclick = on; return b; };
+function buildFilters() {
+  const keep = el => [...el.children].filter(c => c.tagName !== 'SPAN').forEach(c => c.remove());
+  keep($('f-split')); keep($('f-tier')); keep($('f-fuel'));
+  for (const s of Object.keys(SPLITS)) $('f-split').append(btn(`${s} ${nf.format(SPLITS[s].length)}`, s === st.split, () => { st.split = s; st.sel = null; refresh(); }));
+  for (const t of [1, 2, 3]) $('f-tier').append(btn(`Tier ${t}`, st.tiers.has(t), () => toggle(st.tiers, t), t));
+  for (const f of Object.keys(D.fuels)) $('f-fuel').append(btn(D.fuels[f][0], st.fuels.has(f), () => toggle(st.fuels, f)));
+}
+const toggle = (set, v) => { set.has(v) ? set.delete(v) : set.add(v); refresh(); };
+function header() {
+  const all = SPLITS[st.split], T = D.tiers[st.split];
+  const med = (t, k) => q(all.filter(r => r.tier === t).map(r => r[k]), .5);
+  const present = [1, 2, 3].filter(t => all.some(r => r.tier === t));
+  const lo = present[0], hi = present[present.length - 1], pl = n => n === 1 ? '' : 's';
+  $('title').textContent = lo === hi
+    ? `Every ${st.split} fire burns on a tier-${hi} day: a median ${f1(med(hi, 'area'))} ha, reaching ${f1(med(hi, 'reach'))} junction${pl(med(hi, 'reach'))}`
+    : `A tier-${hi} fire burns a median ${f1(med(hi, 'area'))} ha and reaches ${f1(med(hi, 'reach'))} junctions; a tier-${lo} fire, ${f1(med(lo, 'area'))} ha and ${f1(med(lo, 'reach'))}`;
+  const L = D.landscape;
+  $('lede').textContent = `${nf.format(all.length)} simulated fires in the ${st.split} split on the ${D.network} network (${D.junctions.length} consumer junctions, ${D.pump_ids.length} pumps). Each burns the real ground on ${G.cell_m} m pixels (WorldCover land cover burning as LANDFIRE's fuel models, slope, and each field as its crop leaves it) under a real day's hourly wind at Evansville; every building footprint is a node of the spread. A building catches from the front at its wall with probability ${D.catch_prob} and lights the buildings within ${L.max_gap_m} m of it (Hamada); cropland burns as its crop's residue (corn GR2, soybeans GR1, wheat green). Ignitions are uniform over the land, town included, among the pixels whose fire reaches the network in time. Tier is the day's fire-danger class: `
+    + present.map(t => `${t}, moisture ${T[t].moisture} and 20-ft wind ${T[t].wind_20ft_m_s.join('–')} m/s at ignition`).join('; ') + '.';
+  const kp = [
+    [nf.format(F.length), `fires shown of ${nf.format(all.length)}`],
+    ...[['area', 'ha burned by midnight'], ['reach', 'junctions reached'], ['peak', 'L/s peak fire draw'], ['lost', 'structures lost']]
+      .map(([k, l]) => { const v = F.map(r => r[k]); return [F.length ? f1(q(v, .5)) : '–', `median ${l}${F.length ? ` (p10–p90 ${f1(q(v, .1))}–${f1(q(v, .9))})` : ''}`]; }),
+    [F.length ? Math.round(100 * F.filter(r => r.pumps_n > 0).length / F.length) + ' %' : '–', 'of fires cut power to a pump'],
+  ];
+  $('kpis').innerHTML = kp.map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  $('tier-legend').innerHTML = present.map(t => `<li><span class="sw" style="background:var(--t${t})"></span>Tier ${t}</li>`).join('');
+  const c = D.corpus.splits[st.split] || {};
+  $('foot').innerHTML = `Built by <code>figures/fire_dashboard/make_dashboard.py</code> from <code>${esc(D.source)}/${esc(st.split)}</code>, corpus <code>${esc(c.corpus_hash || '')}</code>, config <code>${esc(D.corpus.config_hash)}</code>. Each fire is replayed on the landscape from its stored hazard, and its junction arrivals are checked against the corpus. Fuels: LANDFIRE LF2025 FBFM40; buildings: Microsoft Global ML Building Footprints (ODbL). Leak flow is at 40 m of pressure head, ${D.leak_lps_per_service.toFixed(2)} L/s per open service; each fire site draws the ISO needed fire flow, ${D.nff_lps.toFixed(1)} L/s.`;
+}
+
+// ---- map ----------------------------------------------------------------
+const cv = $('map'), mf = $('mapfig'), bg = document.createElement('canvas');
+// the view: every scar in the corpus and the network, the same for every split and filter
+const [vx0, vy0, vx1, vy1] = (() => { const [p, qq, s0, u, w, t0] = G.affine, e = [Infinity, Infinity, -Infinity, -Infinity];
+  const grow = (x, y) => { e[0] = Math.min(e[0], x); e[1] = Math.min(e[1], y); e[2] = Math.max(e[2], x); e[3] = Math.max(e[3], y); };
+  for (const rows of Object.values(SPLITS)) for (const r of rows) { const [r0, c0, h, w_] = r.scar;
+    for (const [c, rr] of [[c0, r0], [c0 + w_, r0], [c0, r0 + h], [c0 + w_, r0 + h]]) grow(p * c + qq * rr + s0, u * c + w * rr + t0); }
+  for (const [x, y] of D.junctions) grow(x, y);
+  return [e[0] - 300, e[1] - 300, e[2] + 300, e[3] + 300]; })();
+mf.style.aspectRatio = ((vx1 - vx0) / (vy1 - vy0)).toFixed(3);
+let V = {k: 1, ox: 0, oy: 0, W: 0, H: 0};
+const X = x => V.ox + (x - vx0) * V.k, Y = y => V.oy - (y - vy0) * V.k;
+const rgb = n => { const h = css(n).replace('#', ''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+// a raster of grid cells, its pixel (0, 0) at cell (r0, c0), on the map's projection
+function onGrid(g, img, r0, c0) {
+  const [p, qq, s0, u, w, t0] = G.affine, k = V.k, dpr = devicePixelRatio || 1;
+  g.save(); g.imageSmoothingEnabled = false;
+  g.setTransform(dpr * k * p, -dpr * k * u, dpr * k * qq, -dpr * k * w,
+    dpr * (V.ox + k * (p * c0 + qq * r0 + s0 - vx0)), dpr * (V.oy - k * (u * c0 + w * r0 + t0 - vy0)));
+  g.drawImage(img, 0, 0); g.restore();
+}
+function raster(w, h, paint) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'), im = g.createImageData(w, h); paint(im.data); g.putImageData(im, 0, 0); return c;
+}
+let FUEL = null, FREQ = null;
+function fuelLayer() {
+  const pal = D.grid.class_names.map((_, i) => rgb('g' + i));
+  FUEL = raster(G.w, G.h, px => { for (let i = 0; i < CLS.length; i++) { const c = pal[CLS[i]]; px.set(c, 4 * i); px[4 * i + 3] = 255; } });
+}
+function freqLayer() {
+  const n = new Uint16Array(G.w * G.h);
+  for (const r of F) { const sc = scar(r); for (let j = 0; j < sc.h; j++) for (let i = 0; i < sc.w; i++) if (sc.s[j * sc.w + i] <= H) n[(sc.r0 + j) * G.w + sc.c0 + i]++; }
+  const c = rgb('freq'), top = Math.max(1, F.length);
+  FREQ = raster(G.w, G.h, px => { for (let i = 0; i < n.length; i++) if (n[i]) { px.set(c, 4 * i); px[4 * i + 3] = Math.round(255 * (.1 + .55 * Math.sqrt(n[i] / top))); } });
+}
+function drawBg() {
+  const W = mf.clientWidth, Hh = mf.clientHeight, dpr = devicePixelRatio || 1, pad = 14;
+  const k = Math.min((W - 2 * pad) / (vx1 - vx0), (Hh - 2 * pad) / (vy1 - vy0));
+  V = {k, ox: (W - k * (vx1 - vx0)) / 2, oy: (Hh + k * (vy1 - vy0)) / 2, W, H: Hh};
+  for (const c of [cv, bg]) { c.width = W * dpr; c.height = Hh * dpr; }
+  const g = bg.getContext('2d');
+  if (!FUEL) fuelLayer();
+  onGrid(g, FUEL, 0, 0); onGrid(g, FREQ, 0, 0);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.font = '13px "Hanken Grotesk",system-ui,sans-serif';
+  g.strokeStyle = css('water'); g.lineWidth = 1.7; g.lineJoin = 'round'; g.beginPath();
+  for (const p of D.pipes) { g.moveTo(X(p[0]), Y(p[1])); for (let i = 2; i < p.length; i += 2) g.lineTo(X(p[i]), Y(p[i + 1])); }
+  g.stroke();
+  g.globalAlpha = Math.min(.9, Math.max(.35, 18 / Math.sqrt(F.length || 1)));
+  for (const r of F) { g.fillStyle = css('ink'); g.fillRect(X(r.x) - 1.25, Y(r.y) - 1.25, 2.5, 2.5); }
+  g.globalAlpha = 1;
+  // scale bar
+  const want = W * .18 / k, L = [250, 500, 1000, 2000, 5000].reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a);
+  const sx = 12, sy = Hh - 14;
+  g.strokeStyle = css('ink'); g.lineWidth = 2; g.beginPath(); g.moveTo(sx, sy - 5); g.lineTo(sx, sy); g.lineTo(sx + L * k, sy); g.lineTo(sx + L * k, sy - 5); g.stroke();
+  g.fillStyle = css('ink'); g.fillText(L >= 1000 ? `${L / 1000} km` : `${L} m`, sx + L * k + 6, sy + 4);
+  g.fillText('N ↑', W - 40, 20);
+  drawMap();
+}
+function drawMap() {
+  const g = cv.getContext('2d'), dpr = devicePixelRatio || 1, r = st.sel, s = st.step;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(bg, 0, 0);
+  if (!F.length) { g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = css('ink2'); g.font = '15px "Hanken Grotesk",system-ui,sans-serif'; g.fillText('No fires match the filters.', 20, 30); }
+  if (!r) return;
+  const sc = scar(r), burn = rgb('burn'), front = rgb('front'), hour = 3600 / DT;
+  onGrid(g, raster(sc.w, sc.h, px => { for (let j = 0; j < sc.h; j++) for (let i = 0; i < sc.w; i++) {
+    const k = j * sc.w + i, t = sc.s[k]; if (t > s) continue;
+    px.set(s - t < hour ? front : burn, 4 * k); px[4 * k + 3] = 235; } }), sc.r0, sc.c0);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = css('townburn');        // buildings burned by now
+  for (let i = 0; i < r.bb.length; i += 2) if (r.bb[i + 1] <= s) {
+    const x = X(D.buildings[2 * r.bb[i]]), y = Y(D.buildings[2 * r.bb[i] + 1]); g.fillRect(x - 1.5, y - 1.5, 3, 3); }
+  const on = (a, i, w) => { const out = new Set(); for (let j = 0; j < a.length; j += w) if (a[j + 1] <= s && s < a[j + 2]) out.add(a[j]); return out; };
+  const leaking = on(r.leaks, 0, 4), drawing = on(r.sites, 0, 3), off = on(r.pumps, 0, 3);
+  const P = i => [X(D.junctions[i][0]), Y(D.junctions[i][1])];
+  g.fillStyle = css('ink');
+  for (const [j, a] of r.arr) if (a <= s) { const [x, y] = P(j); g.beginPath(); g.arc(x, y, 2.4, 0, 7); g.fill(); }
+  g.strokeStyle = css('leak'); g.lineWidth = 2;
+  for (const j of leaking) { const [x, y] = P(j); g.beginPath(); g.arc(x, y, 5, 0, 7); g.stroke(); }
+  for (const j of drawing) { const [x, y] = P(j); g.beginPath(); g.arc(x, y, 6, 0, 7); g.fillStyle = css('water'); g.fill(); g.strokeStyle = css('bg'); g.lineWidth = 2; g.stroke(); }
+  D.pumps.forEach((p, i) => { const o = off.has(i), w = o ? 10 : 7; g.fillStyle = css(o ? 'off' : 'ink'); g.fillRect(X(p[0]) - w / 2, Y(p[1]) - w / 2, w, w); });
+  // ignition
+  const ix = X(r.x), iy = Y(r.y);
+  g.beginPath(); g.arc(ix, iy, 5, 0, 7); g.fillStyle = css('bg'); g.fill(); g.lineWidth = 2; g.strokeStyle = css('ink'); g.stroke();
+  g.font = '13px "Hanken Grotesk",system-ui,sans-serif'; g.lineWidth = 4; g.strokeStyle = css('bg'); g.fillStyle = css('ink');
+  // the wind this hour: an arrow blowing toward its heading, under the north mark
+  const hr = Math.min(r.heads.length - 1, Math.max(0, Math.floor((s * DT - r.t0) / 3600))), a = r.heads[hr] * Math.PI / 180;
+  const ax = V.W - 30, ay = 52, dx = Math.sin(a) * 14, dy = -Math.cos(a) * 14;
+  g.strokeStyle = g.fillStyle = css('ink'); g.lineWidth = 2;
+  g.beginPath(); g.moveTo(ax - dx, ay - dy); g.lineTo(ax + dx, ay + dy); g.stroke();
+  g.beginPath(); g.moveTo(ax + dx, ay + dy); g.lineTo(ax + dx * .3 - dy * .45, ay + dy * .3 + dx * .45); g.lineTo(ax + dx * .3 + dy * .45, ay + dy * .3 - dx * .45); g.fill();
+  g.font = '12px "Hanken Grotesk",system-ui,sans-serif'; g.textAlign = 'center';
+  g.fillText(`${r.winds[hr].toFixed(1)} m/s`, ax, ay + 30); g.textAlign = 'start';
+  const lab = `ignition ${hhmm(r.t0)}`, lx = ix + 9 + g.measureText(lab).width > V.W ? ix - 9 - g.measureText(lab).width : ix + 9;
+  g.strokeText(lab, lx, iy - 8); g.fillText(lab, lx, iy - 8);
+}
+function nearest(e) {
+  const b = cv.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top;
+  let best = null, bd = 16 * 16;
+  for (const r of F) { const d = (X(r.x) - mx) ** 2 + (Y(r.y) - my) ** 2; if (d < bd) { bd = d; best = r; } }
+  return best;
+}
+cv.addEventListener('pointermove', e => { const r = nearest(e); cv.style.cursor = r ? 'pointer' : 'default';
+  r ? tip(e, [`${r.id}`, `Tier ${r.tier}, ignited in ${code(r)}`, `${f1(r.area)} ha burned, ${nf.format(r.bldgs)} buildings`, `${r.reach} junctions reached, ${r.sites_n} fire sites`]) : tip(); });
+cv.addEventListener('pointerleave', () => tip());
+cv.addEventListener('click', e => { const r = nearest(e); if (r) select(r); });
+cv.addEventListener('keydown', e => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); });
+
+// ---- chosen fire: facts and timeline -------------------------------------
+function facts(r) {
+  const T = D.tiers[r.split][r.tier], pumps = r.pumps.filter((_, i) => i % 3 === 0);
+  const rows = [
+    ['Tier', `${r.tier} (${T.moisture})`], ['Ignition fuel', code(r)],
+    ['20-ft wind', `${r.wind.toFixed(1)} m/s, ${Math.min(...r.winds).toFixed(1)}–${Math.max(...r.winds).toFixed(1)} hourly`],
+    ['Wind blows toward', r.heads.length > 1 ? `${r.heads[0]}° → ${r.heads[r.heads.length - 1]}°` : `${r.heads[0]}°`],
+    ['Ignition', hhmm(r.t0)], ['Growth stops', r.tstop >= DAY ? 'after midnight' : hhmm(r.tstop)],
+    ['Burned by midnight', `${f1(r.area)} ha`], ['Buildings burned', nf.format(r.bldgs)],
+    ['Junctions reached', `${r.reach} of ${D.junctions.length}`], ['Fire sites drawn', `${r.sites_n}, ${r.engines} engines`],
+    ['Peak fire draw', `${nf.format(r.peak)} L/s`], ['Structures lost', nf.format(r.lost)],
+    ['Pumps without power', pumps.length ? String(pumps.length) : 'none'], ['Weather draws', nf.format(r.attempts)],
+  ];
+  $('facts').innerHTML = rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('');
+  $('sel').textContent = `${r.id}: ${D.fuels[r.fuel][1].replace(/ \([DS]\)$/, '').toLowerCase()}`;
+}
+function series(r) {
+  const draw = new Float64Array(H), leak = new Float64Array(H);
+  for (let i = 0; i < r.sites.length; i += 3) for (let s = r.sites[i + 1]; s < Math.min(r.sites[i + 2], H); s++) draw[s] += D.nff_lps;
+  for (let i = 0; i < r.leaks.length; i += 4) for (let s = r.leaks[i + 1]; s < Math.min(r.leaks[i + 2], H); s++) leak[s] += r.leaks[i + 3] * D.leak_lps_per_service;
+  return {draw, leak};
+}
+const nice = v => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)), m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; };
+let SER = null;
+const tl = $('tl'), tlf = $('tlfig');
+function drawTl() {
+  const r = st.sel, W = tlf.clientWidth, Hh = tlf.clientHeight; if (!r || !W) { tl.innerHTML = ''; return; }
+  const l = 48, rr = 12, x = s => l + (W - l - rr) * s / H, pumps = r.pumps.length / 3;
+  const rows = Math.max(1, pumps), pumpH = 16 * rows, axis = 24;
+  const avail = Hh - axis - pumpH - 3 * 22 - 6, h1 = avail * .58, h2 = avail * .42;
+  const y1 = 22, y2 = y1 + h1 + 22, y3 = y2 + h2 + 22, ax = y3 + pumpH + 6;
+  const area = (a, y0, h, top, c) => { let d = `M${x(0)},${y0 + h}`; for (let s = 0; s < H; s++) { const yy = y0 + h - h * a[s] / top; d += `V${yy}H${x(s + 1)}`; } return `<path d="${d}V${y0 + h}Z" fill="${c}" fill-opacity=".18"/><path d="${d}" fill="none" stroke="${c}" stroke-width="2" stroke-linejoin="round"/>`; };
+  const track = (a, y0, h, title, c) => { const top = nice(Math.max(...a)); return `<text x="${l}" y="${y0 - 7}">${title}</text>`
+    + `<line x1="${l}" x2="${W - rr}" y1="${y0 + h}" y2="${y0 + h}" stroke="var(--rule)"/><line x1="${l}" x2="${W - rr}" y1="${y0}" y2="${y0}" stroke="var(--rule)"/>`
+    + `<text x="${l - 6}" y="${y0 + 4}" text-anchor="end">${sig(top)}</text><text x="${l - 6}" y="${y0 + h + 4}" text-anchor="end">0</text>` + area(a, y0, h, top, c); };
+  const g0 = x(Math.min(r.t0, DAY) / DT), g1 = x(Math.min(r.tstop, DAY) / DT);
+  let svg = `<rect x="${g0}" y="${y1}" width="${Math.max(1, g1 - g0)}" height="${ax - y1}" fill="var(--t${r.tier})" fill-opacity=".09"/>`
+    + track(SER.draw, y1, h1, 'Fire flow requested, L/s', 'var(--water)') + track(SER.leak, y2, h2, 'Leak flow at 40 m, L/s', 'var(--leak)')
+    + `<text x="${l}" y="${y3 - 7}">Pumps without power</text>`;
+  if (!pumps) svg += `<text x="${l}" y="${y3 + 12}">none</text>`;
+  for (let i = 0; i < pumps; i++) { const [p, a, b] = r.pumps.slice(3 * i, 3 * i + 3), yy = y3 + 16 * i;
+    svg += `<rect x="${x(a)}" y="${yy + 2}" width="${Math.max(2, x(Math.min(b, H)) - x(a))}" height="11" rx="2" fill="var(--off)"/><text x="${l - 6}" y="${yy + 12}" text-anchor="end">${esc(D.pump_ids[p].replace('PU_', ''))}</text>`; }
+  const every = W < 520 ? 6 : 3;
+  for (let h = 0; h <= 24; h += every) svg += `<line x1="${x(h * 3600 / DT)}" x2="${x(h * 3600 / DT)}" y1="${ax - 4}" y2="${ax}" stroke="var(--ink2)"/><text x="${x(h * 3600 / DT)}" y="${ax + 15}" text-anchor="${h === 24 ? 'end' : h ? 'middle' : 'start'}">${String(h).padStart(2, '0')}:00</text>`;
+  svg += `<text x="${g0 + 4}" y="${y1 + 14}" text-anchor="start">${g1 - g0 > 70 ? 'fire growing' : ''}</text>`;
+  svg += `<line x1="${x(st.step)}" x2="${x(st.step)}" y1="${y1 - 4}" y2="${ax}" stroke="var(--ink)" stroke-width="1.5"/>`;
+  tl.innerHTML = svg; tl.dataset.l = l; tl.dataset.w = W - l - rr;
+}
+const stepAt = e => { const b = tl.getBoundingClientRect(), l = +tl.dataset.l, w = +tl.dataset.w; return Math.max(0, Math.min(H - 1, Math.floor((e.clientX - b.left - l) / w * H))); };
+tl.addEventListener('pointermove', e => { if (!st.sel) return; const s = stepAt(e), off = []; const p = st.sel.pumps;
+  for (let i = 0; i < p.length; i += 3) if (p[i + 1] <= s && s < p[i + 2]) off.push(D.pump_ids[p[i]].replace('PU_', ''));
+  tip(e, [hhmm(s * DT), `Fire flow ${f1(SER.draw[s])} L/s`, `Leak flow ${f1(SER.leak[s])} L/s`, `Pumps off: ${off.join(', ') || 'none'}`]); });
+tl.addEventListener('pointerleave', () => tip());
+tl.addEventListener('click', e => { if (st.sel) setStep(stepAt(e)); });
+
+// ---- histograms and the tier table --------------------------------------
+function domains() {
+  dom = {};
+  for (const m of M) { const [f] = TF[m.s], v = SPLITS[st.split].map(r => f(r[m.k]));
+    let lo = m.d ? f(m.d[0]) : m.s === 'lin' ? 0 : Math.min(...v), hi = m.d ? f(m.d[1]) : Math.max(...v);
+    if (hi <= lo) hi = lo + 1;
+    if (m.unit) { const u = m.unit * Math.ceil((hi - lo) / m.unit / 40); lo -= u / 2; dom[m.k + 'nb'] = Math.ceil((hi - lo) / u); hi = lo + u * dom[m.k + 'nb']; }
+    dom[m.k] = [lo, hi]; }
+}
+$('hists').innerHTML = M.map((m, i) => `<div class="hcard"><h3>${esc(m.t)} <span>${esc(m.u)}</span></h3><div class="fig hist"><svg id="h${i}" role="img" aria-label="${esc(m.t)} histogram"></svg></div></div>`).join('');
+function ticks(m, lo, hi) {
+  const [f, inv] = TF[m.s];
+  if (m.s === 'lin') { const sp = nice((hi - lo) / 4); const out = []; for (let v = Math.ceil(lo / sp) * sp; v <= hi + 1e-9; v += sp) out.push(v); return out; }
+  const c = [0, 1, 3, 10, 30, 100, 300, 1e3, 3e3, 1e4, 3e4].filter(v => (m.s === 'log1' || v > 0) && f(v) >= lo - 1e-9 && f(v) <= hi + 1e-9);
+  return c.length > 5 ? c.filter((_, i) => i % 2 === 0) : c;
+}
+function drawHist(i) {
+  const m = M[i], s = $('h' + i), W = s.clientWidth, Hh = s.clientHeight; if (!W) return;
+  const [f, inv] = TF[m.s], [lo, hi] = dom[m.k], l = 40, rr = 8, t = 8, b = 22, nb = dom[m.k + 'nb'] || NB, bw = (W - l - rr) / nb;
+  const bins = Array.from({length: nb}, () => [0, 0, 0]);
+  for (const r of F) bins[Math.max(0, Math.min(nb - 1, Math.floor((f(r[m.k]) - lo) / (hi - lo) * nb)))][r.tier - 1]++;
+  const top = nice(Math.max(1, ...bins.map(c => c[0] + c[1] + c[2]))), y = v => Hh - b - (Hh - b - t) * v / top, X1 = v => l + (W - l - rr) * (f(v) - lo) / (hi - lo);
+  let svg = `<line x1="${l}" x2="${W - rr}" y1="${y(top)}" y2="${y(top)}" stroke="var(--rule)"/><text x="${l - 5}" y="${y(top) + 4}" text-anchor="end">${sig(top)}</text><text x="${l - 5}" y="${Hh - b + 4}" text-anchor="end">0</text>`;
+  bins.forEach((c, k) => { let acc = 0; for (let tr = 0; tr < 3; tr++) { if (!c[tr]) continue; const y0 = y(acc), y1 = y(acc + c[tr]);
+      svg += `<rect x="${l + k * bw + 1}" y="${y1}" width="${Math.max(1, bw - 2)}" height="${Math.max(1, y0 - y1 - (acc ? 1 : 0))}" fill="var(--t${tr + 1})"/>`; acc += c[tr]; } });
+  svg += `<line x1="${l}" x2="${W - rr}" y1="${Hh - b}" y2="${Hh - b}" stroke="var(--ink2)" stroke-opacity=".5"/>`;
+  const tk = m.tk || ticks(m, lo, hi), sparse = W < 260 ? tk.filter((_, j) => j % 2 === 0) : tk;
+  for (const v of sparse) { const x = X1(v), a = x > W - rr - 20 ? 'end' : x < l + 10 ? 'start' : 'middle'; svg += `<text x="${x}" y="${Hh - 5}" text-anchor="${a}">${sig(v)}</text>`; }
+  if (st.sel && st.sel.split === st.split) { const sx = Math.max(l, Math.min(W - rr, X1(st.sel[m.k]))); svg += `<line x1="${sx}" x2="${sx}" y1="${t - 4}" y2="${Hh - b}" stroke="var(--ink)" stroke-width="2"/>`; }
+  bins.forEach((c, k) => svg += `<rect data-b="${k}" x="${l + k * bw}" y="${t}" width="${bw}" height="${Hh - b - t}" fill="transparent"/>`);
+  s.innerHTML = svg;
+  s.onpointermove = e => { const k = +e.target.dataset?.b; if (!(k >= 0)) return tip(); const c = bins[k], a = inv(lo + (hi - lo) * k / nb), z = inv(lo + (hi - lo) * (k + 1) / nb);
+    tip(e, [`${m.t}: ${sig(Math.max(0, a))}–${sig(z)} ${m.u}`, ...[0, 1, 2].filter(j => st.tiers.has(j + 1)).map(j => `Tier ${j + 1}: ${nf.format(c[j])}`), `All: ${nf.format(c[0] + c[1] + c[2])}`]); };
+  s.onpointerleave = () => tip();
+}
+function tierTable() {
+  const cols = [['area', 'Burned, ha'], ['bldgs', 'Buildings burned'], ['reach', 'Junctions reached'], ['sites_n', 'Fire sites'], ['peak', 'Peak draw, L/s'], ['lost', 'Structures lost']];
+  const rows = [1, 2, 3].map(t => F.filter(r => r.tier === t)).filter(a => a.length);
+  $('tiers').innerHTML = `<caption>Filtered fires by tier: median [p10–p90]</caption><thead><tr><th>Tier (fires)</th>${cols.map(c => `<th>${c[1]}</th>`).join('')}<th>Pump out</th></tr></thead><tbody>`
+    + rows.map(a => `<tr><td><span class="sw" style="background:var(--t${a[0].tier})"></span>${a[0].tier} (${nf.format(a.length)})</td>`
+      + cols.map(([k]) => { const v = a.map(r => r[k]); return `<td>${sig(q(v, .5))} [${sig(q(v, .1))}–${sig(q(v, .9))}]</td>`; }).join('')
+      + `<td>${Math.round(100 * a.filter(r => r.pumps_n).length / a.length)} %</td></tr>`).join('') + '</tbody>';
+}
+
+// ---- state --------------------------------------------------------------
+const tipEl = $('tip');
+function tip(e, lines) {
+  if (!lines) { tipEl.hidden = true; return; }
+  tipEl.replaceChildren(...lines.map(t => { const d = document.createElement('div'); d.textContent = t; return d; }));
+  tipEl.hidden = false; const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+  tipEl.style.left = Math.min(innerWidth - w - 8, e.clientX + 14) + 'px'; tipEl.style.top = Math.max(8, e.clientY - h - 10) + 'px';
+}
+function setStep(s) { st.step = Math.max(0, Math.min(H, Math.round(s))); $('t').value = st.step; $('tlabel').textContent = hhmm(st.step * DT); drawMap(); drawTl(); }
+function select(r) {
+  st.sel = r; SER = series(r); facts(r);
+  setStep(Math.ceil(Math.min(r.tstop, DAY) / DT));     // the whole scar: growth has stopped
+  M.forEach((_, i) => drawHist(i));
+  try { history.replaceState(null, '', '#' + r.id.replace('_', '-')); } catch (_) {}
+}
+function step(d) { if (!F.length) return; const i = F.indexOf(st.sel); select(F[(i + d + F.length) % F.length]); }
+function refresh() {
+  F = SPLITS[st.split].filter(r => st.tiers.has(r.tier) && st.fuels.has(r.fuel));
+  buildFilters(); domains(); header(); tierTable(); freqLayer(); drawBg();
+  if (!st.sel || !F.includes(st.sel)) {
+    const by = [...F].sort((a, b) => a.reach - b.reach || (a.id < b.id ? -1 : 1));
+    by.length ? select(by[Math.floor(.9 * (by.length - 1))]) : (st.sel = null, $('facts').innerHTML = '', $('sel').textContent = 'No fire chosen', drawMap(), drawTl(), M.forEach((_, i) => drawHist(i)));
+  } else M.forEach((_, i) => drawHist(i));
+}
+$('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+$('rand').onclick = () => F.length && select(F[Math.floor(Math.random() * F.length)]);
+$('t').addEventListener('input', e => { stop(); setStep(+e.target.value); });
+$('t').max = H;
+let playing = false, last = 0, acc = 0;
+const stop = () => { playing = false; $('play').textContent = 'Play'; };
+function frame(ts) { if (!playing) return; acc += (ts - last) / 1000 * 36; last = ts;
+  if (acc >= 1) { const n = Math.floor(acc); acc -= n; setStep(st.step + n); }
+  st.step >= H ? stop() : requestAnimationFrame(frame); }
+$('play').onclick = () => { if (playing) return stop(); if (!st.sel) return; if (st.step >= H) setStep(Math.floor(st.sel.t0 / DT));
+  playing = true; acc = 0; last = performance.now(); $('play').textContent = 'Pause'; requestAnimationFrame(frame); };
+
+const seen = new Set(CLS);
+$('ground').innerHTML = '<li><b>Ground</b></li>' + G.class_names.map((n, i) => seen.has(i) ? `<li><span class="sw" style="background:var(--g${i})"></span>${esc(n)}</li>` : '').join('');
+const hm = /^#(train|eval|stress)-(\d+)$/.exec(location.hash);
+if (hm && SPLITS[hm[1]]) st.split = hm[1];
+refresh();
+if (hm) { const r = SPLITS[st.split].find(r => r.id === `${hm[1]}_${hm[2]}`); if (r && F.includes(r)) select(r); }
+const ro = new ResizeObserver(() => { drawBg(); drawTl(); M.forEach((_, i) => drawHist(i)); });
+ro.observe(mf); ro.observe(tlf); ro.observe($('hists'));
+const redraw = () => { fuelLayer(); freqLayer(); drawBg(); drawTl(); M.forEach((_, i) => drawHist(i)); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
+const mo = new MutationObserver(redraw); mo.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+})();
+}
+</script>
+</body>
+</html>
