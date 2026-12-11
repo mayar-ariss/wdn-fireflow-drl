@@ -25,7 +25,7 @@ flowchart LR
     end
     subgraph P2["Learning"]
         direction TB
-        s4["<b>4. Train PPO agent</b><br/>pump speeds and<br/>PRV setpoints<br/>over a 288-step day<br/><code>train_ppo.py</code><br/><code>train_ppo_cont.py</code>"]
+        s4["<b>4. Train PPO agent</b><br/>pump speeds and<br/>PRV setpoints<br/>over a 288-step day<br/><code>train_ppo.py</code>"]
         s5["<b>5. Baseline</b><br/>design setpoints<br/>held (do-nothing)<br/><code>eval_baselines.py</code>"]
         s4 ~~~ s5
     end
@@ -114,10 +114,12 @@ observation holds junction pressures, tank levels and their changes, time featur
 actuator settings and status, and the per-junction fire request, laid out by the spec
 directory's `observation_map.json` and checked against the loaded model at the first reset.
 
-- **Multi-discrete** (`scripts/train_ppo.py`): one categorical head per commandable
+`scripts/train_ppo.py` trains either track; the config's `action_space.type` picks it.
+
+- **Multi-discrete**: one categorical head per commandable
   actuator over a level catalog (`specs/multi_discrete/action_catalog_md.json`, index 0 =
   hold), with a per-actuator rate-limit mask (`wds/envs/mask.py`) in `info["action_mask"]`.
-- **Continuous** (`scripts/train_ppo_cont.py`, `wds/envs/continuous.py`): one action in
+- **Continuous** (`wds/envs/continuous.py`): one action in
   [-1, 1] per actuator, a position relative to the design,
   `target = clip(design + a * scale, lo, hi)`, approached by at most one rate-limit step
   per interval, so `a = 0` holds the design. `specs/continuous/` covers the PRVs only.
@@ -168,7 +170,7 @@ scripts/            trainers (train_common.py holds what both share), evaluators
                     (logging, workers, config loading), config loader, EPS helpers
 scripts/data/       scenario generation and severity labels, action catalogs and
                     specs, graph spec, per-scenario labels, preflight
-scripts/validation/ reward-config check, feasibility gate, solver stress test
+scripts/validation/ reward-config check, solver stress test
 scripts/analysis/   post-run diagnostics and paired comparisons
 figures/            fig1/, anim/, common.py, assets/ (actuator glyphs)
 data/fireflow/      demand classes (fig1); capacity reference data
@@ -193,8 +195,8 @@ python scripts/data/generate_scenarios.py --config data/networks/morganfield/sce
 python scripts/data/compute_scenario_baselines.py --network morganfield   # train labels; continuous configs need them
 
 # training, both tracks
-python scripts/train_ppo.py      --config data/networks/morganfield/configs/h1_bar.yaml --seed 42
-python scripts/train_ppo_cont.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml --num-envs 12 --seed 42
+python scripts/train_ppo.py --config data/networks/morganfield/configs/h1_bar.yaml --seed 42
+python scripts/train_ppo.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml --num-envs 12 --seed 42
 
 # do-nothing bar under the same reward, then a paired evaluation against it
 python scripts/eval_baselines.py --config data/networks/morganfield/configs/h1_bar.yaml --output-dir runs/morganfield/baselines_hinge

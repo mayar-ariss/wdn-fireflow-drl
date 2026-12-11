@@ -184,8 +184,7 @@ class ScenarioMixin:
                     fire_val = fire_val / pat_val
                 # The demand multiplier applies to the base, not to the absolute fire.
                 if fire_val > 0.0:
-                    fire_val = fire_val / max(
-                        float(getattr(self, "_demand_multiplier", 1.0)), 1e-9)
+                    fire_val = fire_val / max(float(self._demand_multiplier), 1e-9)
 
                 # Both terms are m3/s; EN.BASEDEMAND takes the native flow unit (GPM).
                 self._tk.ENsetnodevalue(
@@ -249,8 +248,7 @@ class ScenarioMixin:
         # The controlled actuators in .inp order, never sorted: it is the layout
         # of the pump/valve observation segments. Every pump; every PRV.
         self._pump_ids = list(wn.pump_name_list)
-        self._valve_type_by_id = {v: str(wn.get_link(v).valve_type) for v in wn.valve_name_list}
-        self._valve_ids = [v for v, t in self._valve_type_by_id.items() if t == "PRV"]
+        self._valve_ids = [v for v in wn.valve_name_list if str(wn.get_link(v).valve_type) == "PRV"]
 
         # Load per-junction pressure thresholds
         self._load_per_junction_thresholds()

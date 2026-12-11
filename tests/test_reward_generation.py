@@ -136,8 +136,6 @@ def test_paired_endpoints_and_unavailable_marker():
 # ---------------------------------------------------------------------------
 
 def test_prv_only_spec_and_obs_map_contract():
-    if not SPEC.exists():
-        pytest.skip("specs/continuous not built")
     from wds.envs.continuous import ContinuousActionSpec
     spec = ContinuousActionSpec.from_json(SPEC / "action_spec_cont.json")
     assert spec.n == 5 and not spec.is_pump.any()
@@ -188,12 +186,11 @@ def test_trainer_refuses_an_uncharged_unbootstrapped_truncation():
     assert_truncation_is_bootstrapped({"env": {}}, PPOConfig())                    # no raise
     # and the shipped h1 config is on the safe side of it (load_config, not
     # yaml.safe_load: the training configs use `!include`)
-    if H1.exists():
-        from scripts.config_loader import load_config
-        h1 = load_config(H1)
-        assert h1["ppo"]["bootstrap_truncation"] is True
-        assert h1["env"]["solver_failure_is_truncation"] is True
-        assert_truncation_is_bootstrapped(h1, PPOConfig(bootstrap_truncation=True))
+    from scripts.config_loader import load_config
+    h1 = load_config(H1)
+    assert h1["ppo"]["bootstrap_truncation"] is True
+    assert h1["env"]["solver_failure_is_truncation"] is True
+    assert_truncation_is_bootstrapped(h1, PPOConfig(bootstrap_truncation=True))
 
 
 def test_dying_can_never_beat_surviving():
@@ -253,8 +250,6 @@ def test_severity_strata_follow_what_do_nothing_did():
 def test_env_end_to_end():
     """Live env: obs dim matches the map, a=0 scores exactly 0 on a quiet step,
     the final step is solved at t = duration, reset info is clean after a death."""
-    if not (H1.exists() and SPEC.exists()):
-        pytest.skip("config/spec not present")
     from scripts.config_loader import load_config
     from wds.envs.continuous import make_continuous_env
     cfg = load_config(H1)
@@ -304,31 +299,27 @@ def test_truncation_bootstrap_fires_only_on_a_solver_failure():
     ends and the clock is observed -- and it injects gamma*V at a state that
     never appears as a buffer row.
     """
-    import re
-    src = (ROOT / "scripts/train_ppo_cont.py").read_text(encoding="utf-8")
-    blk = src[src.index("BOOTSTRAP A SOLVER-FAILURE TRUNCATION"):]
-    blk = blk[:blk.index("buffer.add")]
-    assert "solver_failure_truncated" in blk, "the mask must read the env's own flag"
-    m = re.search(r"_trunc_idx = np\.flatnonzero\(([^)]*)\)", blk)
-    assert m and "_solver_trunc" in m.group(1), m
+    from types import SimpleNamespace
+
+    import numpy as np
+    from rl.ppo import PPOConfig
+    from scripts.train_common import truncation_bootstrap
+
+    def apply_fn(params, obs, train):
+        return SimpleNamespace(value=np.full((len(obs), 1), 2.0))
+
+    # env 0: solver failure; env 1: the 288-step horizon; env 2: a death; env 3: live
+    infos = [{"solver_failure_truncated": True}, {}, {}, None]
+    kw = dict(apply_fn=apply_fn, next_obs=np.zeros((4, 3)), infos=infos,
+              terminated=np.array([False, False, True, False]),
+              truncated=np.array([True, True, False, False]))
+    cfg = PPOConfig(bootstrap_truncation=True, gamma=0.9)
+    assert truncation_bootstrap(None, ppo_cfg=cfg, **kw).tolist() == pytest.approx([1.8, 0, 0, 0])
+    assert not truncation_bootstrap(None, ppo_cfg=PPOConfig(), **kw).any(), "opt-in only"
+    assert "truncation_bootstrap(" in (ROOT / "scripts/train_ppo.py").read_text(encoding="utf-8")
     # and the env must actually emit the flag it is masked on
     envsrc = (ROOT / "wds/envs/epanet_control.py").read_text(encoding="utf-8")
     assert '"solver_failure_truncated"' in envsrc
-
-
-def test_md_trainer_refuses_a_flag_it_does_not_implement():
-    """Telling an operator to set a no-op flag defeats the guard: the MD rollout
-    loop applies no bootstrap, so it must refuse the flag."""
-    from rl.ppo import PPOConfig
-    from scripts.train_common import assert_truncation_is_bootstrapped
-    cfg = {"env": {"solver_failure_is_truncation": True}}
-    with pytest.raises(ValueError, match="does not implement"):
-        assert_truncation_is_bootstrapped(cfg, PPOConfig(bootstrap_truncation=True),
-                                           implements_bootstrap=False)
-    md = (ROOT / "scripts/train_ppo.py").read_text(encoding="utf-8")
-    assert "implements_bootstrap=False" in md
-    # if the MD loop ever gains a bootstrap, this test must be revisited
-    assert "bootstrap_truncation" not in md.split("def main")[-1]
 
 
 def test_graph_edge_index_must_address_the_node_set():
@@ -338,8 +329,6 @@ def test_graph_edge_index_must_address_the_node_set():
     import copy
     from rl.model_factory import _extract_graph_arrays
     gp = ROOT / "data/networks/morganfield/specs/graph_spec.json"
-    if not gp.exists():
-        pytest.skip("graph_spec.json not present")
     g = json.loads(gp.read_text(encoding="utf-8"))
     _extract_graph_arrays(g)                       # the real graph loads
     bad = copy.deepcopy(g); bad["edges"]["senders"][0] = 10 ** 6
@@ -413,8 +402,7 @@ def test_the_reward_clip_never_touches_a_terminal_row():
     agg = {}
     norm.log_into(agg)
     assert agg["reward_clip_live_events"] == 1 and agg["reward_clip_terminal_over"] == 1
-    for src in ("scripts/train_ppo_cont.py", "scripts/train_ppo.py"):   # both trainers use it
-        assert "normalizer(reward, done)" in (ROOT / src).read_text(encoding="utf-8"), src
+    assert "normalizer(reward, done)" in (ROOT / "scripts/train_ppo.py").read_text(encoding="utf-8")
 
     # the arithmetic the exemption protects: a death's charge must stay ordered
     # against the worst attainable live step after normalisation
@@ -439,15 +427,14 @@ def test_a_config_reports_what_it_resolves_to_and_which_keys_do_nothing():
     # a clean config reports no such keys
     assert "DO NOTHING" not in describe_network_config(
         {"network": {"type": "mlp", "trunk_hidden": [256, 256]}})
-    # and both trainers log it at startup
-    for src in ("scripts/train_ppo_cont.py", "scripts/train_ppo.py"):
-        assert "describe_network_config" in (ROOT / src).read_text(encoding="utf-8"), src
+    # and the trainer logs it at startup
+    assert "describe_network_config" in (ROOT / "scripts/train_ppo.py").read_text(encoding="utf-8")
 
 
 def test_the_probe_is_documented_as_a_tripwire_not_a_selector():
     """Its SE is far larger than the between-checkpoint spread it would be asked
     to resolve, so its checkpoint ranking can contradict the paired endpoint."""
-    s = (ROOT / "scripts/train_ppo_cont.py").read_text(encoding="utf-8")
+    s = (ROOT / "scripts/train_ppo.py").read_text(encoding="utf-8")
     doc = s[s.index("def _probe_scenarios"):s.index("def _greedy_probe")]
     assert "TRIPWIRE, NOT A SELECTOR" in doc
     assert "COLLAPSE TRIPWIRE" in s, "the run log must say it too"
@@ -479,17 +466,10 @@ def test_the_preflight_gate_passes_correct_configs_and_still_fails_broken_ones()
     assert run(dict(good, in_band_bonus_weight=0.0))[0], "an unpriced band must FAIL"
 
 
-def test_survival_counts_and_band_constants_are_coherent():
-    """Survival counts must go through the horizon-aware helper, and a shared
-    module's band floor must sit below its own ceiling."""
+def test_survival_counts_go_through_the_horizon_aware_helper():
     s = (ROOT / "scripts/paired_stats.py").read_text(encoding="utf-8")
     assert 'episode_length", 0)) >= 288' not in s, "no hard-coded horizon in a survival count"
     assert s.count("survived(e) is True") == 1
-    import re
-    fc = (ROOT / "figures/common.py").read_text(encoding="utf-8")
-    pmin = float(re.search(r"^P_MIN\s*=\s*([\d.]+)", fc, re.M).group(1))
-    ceil = float(re.search(r"^BAND_CEIL\s*=\s*([\d.]+)", fc, re.M).group(1))
-    assert pmin < ceil, f"figures/common: floor {pmin} >= ceiling {ceil}"
 
 
 def test_pda_defaults_match_the_documented_contract():

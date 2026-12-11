@@ -1,8 +1,6 @@
-"""``WDSEnv`` conforms to the Gymnasium API, ``VectorEnv`` to its vector shape, and
-``unwrap_to_epanet`` hands back the simulator core itself.
+"""``WDSEnv`` conforms to the Gymnasium API and ``VectorEnv`` to its vector shape.
 
-Runs on the shipped morganfield model (real EPANET), so it is skipped until
-the network's specs are present.
+Runs on the shipped morganfield model (real EPANET).
 """
 from __future__ import annotations
 
@@ -16,9 +14,6 @@ from scripts import ROOT
 
 CFG_PATH = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_bar.yaml"
 EVAL_SCENARIOS = ROOT / "data" / "networks" / "morganfield" / "scenarios" / "eval" / "scenarios.jsonl"
-
-pytestmark = pytest.mark.skipif(
-    not CFG_PATH.exists(), reason="morganfield config not present")
 
 
 @pytest.fixture(scope="module")
@@ -38,8 +33,6 @@ def env(cfg):
 
 
 def _first_scenario():
-    if not EVAL_SCENARIOS.exists():
-        pytest.skip("eval scenarios not generated")
     with EVAL_SCENARIOS.open(encoding="utf-8") as f:
         return json.loads(f.readline())
 
@@ -116,7 +109,7 @@ class TestVectorEnv:
 
         spec = _first_scenario()
         options = [{"scenario": dict(spec, horizon_steps=2)}, None]
-        with VectorEnv(functools.partial(make_env, cfg), num_envs=2, base_seed=7) as venv:
+        with VectorEnv(functools.partial(make_env, cfg), num_envs=2) as venv:
             obs, infos = venv.reset(options=options)
             assert obs.shape[0] == 2 and len(infos) == 2
             masks = stack_action_masks(infos)
@@ -133,29 +126,6 @@ class TestVectorEnv:
             assert all("action_mask" in i for i in reset_infos)
 
 
-# unwrap_to_epanet must return the core itself, never a wrapper: a forwarding
-# wrapper's __getattr__ satisfies probes such as hasattr(env, "_tk"), so a setattr
-# through a wrapper-returning unwrap lands as a shadow attribute the inner env never
-# sees. WDSEnv keeps the core as ``.core``.
-def test_unwrap_returns_the_core(env):
-    from wds.envs.env import unwrap_to_epanet
-    from wds.envs.epanet_control import EpanetControlEnv
-
-    inner = unwrap_to_epanet(env)
-    assert isinstance(inner, EpanetControlEnv)
-    assert inner is env.core
-    assert unwrap_to_epanet(inner) is inner
-
-
-def test_setattr_through_unwrap_reaches_inner_env(env):
-    from wds.envs.env import unwrap_to_epanet
-
-    inner = unwrap_to_epanet(env)
-    inner._regression_test_attr = "test_value"  # noqa: SLF001
-    assert getattr(env.core, "_regression_test_attr", None) == "test_value"
-    assert "_regression_test_attr" not in vars(env)
-    del inner._regression_test_attr  # noqa: SLF001
-
 def test_make_env_rejects_what_the_core_cannot_provide(cfg):
     """A feature the multi-discrete env cannot fill must fail loudly, never become a silent 0.0 column."""
     from wds.envs.env import make_env
@@ -166,3 +136,13 @@ def test_make_env_rejects_what_the_core_cannot_provide(cfg):
                             ({}, {**cfg, "action_abstraction": "macro_lift"})):
         with pytest.raises(ValueError):
             make_env(bad_cfg, **kwargs)
+
+
+def test_missing_customer_file_raises(cfg):
+    """A mistyped customer file must not build an env that scores a zero reward."""
+    from wds.envs.env import make_env
+
+    bad = {**cfg, "env": {**cfg["env"],
+                          "customer_junctions_path": "data/networks/morganfield/specs/no_such_file.json"}}
+    with pytest.raises(ValueError, match="customer_junctions_path"):
+        make_env(bad)

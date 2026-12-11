@@ -15,7 +15,7 @@
 #                on the same scenarios under the same env), never dn_return.
 #
 # Usage:
-#   python scripts/train_ppo_cont.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml --num-envs 12 --seed 42
+#   python scripts/train_ppo.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml --num-envs 12 --seed 42
 
 seed: 42
 

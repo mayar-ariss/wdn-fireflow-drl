@@ -3,9 +3,10 @@
   1. Do-nothing over every train scenario -> ``dn_return``.
   2. A static posture arm (PRVs at design+delta, pumps 1.0, one write at t=0)
      over the do-nothing deaths -> ``rescuable`` (do-nothing died and the
-     posture ran the full horizon), used for the trainers' oversampling.
+     posture ran the full horizon), used for the trainers' oversampling. A PDA
+     solver failure is undecidable: neither a death nor a rescue.
 
-Writes ``<root>/train/scenario_labels.json`` next to the corpus so they travel
+Writes ``scenarios/train/scenario_labels.json`` next to the corpus so they travel
 together, stamped with the corpus hash: the trainers refuse labels of another
 corpus. Roughly an hour per network at 4 workers; run once per corpus.
 """
@@ -20,15 +21,17 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT))  # repo root first on sys.path
 
-DEFAULT_POSTURE_DELTA = {"morganfield": -5.0}
+from scripts.paired_stats import survived  # noqa: E402
+from wds.paths import NETWORKS  # noqa: E402
+
+POSTURE_DELTA_M = -5.0
 
 
 def _load_cfg(network: str):
-    from config_loader import load_config
-    return load_config(f"data/networks/{network}/configs/h1_bar.yaml")
+    from scripts.common import load_config
+    return load_config(ROOT / f"data/networks/{network}/configs/h1_bar.yaml")
 
 
 def _posture_action(catalog, network: str, delta: float):
@@ -68,16 +71,17 @@ def _worker(args):
               else _posture_action(catalog, network, delta))
     out = []
     for spec in chunk:
-        obs, info = env.reset(options={"scenario": spec})
-        ret, steps = 0.0, 0
-        horizon = int(spec.get("horizon_steps", 288))
-        for _ in range(horizon):
-            obs, r, term, trunc, info = env.step(action)
-            ret += float(r); steps += 1
+        env.reset(options={"scenario": spec})
+        ret, reason = 0.0, "horizon"
+        for _ in range(spec.horizon_steps):
+            _, r, term, trunc, info = env.step(action)
+            ret += float(r)
             if term or trunc:
+                reason = info.get("termination_reason", "")
                 break
-        out.append({"scenario_id": spec["scenario_id"], "return": ret,
-                    "steps": steps, "died": steps < horizon})
+        # a solver failure is undecidable (None): neither a death nor a rescue
+        out.append({"scenario_id": spec.scenario_id, "return": ret,
+                    "survived": survived({"termination_reason": reason})})
     env.close()
     return out
 
@@ -99,48 +103,39 @@ def sweep(network: str, arm: str, delta: float, scenarios, workers: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--network", required=True)
-    ap.add_argument("--scenarios-root", default=None,
-                    help="default data/networks/<net>/scenarios")
-    ap.add_argument("--posture-delta", type=float, default=None)
+    ap.add_argument("--network", required=True, choices=sorted(NETWORKS))
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
 
-    net = args.network
-    root = Path(args.scenarios_root or (ROOT / "data/networks" / net / "scenarios"))
-    if not root.is_absolute():
-        root = ROOT / root
-    delta = args.posture_delta if args.posture_delta is not None else DEFAULT_POSTURE_DELTA[net]
+    from wds.paths import resolve_scenario_path
+    from wds.scenarios.library import load_scenarios, scenario_list_hash
 
-    scenarios = [json.loads(l) for l in open(root / "train" / "scenarios.jsonl", encoding="utf-8")]
-    tiers = {s["scenario_id"]: int(((s.get("fire") or {}).get("metadata") or {}).get("tier", 0))
-             for s in scenarios}
+    net, delta = args.network, POSTURE_DELTA_M
+    path = resolve_scenario_path(_load_cfg(net), "train")
+    scenarios = load_scenarios(path)
 
-    print(f"{net}: {len(scenarios)} train scenarios, posture delta {delta:+.1f} m, root {root}")
+    print(f"{net}: {len(scenarios)} train scenarios, posture delta {delta:+.1f} m, {path}")
     dn = sweep(net, "do_nothing", 0.0, scenarios, args.workers)
-    deaths = [s for s in scenarios if dn[s["scenario_id"]]["died"]]
+    deaths = [s for s in scenarios if dn[s.scenario_id]["survived"] is False]
     print(f"  do-nothing deaths: {len(deaths)}")
     posture = sweep(net, "posture", delta, deaths, args.workers) if deaths else {}
 
     labels = {}
     for s in scenarios:
-        sid = s["scenario_id"]
+        sid = s.scenario_id
         p = posture.get(sid)
         labels[sid] = {
-            "tier": tiers.get(sid, 0),
+            "tier": int(((s.fire or {}).get("metadata") or {}).get("tier", 0)),
             "dn_return": dn[sid]["return"],
-            "dn_steps": dn[sid]["steps"],
-            "died": dn[sid]["died"],
-            "rescuable": bool(p and not p["died"]),
-            "posture_return": p["return"] if p else None,
+            "died": dn[sid]["survived"] is False,
+            "rescuable": bool(p) and p["survived"] is True,
         }
-    from wds.scenarios.library import scenario_list_hash
-    (root / "train" / "scenario_labels.json").write_text(
+    (path.parent / "scenario_labels.json").write_text(
         json.dumps({"corpus_hash": scenario_list_hash(scenarios), "scenarios": labels}))
     n_resc = sum(1 for v in labels.values() if v["rescuable"])
     n_t3 = sum(1 for v in labels.values() if v["tier"] == 3)
     print(f"  labels: {len(deaths)} deaths, {n_resc} rescuable at {delta:+.1f} m, {n_t3} tier-3")
-    print(f"OK {net}: wrote scenario_labels.json under {root/'train'}")
+    print(f"OK {net}: wrote scenario_labels.json under {path.parent}")
 
 
 if __name__ == "__main__":

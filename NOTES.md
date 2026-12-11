@@ -9,16 +9,15 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
 
 ## 1. Scope and the network pin
 
-- `morganfield` is the only network: `scripts.common.NETWORKS = frozenset({"morganfield"})`. `_assert_pinned_network`,
+- `morganfield` is the only network: `wds.paths.NETWORKS = frozenset({"morganfield"})`. `_assert_pinned_network`,
   `_guard_network_path`, `network_name_from_inp`/`_from_config`, `resolve_spec_dir` and `make_env` reject any `.inp`
   stem or `data/networks/<name>/` path outside that set. Never weaken these guards.
 - The pin checks membership; agreement is separate. `resolve_scenario_path` derives the corpus from the config's own
   `env.inp_path` and raises when an explicit `scenarios.<split>_path` names another network; `resolve_labels_path`
   does the same for `labels_path`. Route every corpus and label read through them.
-- Widening takes the name in `scripts.common.NETWORKS` and the network's `data/networks/<name>/` directory, plus
-  entries in the per-network tables: `build_catalog.py` (`NETWORKS`,
-  `KNOWN_ISOLATORS`), `compute_scenario_baselines.py` (`DEFAULT_POSTURE_DELTA`) and the
-  network tuples in `tests/`.
+- Widening takes the name in `wds.paths.NETWORKS` and the network's `data/networks/<name>/` directory (isolators
+  are marked by `role` in its `actuator_spec.yaml`), plus the network tuples in `tests/`. `compute_scenario_baselines.py`
+  applies one `POSTURE_DELTA_M` to every network.
 
 ## 2. Network model and data
 
@@ -44,7 +43,7 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
   `pda_required_pressure 25.0`, `pda_minimum_pressure 0.1`, `pda_pressure_exponent 0.5` (env defaults match; the
   config sets all three), so the floor is delivery physics as well as scoring.
 - The `J-*` rule: score, terminate and place fire only on `J-*` junctions (`scripts.eps.real_junctions`,
-  `generate_scenarios.consumer_junctions`, one prefix test); the rest are flanges and split nodes. Traps: an elevation
+  one prefix test); the rest are flanges and split nodes. Traps: an elevation
   test is not equivalent (the flanges sit at 105.0-144.3 m), and flange demand is a reallocation artifact, not service.
   The scored set is `specs/customer_junctions_all_j.json` (all 259) in `env_hinge.yaml`;
   `specs/customer_junctions.json` (249 `J-*` with peak demand > 0) feeds the test env and the graph spec's
@@ -61,8 +60,8 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
   A passively fire-resilient design leaves no control problem. A device idle on the design day can carry fire flow.
   Detect a dead pump by flow, never by status (a pump at shutoff head reads OPEN with |Q| ~ 1e-8).
 - Drop-in contract for a replacement design: `<net>.inp` plus `actuator_spec.yaml` with `isolat` in every isolator
-  role (catalog builders drop those and any PRV set above 200 m) and a `verified:` block, with
-  `demand_metadata.yaml` beside it. The env takes every pump and every PRV of the `.inp`, in file order.
+  role (catalog builders drop those and any PRV set above 200 m) and a `verified:` block. The env takes every pump
+  and every PRV of the `.inp`, in file order.
 - After a design change, in order, with `PYTHONIOENCODING=utf-8 PYTHONUTF8=1`: edit `specs/observation_map.json`
   and `specs/customer_junctions*.json` by hand if actuator counts or the junction set changed (no script writes them
   now; the removed onboarding script is in git history); `export_graph_spec.py`; `build_catalog.py`;
@@ -160,7 +159,7 @@ flags, obs norm on.
   `specs/` and `multi_discrete/`.
 - `validate_observation_contract` raises at the first reset when a map's segment counts do not match the loaded model
   (fill sites truncate silently). Regenerate specs; never borrow a map from another design.
-- Only `valve_settings` is scaled at source (clipped, `prv_obs_range` (10, 80)). Opt-in `env.observation_norm.enabled`
+- Only `valve_settings` is scaled at source (clipped, `_PRV_OBS_RANGE` (10, 80)). Opt-in `env.observation_norm.enabled`
   (on in `env_hinge.yaml`) maps each segment through `OBS_SEGMENT_RANGES` (`junction_service` (-5, 55): 25 m -> 0,
   55 m -> 1) and clips; it changes the MDP and is stamped as `observation_norm_fingerprint` (`"none"` when off).
 - Continuous action: a slew-limited POSITION referenced to the design, never a delta (a delta turns any constant output
@@ -182,9 +181,9 @@ flags, obs norm on.
   before SETTING. The model is in GPM units: toolkit values convert to SI exactly once; WNTR writes convert themselves.
 - `terminated` = `pressure_invalid`, `pda_failure` or `terminate_below_m` (0 m); `truncated` = the 288-step horizon,
   or a solver failure under `solver_failure_is_truncation` (no charge). The trainers fold truncated into done and GAE
-  zeroes the bootstrap there. With `ppo.bootstrap_truncation: true` the continuous trainer adds `gamma * V(final_obs)`
-  only on `info["solver_failure_truncated"]` rows, never on the horizon (the day ends; the clock is observed). It
-  refuses the env flag without the bootstrap; the MD trainer refuses the flag outright. Under a reward bounded above,
+  zeroes the bootstrap there. With `ppo.bootstrap_truncation: true` both trainers add `gamma * V(final_obs)`
+  only on `info["solver_failure_truncated"]` rows, never on the horizon (the day ends; the clock is observed). They
+  refuse the env flag without the bootstrap. Under a reward bounded above,
   an uncharged and unbootstrapped exit makes ending the episode optimal.
 - `ppo.reward_clip` (default 10.0, null disables) clips return-normalised live rows only; terminal rows enter the buffer
   at full size (`metrics.jsonl`: `reward_clip_live_events`, `reward_clip_terminal_over`).
@@ -201,17 +200,17 @@ flags, obs norm on.
 ## 5. Training
 
 - Multi-discrete: `python scripts/train_ppo.py --config data/networks/morganfield/configs/h1_bar.yaml`.
-  Continuous: `python scripts/train_ppo_cont.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml
+  Continuous: `python scripts/train_ppo.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml
   --num-envs 12 --seed <s>` (hinge objective, PRVs only). `--config` is required. For concurrent runs set
   `OMP_NUM_THREADS=2` and `XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=2"`; stagger them.
 - `--num-envs` and `--max-env-steps` fold into the hashed config and the run's `config.yaml`, not the source YAML: read
   width and budget from the run dir. Batch width is a hyperparameter; never pool seeds across widths.
 - Configs with `scenario_sampling.labels_path` need `scenarios/train/scenario_labels.json`, which is not in the tree:
-  run `compute_scenario_baselines.py --network morganfield` first (the continuous trainer raises without it). That
+  run `compute_scenario_baselines.py --network morganfield` first (the trainers raise without it, and on a missing train corpus). That
   script scores do-nothing under `h1_bar.yaml` (env_hinge dynamics) and a -5 m posture; the continuous
   probe falls back to its `dn_return` only when the run-start reference fails. The continuous trainer promotes top-level `scenario_sampling` to
   `scenarios.sampling` (`oversample: deaths` default, `tier_exclude`, `exclude_conveyance_limited` default off; set it
-  explicitly so it enters `train_hash`). The MD trainer oversamples `rescuable`. The scenario cursor is a shuffled
+  explicitly so it enters `train_hash`). The MD trainer's `oversample` default is `rescuable`. The scenario cursor is a shuffled
   sweep reseeded per pass (`collection.scenario_shuffle: false` keeps file order).
 - The continuous policy starts at the design (the mean head is initialised near zero). Exploration: `entropy_coef: 0.0` (Gaussian entropy is unbounded); `init_log_std` and
   `min_log_std` set sigma and its floor.
@@ -219,8 +218,12 @@ flags, obs norm on.
   `entropy_rampup`, `advantage_control_variate`, `ppo.warm_start`, `bc_warmstart.enabled`,
   `action_space.action_cost` / `deviation_cost`, `env.scenario_baseline`.
 - GNN: `type: gnn | graph_gnn` both build the sum-aggregation `HEAGNNTrunk` (mean pool default, `pool: max`
-  available); the trainers log `describe_network_config`, which names keys that do nothing. The continuous trainer
-  copies `graph_spec.json` into the run dir and stamps `graph_spec_hash`; an edge index outside the node set raises.
+  available, always next to a learned attention pool); the trainers log `describe_network_config`, which names keys
+  that do nothing. Observation segments that list pumps/valves (speeds, settings, statuses) ride on their edges, and
+  the policy head is one shared layer per actuator over its two end junctions and its own observations
+  (`graph_spec.edges.actuator_ends`; re-export an older graph spec). Both trainers copy `graph_spec.json` into the run
+  dir and stamp `graph_spec_hash`; `eval_policy.py` rebuilds the GNN from that copy. An edge index outside the node
+  set raises. No config trains the GNN yet: the GNN has no run against the MLP.
 - The continuous trainer's greedy probe (`checkpoint.probe_scenarios`, default 12 deduplicated train scenarios, rescuable
   deaths first) runs against a do-nothing reference measured at run start (`probe_reference.json`) and logs
   `probe_ddeficit_vs_dn_m`, `probe_survival_delta`, `probe_delta_vs_dn`. It is a collapse tripwire, not a selector, and
@@ -231,7 +234,7 @@ flags, obs norm on.
 - `train_hash` hashes the resolved config: file paths, never their bytes, and no code. A model, corpus or labels file
   rewritten in place leaves the run skip-eligible. `find_completed_run` checks the base dir
   and its numeric forks; `resolve_run_dir` forks to `<name>_1` when the base exists. `--force` re-trains;
-  `purge_run_dir` deletes `checkpoints/.run_hash`; `purge_run_dir_hard` deletes a run dir only inside `runs/`. A crash
+  `purge_run_dir` deletes `checkpoints/.run_hash`. A crash
   writes no `final.pkl` and no `.run_hash`; Ctrl-C writes `final.pkl` without marking done; `env.close()` always runs.
   Judge a run by `logs/metrics.jsonl`, never by exit code and `final.pkl`. Neither trainer resumes: a re-run starts
   from scratch.
@@ -258,7 +261,7 @@ flags, obs norm on.
   the eval JSON also carries `provenance_drift`. A mismatch is a warning; an absent stamp is an UNVERIFIED note, never
   a match. The reward fingerprint hashes `REWARD_FINGERPRINT_KEYS` plus the deadband; an absent key stamps as the
   env's default.
-- Both evaluators cache on inputs only (eval: run config, checkpoint, baseline bytes, episode count, set, seed), blind
+- Both evaluators cache on inputs only (eval: run config, checkpoint, baseline bytes, episode count, set), blind
   to code; a cache hit skips the stamp checks. After a code fix re-run with `--force`.
 - Baseline solver failures are excluded one-sidedly (failed policy episodes are kept). `endpoints` reports
   `band_deficit_horizon` (dead steps at the cap; positive = better), `band_horizon`, survival by exact McNemar with
@@ -282,7 +285,7 @@ flags, obs norm on.
 ## 7. Operational pitfalls
 
 - WNTR's `EpanetSimulator.run_sim()` writes `temp.*` into the working directory, and concurrent solves read each other's
-  files: pass `file_prefix=scripts.common.epanet_scratch_prefix(tag)`
+  files: pass a private `file_prefix` in the temp dir, as `scripts/eps.run` does
   (`test_no_run_sim_call_writes_scratch_into_the_working_directory` checks every call site).
 - Each `EpanetControlEnv` makes `TEMP/wdsrl_epanet_ctl_<pid>_*`, removed by `close()`; a killed worker leaks its dir:
   after a mass kill, delete dirs older than every live process.
@@ -310,8 +313,8 @@ flags, obs norm on.
 | Graph spec | `python scripts/data/export_graph_spec.py --inp data/networks/morganfield/morganfield.inp --obs-map data/networks/morganfield/specs/observation_map.json` |
 | Scenario corpus | `python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml` |
 | Sampling labels | `python scripts/data/compute_scenario_baselines.py --network morganfield` (severity comes with the corpus) |
-| Checks | `python scripts/data/preflight_data.py --config <cfg>`, `python scripts/validation/validate_reward_config.py --config <cfg>`, `python scripts/validation/feasibility_gate.py --config <cfg>`, `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` |
-| Train | `python scripts/train_ppo.py --config <md cfg>`, `python scripts/train_ppo_cont.py --config <cont cfg> --num-envs 12 --seed <s>` |
+| Checks | `python scripts/data/preflight_data.py --config <cfg>`, `python scripts/validation/validate_reward_config.py --config <cfg>`, `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` |
+| Train | `python scripts/train_ppo.py --config <md or cont cfg> --num-envs 12 --seed <s>` (`action_space.type` picks the track) |
 | Do-nothing bar | `python scripts/eval_baselines.py --config data/networks/morganfield/configs/h1_bar.yaml --output-dir <dir>` |
 | Evaluate | `python scripts/eval_policy.py --run-dir runs/morganfield/<run> --baseline <bar> [--checkpoint step_<N>.pkl] [--force]` |
 | Diagnostics | optimiser health `python scripts/analysis/run_health.py --run-glob "runs/morganfield/*"` |

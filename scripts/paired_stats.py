@@ -7,9 +7,41 @@ the files and runs the mismatch checks; this module only computes.
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
+
+
+def mean_ci(vals) -> Tuple[float, float, float]:
+    """``(mean, ci_low, ci_high)``: normal-approximation 95 % CI on the sample
+    std (ddof=1); zero width for one value, NaN for none."""
+    v = np.asarray(vals, dtype=np.float64)
+    if v.size == 0:
+        return (float("nan"),) * 3
+    m = float(v.mean())
+    se = float(v.std(ddof=1) / np.sqrt(v.size)) if v.size > 1 else 0.0
+    return (m, m - 1.96 * se, m + 1.96 * se)
+
+
+def horizon_endpoints(bands, defs, n_steps: int, horizon: int, cap: float,
+                      reason: str) -> Dict[str, Any]:
+    """One episode's objective endpoints from its per-step band fractions and
+    band deficits (metres).
+
+    Horizon-normalised so a dying episode is not scored over fewer steps: dead
+    steps count as out of band and at the hinge ``cap``, whatever ended the
+    episode, a solver failure included. An empty series gives None.
+    """
+    H = float(max(int(horizon), 1))
+    survived = reason == "horizon" and n_steps >= int(horizon)
+    return {
+        "survived": bool(survived),
+        "band_horizon": float(np.mean(bands)) * len(bands) / H if bands else None,
+        "band_deficit_live": float(np.mean(defs)) if defs else None,
+        "band_deficit_horizon": ((float(np.sum(defs)) + float(cap) * max(0.0, H - len(defs))) / H
+                                 if defs else None),
+        "zero_violation_day": bool(survived and bands and min(bands) >= 1.0 - 1e-12),
+    }
 
 
 def sign_test_p(wins: int, n: int) -> float:
@@ -35,15 +67,14 @@ def paired_delta_stats(vals) -> Dict[str, Any] | None:
     v = np.asarray(vals, dtype=np.float64)
     if v.size == 0:
         return None
-    se_v = float(v.std(ddof=1) / np.sqrt(v.size)) if v.size > 1 else 0.0
+    mean, lo, hi = mean_ci(v)
     wins = int((v > 0).sum())
     losses = int((v < 0).sum())
     ties = int(v.size) - wins - losses
     p_uncond = sign_test_p(wins, int(v.size))
     p_cond = sign_test_p(wins, wins + losses) if wins + losses else float("nan")
-    return {"n_paired": int(v.size), "delta_mean": float(v.mean()),
-            "delta_ci_low": float(v.mean() - 1.96 * se_v),
-            "delta_ci_high": float(v.mean() + 1.96 * se_v),
+    return {"n_paired": int(v.size), "delta_mean": mean,
+            "delta_ci_low": lo, "delta_ci_high": hi,
             "delta_median": float(np.median(v)),
             "win_rate": float(wins / v.size),
             "wins": wins, "losses": losses, "ties": ties,

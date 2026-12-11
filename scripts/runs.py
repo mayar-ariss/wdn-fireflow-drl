@@ -107,8 +107,6 @@ def purge_run_dir(run_dir: "Path | str", *, dry_run: bool = False) -> Dict[str, 
         Dict with ``run_dir``, ``existed``, ``hash_removed``, ``checkpoints``,
         ``log_rows`` and ``freed_bytes``.
     """
-    import shutil
-
     d = Path(run_dir)
     out: Dict[str, Any] = {"run_dir": str(d), "existed": d.exists(),
                            "hash_removed": False, "checkpoints": 0,
@@ -127,30 +125,6 @@ def purge_run_dir(run_dir: "Path | str", *, dry_run: bool = False) -> Dict[str, 
     return out
 
 
-def purge_run_dir_hard(run_dir: "Path | str", *, dry_run: bool = False) -> Dict[str, Any]:
-    """Delete a run directory outright. Refuses anything outside ``runs/``.
-
-    Use when a fresh run must not inherit any prior artefact. The guard exists
-    because this is the only destructive helper in the package.
-    """
-    import shutil
-
-    from scripts import ROOT
-
-    d = Path(run_dir).resolve()
-    runs_root = (ROOT / "runs").resolve()
-    if runs_root not in d.parents:
-        raise ValueError(f"refusing to delete '{d}': not inside {runs_root}")
-    info = purge_run_dir(d, dry_run=True)
-    if d.exists() and not dry_run:
-        info["freed_bytes"] = sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
-        shutil.rmtree(d)
-        info["removed"] = True
-    else:
-        info["removed"] = False
-    return info
-
-
 def runs_dir_for_config(cfg: Dict[str, Any], base: str = "runs") -> Path:
     """Return ``runs/<network>/`` for a given config.
 
@@ -161,28 +135,15 @@ def runs_dir_for_config(cfg: Dict[str, Any], base: str = "runs") -> Path:
     return Path(base) / network_name_from_config(cfg)
 
 
-def resolve_checkpoint(
-    run_dir: Path,
-    ckpt_arg: str | None = None,
-    *,
-    algorithm: str | None = None,
-) -> Path:
+def resolve_checkpoint(run_dir: Path, ckpt_arg: str | None = None) -> Path:
     """Find checkpoint file for a run.
 
     Searches for checkpoints in the following order:
     1. ``ckpt_arg`` if given; a path that does not exist is retried under
        ``run_dir`` and ``run_dir/checkpoints``, so a bare ``step_N.pkl`` works.
        The fallback only resolves paths that would otherwise fail.
-    2. For PPO algorithm, check for final.pkl
-    3. Find the latest step_*.pkl checkpoint
-
-    Args:
-        run_dir: Path to the run directory.
-        ckpt_arg: Explicit checkpoint path (optional).
-        algorithm: Algorithm name ("ppo", etc.) for algorithm-specific logic.
-
-    Returns:
-        Path to the checkpoint file.
+    2. ``checkpoints/final.pkl``
+    3. The ``step_*.pkl`` with the highest step number
 
     Raises:
         FileNotFoundError: If no checkpoint can be found.
@@ -197,16 +158,13 @@ def resolve_checkpoint(
         return direct      # let the caller raise on the path the user asked for
 
     ckpt_dir = run_dir / "checkpoints"
+    final_ckpt = ckpt_dir / "final.pkl"
+    if final_ckpt.exists():
+        return final_ckpt
 
-    # PPO often has final.pkl
-    if algorithm and algorithm.lower() == "ppo":
-        final_ckpt = ckpt_dir / "final.pkl"
-        if final_ckpt.exists():
-            return final_ckpt
-
-    # Look for step checkpoints (sorted to get latest)
-    candidates = sorted(ckpt_dir.glob("step_*.pkl"))
+    # by step number: as text, step_50000 sorts after step_450000
+    candidates = list(ckpt_dir.glob("step_*.pkl"))
     if candidates:
-        return candidates[-1]
+        return max(candidates, key=lambda p: int(p.stem.split("_")[1]))
 
     raise FileNotFoundError(f"No checkpoints found in {ckpt_dir}")

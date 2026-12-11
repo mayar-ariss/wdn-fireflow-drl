@@ -246,7 +246,7 @@ class ScoringMixin:
             # EPANET's actual base request includes the demand multiplier
             # (fire does not: injection divides it out).
             base_at_time_lps = (base_raw_lps * pat_mult
-                                * float(getattr(self, "_demand_multiplier", 1.0))
+                                * float(self._demand_multiplier)
                                 * float(self._demand_scale[idx]))
 
             # Fire demand is absolute (already pattern-compensated in injection)
@@ -298,7 +298,7 @@ class ScoringMixin:
             t = int(round(self._t_sec / max(self.dt_minutes * 60.0, 1e-9)))
             t = max(0, min(t, self._junction_pattern_mults.shape[1] - 1))
             base = base * np.asarray(self._junction_pattern_mults[:, t], dtype=np.float64)
-        base = base * float(getattr(self, "_demand_multiplier", 1.0))
+        base = base * float(self._demand_multiplier)
         w = np.maximum(base, 0.0)
         fire_by_j = self._fire_request_by_junction(self._step)
         if fire_by_j:
@@ -379,17 +379,12 @@ class ScoringMixin:
     # ---------------- action + customer file IO ----------------
 
     def _load_customer_ids(self, path: str) -> List[str]:
-        p = Path(path)
-        if not p.exists():
-            return []
+        # A missing or malformed file must fail here: an empty list scores a zero reward.
         try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            return []
-        jids = data.get("junction_ids") if isinstance(data, dict) else []
-        if not isinstance(jids, list):
-            return []
-        return [str(x) for x in jids]
+            return [str(x) for x in json.loads(Path(path).read_text(encoding="utf-8"))["junction_ids"]]
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise ValueError(
+                f"customer_junctions_path {path}: cannot read its 'junction_ids' list ({exc!r})") from exc
 
     def _load_per_junction_thresholds(self) -> None:
         """Build the service-pressure threshold array (flat floor).
@@ -410,7 +405,5 @@ class ScoringMixin:
                 dtype=np.float32,
             )
             self._per_junction_thresholds = thresholds
-            self._fire_min_pressure_m = flat
         else:
             self._per_junction_thresholds = None
-            self._fire_min_pressure_m = flat

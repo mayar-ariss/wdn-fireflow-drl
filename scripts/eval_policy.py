@@ -26,7 +26,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root first 
 import argparse
 import hashlib
 import json
-import math
 import pickle
 import re
 import time
@@ -36,8 +35,8 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 
 from scripts import ROOT
-from scripts.paired_stats import (do_nothing_strata, paired_delta_stats, paired_endpoints,
-                                  severity_strata)
+from scripts.paired_stats import (do_nothing_strata, horizon_endpoints, mean_ci,
+                                  paired_delta_stats, paired_endpoints, severity_strata)
 from scripts.common import configure_logging
 from scripts.provenance import (
     design_fingerprint, design_mismatch, reward_fingerprint, code_fingerprint, code_mismatch,
@@ -45,7 +44,7 @@ from scripts.provenance import (
 )
 from scripts.runs import compute_input_hash, mark_done, resolve_checkpoint, should_skip
 from wds.paths import (
-    NETWORK, _assert_pinned_network, _guard_network_path, network_name_from_config,
+    NETWORK, _assert_pinned_network, network_name_from_config,
     resolve_scenario_path, resolve_spec_dir
 )
 
@@ -57,55 +56,6 @@ _CODE_FILES = eval_stack_files()
 # =============================================================================
 # Results
 # =============================================================================
-
-
-@dataclass
-class EvalResults:
-    """Aggregate evaluation metrics for one scenario set."""
-
-    n_episodes: int = 0
-    n_steps_total: int = 0
-    return_mean: float = float("nan")
-    return_std: float = float("nan")
-    return_min: float = float("nan")
-    return_max: float = float("nan")
-    pressure_violation_rate: float = 0.0
-    worst_pressure_m: float = float("nan")
-    mean_min_pressure_m: float = float("nan")
-    fire_delivery_ratio: float = float("nan")
-    fire_episodes_with_demand: int = 0
-    tank_min_level_frac: float = float("nan")
-    tank_critical_rate: float = 0.0
-    mean_actions_changed_per_step: float = float("nan")
-    mean_leakage_penalty: float = 0.0
-    mean_smoothness_penalty: float = 0.0
-    length_mean: float = float("nan")
-    per_episode_returns: List[float] = field(default_factory=list)
-
-    def to_dict(self) -> Dict[str, Any]:
-        d: Dict[str, Any] = {
-            "n_episodes": self.n_episodes,
-            "n_steps_total": self.n_steps_total,
-            "return_mean": self.return_mean,
-            "return_std": self.return_std,
-            "return_min": self.return_min,
-            "return_max": self.return_max,
-            "pressure_violation_rate": self.pressure_violation_rate,
-            "worst_pressure_m": self.worst_pressure_m,
-            "mean_min_pressure_m": self.mean_min_pressure_m,
-            "fire_delivery_ratio": self.fire_delivery_ratio,
-            "fire_episodes_with_demand": self.fire_episodes_with_demand,
-            "tank_min_level_frac": self.tank_min_level_frac,
-            "tank_critical_rate": self.tank_critical_rate,
-            "mean_leakage_penalty": self.mean_leakage_penalty,
-            "mean_smoothness_penalty": self.mean_smoothness_penalty,
-            "length_mean": self.length_mean,
-        }
-        if not math.isnan(self.mean_actions_changed_per_step):
-            d["mean_actions_changed_per_step"] = self.mean_actions_changed_per_step
-        if self.per_episode_returns:
-            d["per_episode_returns"] = self.per_episode_returns
-        return d
 
 
 @dataclass
@@ -161,9 +111,6 @@ class EpisodeTracker:
 
     def to_dict(self) -> Dict[str, Any]:
         reason = self.termination_reason or "horizon"
-        survived = (reason == "horizon") and self.ep_len >= int(self.horizon)
-        band_full = float(np.mean(self.band_fractions)) if self.band_fractions else None
-        H = float(max(int(self.horizon), 1))
         return {
             "episode_return": self.ep_return,
             "episode_length": self.ep_len,
@@ -172,18 +119,10 @@ class EpisodeTracker:
             "total_steps": self.ep_len,
             "fire_flow_ratio": float(np.mean(self.fire_ratios)) if self.fire_ratios else None,
             "has_fire": len(self.fire_ratios) > 0,
-            "band_full": band_full,
+            "band_full": float(np.mean(self.band_fractions)) if self.band_fractions else None,
             "band_quiet": float(np.mean(self.band_quiet)) if self.band_quiet else None,
-            # horizon-normalised so a dying episode is not scored over fewer steps:
-            # dead steps count as out of band and at the hinge cap (metres)
-            "band_horizon": (band_full * self.ep_len / H) if band_full is not None else None,
-            "band_deficit_live": float(np.mean(self.deficits)) if self.deficits else None,
-            "band_deficit_horizon": ((float(np.sum(self.deficits))
-                                      + float(self.hinge_cap_m) * max(0.0, H - len(self.deficits))) / H
-                                     if self.deficits else None),
-            "survived": bool(survived),
-            "zero_violation_day": bool(survived and self.band_fractions
-                                       and min(self.band_fractions) >= 1.0 - 1e-12),
+            **horizon_endpoints(self.band_fractions, self.deficits, self.ep_len,
+                                self.horizon, self.hinge_cap_m, reason),
             "termination_reason": reason,
             "tank_min_frac": self.tank_min_frac,
             # the env emits neither key, so these are always 0.0 -- kept as
@@ -191,9 +130,6 @@ class EpisodeTracker:
             "leakage_penalty_mean": 0.0,
             "smoothness_penalty_mean": 0.0,
         }
-
-
-_LAST_EPISODES: List[Dict[str, Any]] = []
 
 
 def default_baseline_path(cfg: Dict[str, Any]):
@@ -344,11 +280,9 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
     # Per tier, because an aggregate can hide a reversal.
     per_tier = {}
     for t, vals in sorted(by_tier.items(), key=lambda kv: (kv[0] is None, kv[0])):
-        v = np.asarray(vals, dtype=np.float64)
-        se_t = float(v.std(ddof=1) / np.sqrt(v.size)) if v.size > 1 else 0.0
-        per_tier[str(t)] = {"n": int(v.size), "delta_mean": float(v.mean()),
-                            "delta_ci_low": float(v.mean() - 1.96 * se_t),
-                            "delta_ci_high": float(v.mean() + 1.96 * se_t)}
+        m, lo, hi = mean_ci(vals)
+        per_tier[str(t)] = {"n": len(vals), "delta_mean": m,
+                            "delta_ci_low": lo, "delta_ci_high": hi}
     return {
         "warnings": warnings,
         "notes": notes,
@@ -445,20 +379,6 @@ def print_eval_summary(results: Dict[str, Any], title: str, scenario_set: str, *
 # =============================================================================
 
 
-def detect_action_space_type(run_spec: Dict[str, Any], cfg: Dict[str, Any]) -> str:
-    """``"continuous"`` / ``"multi_discrete"`` when the run spec or config says
-    so, else ``"flat"``."""
-    for holder in (run_spec.get("action_space", {}), cfg.get("action_space", {})):
-        if isinstance(holder, dict) and holder.get("type") == "continuous":
-            return "continuous"
-        if holder == "multi_discrete" or (isinstance(holder, dict) and holder.get("type") == "multi_discrete"):
-            return "multi_discrete"
-    dims = run_spec.get("dims", {})
-    if "n_actuators" in dims and "max_levels" in dims:
-        return "multi_discrete"
-    return "flat"
-
-
 def load_contract(run_dir: Path, filename: str, cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """A contract JSON from the run dir, else the config's ``env.spec_dir``."""
     candidates = [run_dir / filename]
@@ -470,27 +390,16 @@ def load_contract(run_dir: Path, filename: str, cfg: Optional[Dict[str, Any]] = 
     raise FileNotFoundError(f"Contract not found: {filename}")
 
 
-def resolve_scenario_root(run_dir: Path, cfg: Dict[str, Any], scenario_set: str) -> Path:
-    """``run_scenarios_<set>.json`` snapshot in the run dir, else ``scenarios.<set>_path``."""
-    snapshot = run_dir / f"run_scenarios_{scenario_set}.json"
-    if snapshot.exists():
-        return snapshot
-    return resolve_scenario_path(cfg, scenario_set, filename=None)
+def network_cfg_of_run(run_dir: Path, cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """The run's ``network`` block, pinned to the graph the run trained on when it
+    saved one: the graph is not in the checkpoint, and today's may differ."""
+    net = dict(cfg.get("network", {}))
+    if (run_dir / "graph_spec.json").exists():
+        net["graph_spec_path"] = str(run_dir / "graph_spec.json")
+    return net
 
 
-def load_eval_scenarios(root: Path) -> list:
-    """Scenarios from a JSONL directory/file or a JSON snapshot list."""
-    from wds.scenarios.library import load_scenarios
-    from wds.scenarios.scenario_spec import ScenarioSpec
-
-    if root.suffix.lower() == ".json" and root.is_file():
-        payload = json.loads(root.read_text(encoding="utf-8"))
-        if isinstance(payload, list):
-            return [ScenarioSpec.from_dict(item) for item in payload]
-    return load_scenarios(root)
-
-
-def load_policy_cont(ckpt_path: Path, cfg: Dict[str, Any], action_spec):
+def load_policy_cont(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], action_spec):
     """``(params, apply_fn, action_fn)`` for a CONTINUOUS checkpoint.
 
     Greedy is the Gaussian's mode; the mask argument is ignored (a continuous
@@ -502,7 +411,8 @@ def load_policy_cont(ckpt_path: Path, cfg: Dict[str, Any], action_spec):
     with open(ckpt_path, "rb") as f:
         params = pickle.load(f)["params"]
     network = build_actor_critic_cont(
-        cfg.get("network", {}), n_actions=action_spec.n, spec_dir=resolve_spec_dir(cfg),
+        network_cfg_of_run(run_dir, cfg), n_actions=action_spec.n, spec_dir=resolve_spec_dir(cfg),
+        actuator_ids=action_spec.actuator_ids,
         init_log_std=float(cfg.get("ppo", {}).get("init_log_std", -1.2)),
         min_log_std=float(cfg.get("ppo", {}).get("min_log_std", -1.9)))
 
@@ -533,11 +443,12 @@ def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog):
         params = pickle.load(f)["params"]
 
     network = build_actor_critic_md(
-        cfg.get("network", {}),
+        network_cfg_of_run(run_dir, cfg),
         n_actuators=catalog.n_actuators,
         max_levels=catalog.max_levels,
         action_nvec=catalog.action_nvec,
         spec_dir=resolve_spec_dir(cfg),
+        actuator_ids=catalog.actuator_ids,
     )
 
     def apply_fn(p, obs):
@@ -554,8 +465,12 @@ def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog):
 # =============================================================================
 
 
-def evaluate(scenarios: list, env, params, apply_fn, action_fn) -> EvalResults:
-    """Greedy rollouts of ``params`` on every scenario (one env, sequential)."""
+def evaluate(scenarios: list, env, params, apply_fn, action_fn):
+    """Greedy rollouts of ``params`` on every scenario (one env, sequential).
+
+    Returns ``(aggregate, episodes)``: :func:`aggregate_episode_results` plus
+    ``mean_actions_changed_per_step``, and the ``EpisodeTracker.to_dict()`` rows.
+    """
     import jax.numpy as jnp
 
     episode_results: List[Dict[str, Any]] = []
@@ -594,14 +509,9 @@ def evaluate(scenarios: list, env, params, apply_fn, action_fn) -> EvalResults:
             print(f"  Episode {idx + 1}/{len(scenarios)}: return={tracker.ep_return:.2f}")
 
     agg = aggregate_episode_results(episode_results)
-    global _LAST_EPISODES
-    _LAST_EPISODES = episode_results
-    if not agg:
-        return EvalResults()
-    return EvalResults(
-        mean_actions_changed_per_step=float(np.mean(actions_changed_counts)) if actions_changed_counts else float("nan"),
-        **{k: v for k, v in agg.items()},
-    )
+    if actions_changed_counts:
+        agg["mean_actions_changed_per_step"] = float(np.mean(actions_changed_counts))
+    return agg, episode_results
 
 
 def main(argv=None) -> None:
@@ -625,15 +535,14 @@ def main(argv=None) -> None:
                              "Default runs/<net>/baselines_md/...; pass a bar measured under this "
                              "run's reward explicitly when that directory holds a different one.")
     parser.add_argument("--output", default="", help="Output JSON path (default: run_dir/eval_md_<scenario_set>.json).")
-    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args(argv)
 
     run_dir = Path(args.run_dir)
     if not run_dir.exists():
         raise FileNotFoundError(f"Run directory not found: {run_dir}")
 
-    # A non-default checkpoint gets its own file (eval_md_<set>_<step>.json, the
-    # summariser's convention) so it cannot overwrite the final's result.
+    # A non-default checkpoint gets its own file (eval_md_<set>_<step>.json) so it
+    # cannot overwrite the final's result.
     if args.output:
         output_path = Path(args.output)
     else:
@@ -649,7 +558,7 @@ def main(argv=None) -> None:
     cfg = run_spec.get("config", {})
 
     # Resolve both before the fingerprint; the baseline against ROOT, not the CWD.
-    ckpt_path = resolve_checkpoint(run_dir, args.checkpoint or None, algorithm="ppo")
+    ckpt_path = resolve_checkpoint(run_dir, args.checkpoint or None)
     baseline_path = Path(args.baseline) if args.baseline else default_baseline_path(cfg)
     if baseline_path is not None and not baseline_path.is_absolute():
         baseline_path = ROOT / baseline_path
@@ -660,7 +569,7 @@ def main(argv=None) -> None:
     eval_hash = hashlib.sha256(
         "|".join([compute_input_hash(run_dir / "config.yaml", ckpt_path,
                                      *( [baseline_path] if baseline_path else [] )),
-                  str(args.n_episodes), args.scenario_set, str(args.seed)]).encode()
+                  str(args.n_episodes), args.scenario_set]).encode()
     ).hexdigest()[:16]
     if not args.force and should_skip(output_path, eval_hash, label=f"eval {run_dir.name}"):
         print("  (pass --force to re-run anyway; the cache key does not cover the eval CODE)")
@@ -671,9 +580,9 @@ def main(argv=None) -> None:
     # Network pin: a foreign checkout's run must fail loud, not evaluate.
     _assert_pinned_network(run_spec.get("water_network", NETWORK), "run_spec.water_network")
 
-    space = detect_action_space_type(run_spec, cfg)
+    space = (run_spec.get("action_space") or {}).get("type")
     if space not in ("multi_discrete", "continuous"):
-        print("ERROR: run does not use a supported action space (flat-track runs are not supported).")
+        print(f"ERROR: run_spec action_space.type is {space!r}; expected multi_discrete or continuous.")
         return
     is_cont = space == "continuous"
 
@@ -688,13 +597,11 @@ def main(argv=None) -> None:
 
     action_spec = None
     if is_cont:
-        from wds.envs.continuous import ContinuousActionSpec
+        from wds.envs.continuous import ContinuousActionSpec, continuous_spec_path
 
         sp = run_dir / "action_spec_cont.json"
         if not sp.exists():
-            sp = Path(cfg["action_space"]["continuous_spec"])
-            if not sp.is_absolute():
-                sp = ROOT / sp
+            sp = continuous_spec_path(cfg)
         action_spec = ContinuousActionSpec.from_json(sp)
         print(f"Observation dim: {obs_map['obs_dim']}, continuous action dims: {action_spec.n}")
     else:
@@ -703,9 +610,11 @@ def main(argv=None) -> None:
 
     print(f"Checkpoint: {ckpt_path.name}")
 
-    scenario_root = resolve_scenario_root(run_dir, cfg, args.scenario_set)
+    from wds.scenarios.library import load_scenarios, load_stamped, scenario_list_hash
+
+    scenario_root = resolve_scenario_path(cfg, args.scenario_set, filename=None)
     print(f"Scenario corpus: {scenario_root}")
-    scenarios = load_eval_scenarios(scenario_root)
+    scenarios = load_scenarios(scenario_root)
     if not scenarios:
         raise ValueError("No scenarios found")
     eval_scenarios = scenarios[: args.n_episodes] if args.n_episodes > 0 else scenarios
@@ -713,7 +622,6 @@ def main(argv=None) -> None:
 
     # The config names the corpus by path, so hash its content. Stamped, not
     # keyed, like `code_fingerprint`.
-    from wds.scenarios.library import scenario_list_hash
     _corpus = {"scenario_corpus_path": str(scenario_root),
                "scenario_corpus_hash": scenario_list_hash(scenarios),
                "scenario_corpus_n": len(scenarios),
@@ -724,7 +632,6 @@ def main(argv=None) -> None:
     # Continuous severity beside the tier, since the draw still varies within a
     # tier. `conveyance_limited` marks the overload stratum, kept, not filtered.
     from wds.scenarios.severity import scenario_severity
-    from wds.scenarios.library import load_stamped
     _sev = {}
     _sevfile = (scenario_root if scenario_root.is_dir() else scenario_root.parent) / "scenario_severity.json"
     # refused when computed from another corpus: it would label other fires
@@ -753,18 +660,18 @@ def main(argv=None) -> None:
     if is_cont:
         from wds.envs.continuous import make_continuous_env
 
-        params, apply_fn, action_fn = load_policy_cont(ckpt_path, cfg, action_spec)
+        params, apply_fn, action_fn = load_policy_cont(run_dir, ckpt_path, cfg, action_spec)
         env = make_continuous_env(cfg, observation_map=obs_map, spec=action_spec)
     else:
         params, apply_fn, action_fn = load_policy(run_dir, ckpt_path, cfg, catalog)
         env = make_env(cfg, observation_map=obs_map, catalog=catalog)
 
     t0 = time.time()
-    results = evaluate(eval_scenarios, env, params, apply_fn, action_fn)
+    results, episodes = evaluate(eval_scenarios, env, params, apply_fn, action_fn)
     env.close()
     print(f"Evaluation completed in {time.time() - t0:.1f}s")
 
-    paired = paired_vs_do_nothing(_LAST_EPISODES, cfg, str(baseline_path) if baseline_path else "",
+    paired = paired_vs_do_nothing(episodes, cfg, str(baseline_path) if baseline_path else "",
                                   catalog_hash=catalog.hash(), env_cfg=cfg.get("env", {}),
                                   corpus_hash=_corpus["scenario_corpus_hash"])
     output = {
@@ -777,7 +684,6 @@ def main(argv=None) -> None:
         "checkpoint": str(ckpt_path),
         "scenario_set": args.scenario_set,
         "n_scenarios_available": len(scenarios),
-        "seed": args.seed,
         "reward_fingerprint": reward_fingerprint(cfg.get("env", {}), cfg.get("action_space")),
         "code_fingerprint": code_fingerprint(*_CODE_FILES),
         "design_fingerprint": design_fingerprint(cfg.get("env", {})),
@@ -786,7 +692,7 @@ def main(argv=None) -> None:
         # evaluation just ran on. Empty list == verified agreement.
         "training_provenance": (run_spec.get("contracts") or {}),
         "provenance_drift": _drift,
-        "results": results.to_dict(),
+        "results": results,
         "paired_vs_do_nothing": paired,
         # per-episode endpoints, so band and survival are recoverable from this file
         "per_episode": [{"scenario_id": r.get("scenario_id"),
@@ -808,106 +714,34 @@ def main(argv=None) -> None:
                          "tier": _sev.get(str(r.get("scenario_id")), {}).get("tier"),
                          "supply_ratio": _sev.get(str(r.get("scenario_id")), {}).get("supply_ratio"),
                          "conveyance_limited": _sev.get(str(r.get("scenario_id")), {}).get("conveyance_limited")}
-                        for r in _LAST_EPISODES],
-        "severity_strata": severity_strata(_LAST_EPISODES, _sev),
+                        for r in episodes],
+        "severity_strata": severity_strata(episodes, _sev),
     }
     output_path.write_text(json.dumps(output, indent=2))
     mark_done(output_path, eval_hash)
     print(f"\nResults saved to: {output_path}")
 
+    # The console shows the verdict and the warnings; per tier, the objective
+    # endpoints and the severity strata are in the JSON.
     extra = []
-    if np.isfinite(results.mean_actions_changed_per_step):
+    if "mean_actions_changed_per_step" in results:
         n_heads = action_spec.n if is_cont else catalog.n_actuators
-        extra += ["\nControl Activity:", f"  Actions changed/step: {results.mean_actions_changed_per_step:.1f} / {n_heads}"]
-    # Print the paired delta, the crossing criterion; a number left only in the
-    # JSON goes unread.
+        extra.append(f"\nActions changed/step: {results['mean_actions_changed_per_step']:.1f} / {n_heads}")
     if paired.get("n_paired"):
-        # The verdict uses the clean set: a failed baseline is a broken reference.
+        # the verdict uses the clean set: a failed baseline is a broken reference
         head = paired.get("clean") or paired
-        conv = paired.get("convergence", {})
         crossed = "CROSSED" if head["delta_ci_low"] > 0 else (
             "not crossed" if head["delta_ci_high"] < 0 else "inconclusive (CI spans 0)")
-        extra += [
-            "\nPaired vs do-nothing (common random numbers, joined by scenario_id):",
-            f"  delta_mean: {head['delta_mean']:+.2f}  "
-            f"95% CI [{head['delta_ci_low']:+.2f}, {head['delta_ci_high']:+.2f}]  -> {crossed}",
-            f"  median: {head['delta_median']:+.2f}   win rate: {head['win_rate']:.1%}   "
-            f"W/L/T: {head.get('wins','?')}/{head.get('losses','?')}/{head.get('ties','?')}"
-            f" (ties {head.get('tie_fraction', float('nan')):.0%})   "
-            f"sign-test p: {head.get('sign_test_p', float('nan')):.2e} "
-            f"{head.get('sign_test_direction','?')} [ties as losses]; "
-            f"{head.get('sign_test_p_ties_excluded', float('nan')):.2e} "
-            f"{head.get('sign_test_direction_ties_excluded','?')} [ties excluded]   "
-            f"n_paired: {head['n_paired']} of {paired['n_policy_episodes']} episodes",
-            f"  baseline: {paired['baseline_file']}",
-        ]
-        if conv.get("baseline_failures_excluded"):
-            # `threshold_m` is None under the solver-status rule; :g on None raises.
-            _rule = (f"< {conv['threshold_m']:g} m" if conv.get("threshold_m") is not None
-                     else "solver status: termination_reason == pda_failure")
-            extra += [
-                f"  excluded {conv['baseline_failures_excluded']} episode(s) whose BASELINE "
-                f"failed to converge ({_rule}) -- unreliable reference;",
-                f"    including them the mean would read {paired['delta_mean']:+.2f} "
-                f"[{paired['delta_ci_low']:+.2f}, {paired['delta_ci_high']:+.2f}]",
-            ]
-        if conv.get("policy_failures_kept"):
-            extra.append(f"  {conv['policy_failures_kept']} POLICY episode(s) failed to "
-                         "converge and are KEPT (a collapse is a real outcome)")
-        if paired.get("n_unmatched"):
-            extra.append(f"  WARNING: {paired['n_unmatched']} episode(s) had no baseline twin")
-        if paired.get("per_tier"):
-            extra.append("  per tier (an aggregate can hide a reversal):")
-            for t, d in paired["per_tier"].items():
-                extra.append(f"    tier {t}: n={d['n']:3d}  delta {d['delta_mean']:+.2f}  "
-                             f"[{d['delta_ci_low']:+.2f}, {d['delta_ci_high']:+.2f}]")
-        ep = paired.get("endpoints") or {}
-        if ep.get("n_paired"):
-            extra.append("\n  OBJECTIVE ENDPOINTS, paired by scenario id (positive = policy better):")
-
-            def _line(name, d, unit=""):
-                if not d or "unavailable" in d:
-                    extra.append(f"    {name}: UNAVAILABLE -- {(d or {}).get('unavailable', '?')}")
-                    return
-                extra.append(
-                    f"    {name}: {d['delta_mean']:+.4f}{unit} [{d['delta_ci_low']:+.4f}, "
-                    f"{d['delta_ci_high']:+.4f}]  median {d['delta_median']:+.4f}  "
-                    f"W/L/T {d['wins']}/{d['losses']}/{d['ties']}  p {d['sign_test_p']:.2e} "
-                    f"{d['sign_test_direction']} [ties as losses]")
-            _line("band deficit (m, horizon-normalised)", ep.get("band_deficit_horizon"), " m")
-            if ep.get("band_deficit_horizon") and "policy_mean_m" in ep["band_deficit_horizon"]:
-                extra.append(f"      policy {ep['band_deficit_horizon']['policy_mean_m']:.4f} m vs "
-                             f"do-nothing {ep['band_deficit_horizon']['baseline_mean_m']:.4f} m")
-            _line("band compliance (horizon-normalised)", ep.get("band_horizon"))
-            _line("band_full on both-survive days", ep.get("band_full_both_survive"))
-            sv = ep.get("survival")
-            if sv:
-                extra.append(
-                    f"    survival: policy {sv['policy_survivors']} vs do-nothing "
-                    f"{sv['baseline_survivors']} of {sv['n']}  discordant {sv['policy_only']}/"
-                    f"{sv['baseline_only']} (policy-only/baseline-only)  McNemar p "
-                    f"{sv['mcnemar_p']:.2e} {sv['direction']}  (attainable floor "
-                    f"{sv['attainable_p_floor']:.2e})")
-            zv = ep.get("zero_violation_days")
-            if zv:
-                extra.append(f"    zero-violation days: policy {zv['policy']} vs do-nothing "
-                             f"{zv['baseline']} of {zv['n']}")
-            extra.append("  by do-nothing outcome (severity strata):")
-            for g, d in (paired.get("by_do_nothing_outcome") or {}).items():
-                dd, sv = d.get("band_deficit_horizon") or {}, d.get("survival") or {}
-                extra.append(
-                    f"    {g:8s} n={d.get('n_paired', 0):3d}  band deficit delta "
-                    + (f"{dd['delta_mean']:+.4f} m [{dd['delta_ci_low']:+.4f}, {dd['delta_ci_high']:+.4f}]"
-                       if "delta_mean" in dd else dd.get("unavailable", "n/a"))
-                    + (f"  survival {sv['policy_survivors']} vs {sv['baseline_survivors']}" if sv else ""))
-        for w in paired.get("warnings", []):
-            extra.append(f"  WARNING: {w}")
-        for n in paired.get("notes", []):
-            extra.append(f"  note: {n}")
+        extra.append(
+            f"\nPaired vs do-nothing: delta {head['delta_mean']:+.2f} 95% CI "
+            f"[{head['delta_ci_low']:+.2f}, {head['delta_ci_high']:+.2f}] -> {crossed}; "
+            f"{head['n_paired']} of {paired['n_policy_episodes']} episodes paired against "
+            f"{paired['baseline_file']}")
+        extra += [f"  WARNING: {w}" for w in paired.get("warnings", [])]
+        extra += [f"  note: {n}" for n in paired.get("notes", [])]
     else:
-        extra += ["\nPaired vs do-nothing: UNAVAILABLE — "
-                  f"{paired.get('skipped', 'unknown reason')}"]
-    print_eval_summary(results.to_dict(), "PPO Multi-Discrete", args.scenario_set, extra_lines=extra)
+        extra.append(f"\nPaired vs do-nothing: UNAVAILABLE -- {paired.get('skipped', 'unknown reason')}")
+    print_eval_summary(results, f"PPO {space}", args.scenario_set, extra_lines=extra)
 
 
 if __name__ == "__main__":

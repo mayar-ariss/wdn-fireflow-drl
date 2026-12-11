@@ -6,8 +6,7 @@ per-node fire-flow certificates.
 
 What these tests protect:
 
-* the consumer rule stays identical to the repo's canonical one
-  (``scripts.eps.real_junctions``);
+* the consumer rule is the repo's one rule (``scripts.eps.real_junctions``);
 * fire flow and leaks never land on an assembly flange (``I-AV-*`` / ``O-AV-*`` /
   ``I-V-*`` / ``O-V-*`` / ``I-Pump-*``) or an installer split node
   (``MA_*`` / ``MB_*``) -- a footprint without a consumer is a hard failure,
@@ -20,41 +19,26 @@ import json
 from pathlib import Path
 
 import pytest
+import wntr
 
 REPO = Path(__file__).resolve().parents[1]
 
 NETWORKS = ("morganfield",)
 
 
-def _gen():
-    from scripts.data import generate_scenarios as gs
-
-    return gs
-
-
-@pytest.mark.parametrize("net", NETWORKS)
-def test_consumer_rule_matches_scored_rule(net: str) -> None:
-    """consumer_junctions() must agree with scripts.eps.real_junctions()."""
-    wntr = pytest.importorskip("wntr")
-    from scripts.eps import real_junctions
-
-    inp = REPO / "data" / "networks" / net / f"{net}.inp"
-    if not inp.exists():
-        pytest.skip(f"{net} not built")
-    wn = wntr.network.WaterNetworkModel(str(inp))
-
-    assert _gen().consumer_junctions(wn.junction_name_list) == real_junctions(wn)
-
-
 def test_consumer_rule_excludes_flanges_and_splits() -> None:
     """Unit-level: the rule is a name test, and it rejects both exclusions."""
+    from types import SimpleNamespace
+
+    from scripts.eps import real_junctions
+
     ids = [
         "J-1", "J-207",                       # consumers
         "I-AV-3", "O-AV-3", "I-V-9", "O-V-9",  # assembly flanges
         "I-Pump-2", "O-Pump-2",                # pump flanges
         "MA_P-15", "MB_P-15",                  # installer split nodes
     ]
-    assert _gen().consumer_junctions(ids) == ["J-1", "J-207"]
+    assert real_junctions(SimpleNamespace(junction_name_list=ids)) == ["J-1", "J-207"]
 
 
 @pytest.mark.parametrize("net", NETWORKS)
@@ -64,11 +48,12 @@ def test_shipped_scenarios_put_fire_only_on_consumers(net: str) -> None:
     Holds for the shipped scenarios and must keep holding for anything
     regenerated.
     """
-    path = REPO / "data" / "networks" / net / "scenarios" / "eval" / "scenarios.jsonl"
-    if not path.exists():
-        pytest.skip(f"{net} eval scenarios not generated")
+    from scripts.eps import real_junctions
 
-    consumer_of = _gen().consumer_junctions
+    path = REPO / "data" / "networks" / net / "scenarios" / "eval" / "scenarios.jsonl"
+
+    consumers = set(real_junctions(wntr.network.WaterNetworkModel(
+        str(REPO / "data" / "networks" / net / f"{net}.inp"))))
     offenders: set[str] = set()
     n_bursts = 0
     with path.open(encoding="utf-8") as fh:
@@ -84,7 +69,7 @@ def test_shipped_scenarios_put_fire_only_on_consumers(net: str) -> None:
                 sites.update(str(j) for j in burst.get("junction_ids") or [])
                 for byj in (burst.get("per_step_requested_lps") or {}).values():
                     sites.update(map(str, byj))
-            offenders.update(sites - set(consumer_of(sites)))
+            offenders.update(sites - consumers)
 
     assert n_bursts > 0, "no bursts found to check"
     assert not offenders, (
@@ -120,8 +105,6 @@ def test_every_fire_site_draws_the_needed_fire_flow(net: str) -> None:
 
     net_dir = REPO / "data" / "networks" / net
     path = net_dir / "scenarios" / "train" / "scenarios.jsonl"
-    if not path.exists():
-        pytest.skip(f"{net} train scenarios not generated")
     eng = yaml.safe_load((net_dir / "scenario_config.yaml").read_text(
         encoding="utf-8"))["fire"]["chain"]["response"]["engines"]
     lo, hi = (eng[0], eng[1]) if isinstance(eng, list) else (eng, eng)

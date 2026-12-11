@@ -36,8 +36,7 @@ import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT))  # repo root first on sys.path
 
 SERVICE = "https://lfps.usgs.gov/arcgis/rest/services"
 WORLDCOVER = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200"
@@ -67,14 +66,14 @@ def main() -> None:
     import wntr
     from pyproj import Transformer
 
-    from scripts.data.generate_scenarios import consumer_junctions
+    from scripts.eps import real_junctions
     from wds.paths import network_name_from_inp
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     inp = ROOT / cfg["inp_path"]
     out = ROOT / "data" / "networks" / network_name_from_inp(inp) / "landscape"
     wn = wntr.network.WaterNetworkModel(str(inp))
-    xy = np.array([wn.get_node(j).coordinates for j in consumer_junctions(wn.junction_name_list)], dtype=float)
+    xy = np.array([wn.get_node(j).coordinates for j in real_junctions(wn)], dtype=float)
     pad_ft = (float(cfg["fire"]["chain"]["ignition_buffer_m"]) + args.margin_m) / 0.3048
     lo, hi = xy.min(axis=0) - pad_ft, xy.max(axis=0) + pad_ft
 

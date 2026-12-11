@@ -53,24 +53,17 @@ def test_crash_does_not_write_final_or_mark_done(tmp_path, crashed, interrupted,
     assert (tmp_path / "checkpoints" / ".run_hash").exists() == done
 
 
-@pytest.mark.parametrize("mod_name", ["scripts.train_ppo", "scripts.train_ppo_cont"])
-def test_both_trainers_wrap_up_through_finish_run(mod_name):
-    import importlib
+def test_the_trainer_wraps_up_through_finish_run():
+    from scripts.train_ppo import main
 
-    src = inspect.getsource(importlib.import_module(mod_name).main)
+    src = inspect.getsource(main)
     assert "_crashed = True" in src and "crashed=_crashed" in src
     assert "finish_run(" in src[src.index("finally:"):]
 
 
 # --- 2. network scope ------------------------------------------------------
 def test_config_is_required_no_network_default():
-    import importlib
-
-    for mod_name in ("scripts.train_ppo", "scripts.train_ppo_cont"):
-        src = inspect.getsource(importlib.import_module(mod_name))
-        assert "fountain_run" not in src.split("def main")[0] or \
-               '"--config", required=True' in src or "'--config', required=True" in src
-    from scripts.train_ppo import parse_args
+    from scripts.train_common import parse_args
     with pytest.raises(SystemExit):
         parse_args([])          # no --config -> argparse exits
 
@@ -195,9 +188,9 @@ def test_resolve_labels_path_rejects_foreign_network(monkeypatch):
 def test_labels_path_readers_all_route_through_the_guard():
     import importlib
 
-    for mod_name in ("scripts.train_ppo", "scripts.train_ppo_cont"):
+    for mod_name in ("scripts.train_ppo", "scripts.train_common"):
         src = inspect.getsource(importlib.import_module(mod_name))
         # no reader may index the raw config key directly
         assert 'sampling["labels_path"]' not in src, (
             f"{mod_name} still reads labels_path unguarded")
-        assert "resolve_labels_path" in src
+    assert "resolve_labels_path" in inspect.getsource(importlib.import_module("scripts.train_common"))

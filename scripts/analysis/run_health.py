@@ -74,6 +74,8 @@ def load_runs(run_glob: str, min_steps: int):
             rows = [json.loads(l) for l in open(f, encoding="utf-8")]
         except Exception:                                    # noqa: BLE001
             continue
+        # update rows only: the continuous trainer also logs probe-only rows
+        rows = [r for r in rows if "clip_fraction" in r]
         if rows and rows[-1].get("env_step", 0) >= min_steps:
             out.append((net, run, rows))
     return out

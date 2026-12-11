@@ -24,16 +24,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root first 
 import argparse
 import hashlib
 import json
-import math
 import time
 from collections import defaultdict
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 import numpy as np
 
 from scripts.common import (
     configure_logging, load_config, resolve_num_workers, silence_noisy_loggers
 )
+from scripts.paired_stats import horizon_endpoints, mean_ci
 from scripts.provenance import (
     design_fingerprint, reward_fingerprint, code_fingerprint, eval_stack_files
 )
@@ -98,29 +98,8 @@ POLICIES = {"do_nothing": lambda catalog: DoNothingPolicyMD(catalog.n_actuators)
 # =============================================================================
 
 
-def compute_ci(values: List[float], confidence: float = 0.95) -> Tuple[float, float, float]:
-    """``(mean, ci_low, ci_high)`` with a normal-approximation interval."""
-    if not values:
-        return (0.0, 0.0, 0.0)
-    mean = float(np.mean(values))
-    n = len(values)
-    if n <= 1:
-        return (mean, mean, mean)
-    z = 1.96 if confidence == 0.95 else 2.576
-    margin = z * float(np.std(values)) / math.sqrt(n)
-    return (mean, mean - margin, mean + margin)
-
-
 def format_ci(mean: float, ci_low: float, ci_high: float, fmt: str = ".2f") -> str:
     return f"{mean:{fmt}} [{ci_low:{fmt}}, {ci_high:{fmt}}]"
-
-
-def load_scenarios_from_path(path: Path) -> List[Dict[str, Any]]:
-    if not path.exists():
-        print(f"WARNING: Scenarios not found at {path}")
-        return []
-    with open(path, encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
 
 
 _ACCUM_KEYS = (
@@ -217,13 +196,12 @@ def run_episode(env, policy, scenario: Dict[str, Any] | None = None, max_steps: 
     # The solver's own status decides a convergence failure, not the -20 m
     # threshold, which would discard real collapses as solver failures.
     termination_reason = str(info.get("termination_reason") or ("horizon" if step_count >= max_steps else "unknown"))
-    survived = termination_reason == "horizon" and step_count >= max_steps
-    H = float(max(int(max_steps), 1))
     # The accumulators also hold the reset entry; drop it for the horizon forms
     # so a survivor scores exactly `max_steps` steps.
     _bf_steps = accum["band_fractions"][1:] if len(accum["band_fractions"]) > step_count else accum["band_fractions"]
     _def_steps = accum["band_deficits"][1:] if len(accum["band_deficits"]) > step_count else accum["band_deficits"]
-    _cap = float(info.get("hinge_cap_m", 25.0) or 25.0)
+    ends = horizon_endpoints(_bf_steps, _def_steps, step_count, max_steps,
+                             float(info.get("hinge_cap_m", 25.0) or 25.0), termination_reason)
     band_full = float(np.mean(accum["band_fractions"])) if accum["band_fractions"] else float("nan")
     return {
         "scenario_id": scenario.get("scenario_id", "unknown") if scenario else "unknown",
@@ -231,16 +209,10 @@ def run_episode(env, policy, scenario: Dict[str, Any] | None = None, max_steps: 
         "episode_return": float(total_return),
         "steps": step_count,
         "termination_reason": termination_reason,
-        "survived": bool(survived),
         "band_full": band_full,
         "band_quiet": (float(np.mean(accum["band_fractions_quiet"]))
                        if accum["band_fractions_quiet"] else float("nan")),
-        # objective endpoints, horizon-normalised (dead steps out of band / at the cap)
-        "band_horizon": (float(np.mean(_bf_steps)) * len(_bf_steps) / H) if _bf_steps else float("nan"),
-        "band_deficit_live": float(np.mean(_def_steps)) if _def_steps else float("nan"),
-        "band_deficit_horizon": ((float(np.sum(_def_steps)) + _cap * max(0.0, H - len(_def_steps))) / H
-                                 if _def_steps else float("nan")),
-        "zero_violation_day": bool(survived and _bf_steps and min(_bf_steps) >= 1.0 - 1e-12),
+        **ends,
         "violation_frac": float(np.mean(accum["violation_fracs"])),
         "max_violation_frac": float(np.max(accum["violation_fracs"])),
         "fire_ratio": float(np.mean(fire_ratios)),
@@ -301,23 +273,23 @@ def aggregate_baseline_results(episode_results: List[Dict[str, Any]]) -> Dict[st
         valid = episode_results
 
     returns = [r["episode_return"] for r in valid]
-    return_ci = compute_ci(returns)
+    return_ci = mean_ci(returns)
     # All-episode return, convergence failures included, as in the trainer's
     # learning curves.
-    return_all_ci = compute_ci([r["episode_return"] for r in episode_results] or returns)
-    violation_ci = compute_ci([r["violation_frac"] for r in valid])
-    fire_ratio_ci = compute_ci([r["fire_ratio"] for r in valid])
+    return_all_ci = mean_ci([r["episode_return"] for r in episode_results] or returns)
+    violation_ci = mean_ci([r["violation_frac"] for r in valid])
+    fire_ratio_ci = mean_ci([r["fire_ratio"] for r in valid])
 
     fire_active = [r for r in valid if r["fire_active"]]
     ratios_active = [r["fire_ratio_when_active"] for r in fire_active]
-    fire_ratio_active_ci = compute_ci(ratios_active) if ratios_active else (1.0, 1.0, 1.0)
+    fire_ratio_active_ci = mean_ci(ratios_active) if ratios_active else (1.0, 1.0, 1.0)
     ratios_filtered = [r for r in ratios_active if r >= FIRE_RATIO_OUTLIER_THRESHOLD]
-    fire_ratio_filtered_ci = compute_ci(ratios_filtered) if ratios_filtered else (1.0, 1.0, 1.0)
+    fire_ratio_filtered_ci = mean_ci(ratios_filtered) if ratios_filtered else (1.0, 1.0, 1.0)
     curtailed = [r for r in fire_active if r["fire_curtailment"]]
 
-    deficit_auc_ci = compute_ci([r["deficit_auc"] for r in valid])
-    violation_duration_ci = compute_ci([r["violation_duration"] for r in valid])
-    pressure_p5_ci = compute_ci([r["pressure_p5"] for r in valid])
+    deficit_auc_ci = mean_ci([r["deficit_auc"] for r in valid])
+    violation_duration_ci = mean_ci([r["violation_duration"] for r in valid])
+    pressure_p5_ci = mean_ci([r["pressure_p5"] for r in valid])
 
     tier_results: Dict[int, list] = defaultdict(list)
     for r in valid:
@@ -328,16 +300,16 @@ def aggregate_baseline_results(episode_results: List[Dict[str, Any]]) -> Dict[st
         t_fire_filtered = [r for r in t_fire if r >= FIRE_RATIO_OUTLIER_THRESHOLD]
         per_tier[tier] = {
             "n_episodes": len(eps),
-            "return_ci": compute_ci([r["episode_return"] for r in eps]),
-            "violation_ci": compute_ci([r["violation_frac"] for r in eps]),
-            "fire_ratio_ci": compute_ci(t_fire) if t_fire else (1.0, 1.0, 1.0),
-            "fire_ratio_filtered_ci": compute_ci(t_fire_filtered) if t_fire_filtered else (1.0, 1.0, 1.0),
+            "return_ci": mean_ci([r["episode_return"] for r in eps]),
+            "violation_ci": mean_ci([r["violation_frac"] for r in eps]),
+            "fire_ratio_ci": mean_ci(t_fire) if t_fire else (1.0, 1.0, 1.0),
+            "fire_ratio_filtered_ci": mean_ci(t_fire_filtered) if t_fire_filtered else (1.0, 1.0, 1.0),
             "n_fire_active": len(t_fire),
             "n_fire_near_zero": len(t_fire) - len(t_fire_filtered),
             "mean_pressure": float(np.mean([r["mean_pressure"] for r in eps])) if eps else 0,
-            "deficit_auc_ci": compute_ci([r["deficit_auc"] for r in eps]),
-            "violation_duration_ci": compute_ci([r["violation_duration"] for r in eps]),
-            "pressure_p5_ci": compute_ci([r["pressure_p5"] for r in eps]),
+            "deficit_auc_ci": mean_ci([r["deficit_auc"] for r in eps]),
+            "violation_duration_ci": mean_ci([r["violation_duration"] for r in eps]),
+            "pressure_p5_ci": mean_ci([r["pressure_p5"] for r in eps]),
         }
 
     mean_pressures = [r["mean_pressure"] for r in valid]
@@ -483,8 +455,8 @@ def main(argv=None) -> int:
         scenario_path = Path(args.scenarios_path)
     else:
         scenario_path = resolve_scenario_path(config, "eval")
-    from wds.scenarios.library import scenario_list_hash as _scenario_list_hash
-    scenarios = load_scenarios_from_path(scenario_path)
+    from wds.scenarios.library import load_scenarios, scenario_list_hash as _scenario_list_hash
+    scenarios = [sp.to_dict(include_hash=True) for sp in load_scenarios(scenario_path)]
     if not scenarios:
         print(f"ERROR: No scenarios found at {scenario_path}")
         return 1

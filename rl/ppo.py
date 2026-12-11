@@ -8,7 +8,8 @@ clipping removes the joint trust region), and
 ``scripts.train_common.build_ppo_config`` refuses a config that selects one.
 
 Diagnostics: ``entropy_per_head`` (K,), its min/max/mean, ``entropy_joint``,
-``clip_per_head`` (K,) and its mean/max, and per-head ratio statistics.
+and per-head ratio statistics. ``ratio_*`` and ``clip_fraction`` are the joint
+ratio's.
 """
 from __future__ import annotations
 
@@ -91,18 +92,11 @@ def _ppo_core_loss(
         "policy_loss": policy_loss,
         "value_loss": value_loss,
         "entropy": entropy_mean,
-        "entropy_loss": entropy_loss,
         "clip_fraction": jnp.mean(jnp.abs(ratio - 1.0) > cfg.clip_epsilon),
         "approx_kl": jnp.mean(old_log_probs - new_log_probs),
         "explained_variance": 1.0 - jnp.var(returns - values) / (var_returns + EPS_STABILITY),
         "ratio_mean": jnp.mean(ratio),
         "ratio_std": jnp.std(ratio),
-        # `ratio` IS the joint ratio, so these are aliases; joint_* names the
-        # joint quantity unambiguously for cross-run comparison.
-        "joint_ratio_mean": jnp.mean(ratio),
-        "joint_ratio_std": jnp.std(ratio),
-        "joint_clip_fraction": jnp.mean(
-            (jnp.abs(ratio - 1.0) > cfg.clip_epsilon).astype(jnp.float32)),
         "ratio_min": jnp.min(ratio),
         "ratio_max": jnp.max(ratio),
         "advantage_mean": jnp.mean(advantages),
@@ -129,8 +123,9 @@ def ppo_loss_md(
     last bits of every update. ``None`` = that folded 1.0.
 
     ``batch`` keys: ``obs`` (B, D); ``action`` (B, K) int32; ``old_log_prob`` (B,);
-    ``advantage`` (B,); ``returns`` (B,); ``mask`` (B, K, L) bool. The buffer
-    also supplies ``value`` and ``old_per_head_log_prob``; the loss reads neither.
+    ``advantage`` (B,); ``returns`` (B,); ``mask`` (B, K, L) bool;
+    ``old_per_head_log_prob`` (B, K), read only by the per-head ratio diagnostic.
+    The buffer also supplies ``value``, which the loss does not read.
     """
     ent_scale = coef_scales[0] if coef_scales is not None else 1.0
     obs = batch["obs"]
@@ -147,19 +142,11 @@ def ppo_loss_md(
     new_log_probs, entropy_joint, new_per_head_log_probs, per_head_entropy = (
         recompute_log_prob_and_entropy_md(logits, mask, actions)
     )
-    K = new_per_head_log_probs.shape[-1]
-
     loss, metrics = _ppo_core_loss(
         new_log_probs, entropy_joint, values, old_log_probs, advantages, returns, cfg,
         entropy_scale=ent_scale,
     )
-    metrics["loss"] = loss
-    # Joint mode: the same sample is clipped on every head, so the per-head
-    # clip fraction is the joint one replicated K times (diagnostic parity).
-    joint_ratio = jnp.exp(new_log_probs - old_log_probs)
-    joint_clipped = jnp.abs(joint_ratio - 1.0) > cfg.clip_epsilon
-    clip_per_head = jnp.broadcast_to(jnp.mean(joint_clipped.astype(jnp.float32))[None], (K,))
-    per_head_ratio = jnp.exp(new_per_head_log_probs - (old_log_probs[:, None] / K))
+    per_head_ratio = jnp.exp(new_per_head_log_probs - batch["old_per_head_log_prob"])
     metrics["per_head_ratio_mean"] = jnp.mean(per_head_ratio)
     metrics["per_head_ratio_std"] = jnp.std(per_head_ratio)
     metrics["per_head_ratio_max"] = jnp.max(per_head_ratio)
@@ -170,10 +157,6 @@ def ppo_loss_md(
     metrics["entropy_per_head_max"] = jnp.max(entropy_per_head_vec)
     metrics["entropy_per_head_mean"] = jnp.mean(entropy_per_head_vec)
     metrics["entropy_joint"] = jnp.mean(entropy_joint)
-    metrics["clip_per_head"] = clip_per_head
-    metrics["clip_per_head_mean"] = jnp.mean(clip_per_head)
-    metrics["clip_per_head_max"] = jnp.max(clip_per_head)
-    metrics["n_actuators"] = jnp.float32(K)
     return loss, metrics
 
 

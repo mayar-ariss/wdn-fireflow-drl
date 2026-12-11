@@ -6,8 +6,8 @@ Shapes (T = rollout_steps, N = n_envs, K = n_actuators, L = max_levels)::
     actions            (T, N, K)       int32
     rewards / dones    (T, N)          float32
     values / log_probs (T, N)          float32   -- log_probs is the JOINT log-prob
-    per_head_log_probs (T, N, K)       float32   -- not read by the loss; kept for a
-                                                    true per-head ratio diagnostic
+    per_head_log_probs (T, N, K)       float32   -- read only by the per-head ratio
+                                                    diagnostic
     masks              (T, N, K, L)    bool
 """
 from __future__ import annotations
@@ -257,7 +257,3 @@ class RolloutBufferCont(RolloutBufferMD):
             returns=self.returns.reshape(-1)[indices],
             value=self.values.reshape(-1)[indices],
         )
-
-    @property
-    def total_transitions(self) -> int:
-        return self.rollout_steps * self.n_envs

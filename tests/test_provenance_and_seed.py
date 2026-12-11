@@ -124,8 +124,8 @@ def test_provenance_drift_detects_a_changed_corpus():
 def test_provenance_drift_never_passes_silently_on_a_missing_comparand():
     """A hash recorded but not recomputed is "could not check", never "matches".
 
-    THE TRAP THIS PINS: called without ``compute_hashes``, the current side
-    carries no hash, and an ``x and y`` guard would skip every split and report
+    THE TRAP THIS PINS: a caller that hashed no corpus leaves the current side
+    without a hash, and an ``x and y`` guard would skip every split and report
     ZERO drift.
     """
     cur = training_provenance(_shipped_cfg())                 # no *_corpus_hash

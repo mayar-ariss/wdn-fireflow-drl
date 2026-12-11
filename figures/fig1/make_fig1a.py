@@ -24,15 +24,12 @@ import json
 import sys
 import time
 import warnings
-import os
-import tempfile
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT))  # repo root first on sys.path
 
 import matplotlib
 matplotlib.use("Agg")
@@ -41,6 +38,7 @@ from matplotlib.collections import LineCollection
 from matplotlib.lines import Line2D
 
 from figures import common as C
+from scripts.eps import pressures, real_junctions, run
 
 HERE = Path(__file__).resolve().parent
 from wds.paths import NETWORKS as _NETWORKS
@@ -70,21 +68,17 @@ def load_case(name):
         if d.any():
             rows.append(d)
             ids.append(j)
-    # CAPACITY-CLASS categories (data/fireflow/classes_<net>.json, theoretical
-    # fire-flow capacity bins); nodes absent from the map (flanges) are residential.
+    # Demand categories (residential / commercial / industrial) from
+    # data/fireflow/classes_<net>.json; nodes absent from the map (flanges) are residential.
     clsf = ROOT / "data" / "fireflow" / f"classes_{name}.json"
-    cmap = json.loads(clsf.read_text(encoding="utf-8")) if clsf.exists() else {}
+    cmap = json.loads(clsf.read_text(encoding="utf-8"))
     cats = [cmap.get(j, "residential") for j in ids]
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        # Private scratch prefix: WNTR's default `temp.*` in the CWD races other solves
-        # (it shows up as EPANET error 307 or 106, not as a file race).
-        _pre = os.path.join(tempfile.gettempdir(), f"fig1a_{name}_{os.getpid()}")
-        res = wntr.sim.EpanetSimulator(wn).run_sim(file_prefix=_pre)
+        res = run(wn, hours=DURATION_H)
     # Real "J-*" junctions only: flange pseudo-nodes would stretch the colour scale.
-    J = [j for j in wn.junction_name_list if j.startswith("J-")]
-    field = res.node["pressure"][J].values[:T].T
+    field = pressures(res, real_junctions(wn))[:T].T
     return wn, np.asarray(rows), cats, field
 
 
@@ -122,7 +116,7 @@ def draw_topology(ax, wn, town, pnm_retry):
     C.add_scale_bar(ax, C.mercator_m_per_unit((ext[1] + ext[3]) / 2.0))
     ax.text(0.5, 1.055, town, transform=ax.transAxes, ha="center", va="bottom",
             fontsize=TTL)
-    n_j = sum(j.startswith("J-") for j in wn.junction_name_list)
+    n_j = len(real_junctions(wn))
     n_prv = sum(wn.get_link(v).valve_type == "PRV" for v in wn.valve_name_list)
     ax.text(0.5, 1.006,
             f"{n_j} junctions, {wn.num_pipes} pipes, {wn.num_pumps} pumps, {n_prv} PRVs",
@@ -157,7 +151,7 @@ def draw_demand(ax, demand, cats):
 
 
 def draw_pressure(ax, field, fig):
-    """Pressure heatmap with its own floor-anchored scale and colorbar, as in figS1.
+    """Pressure heatmap with its own floor-anchored scale and colorbar.
 
     Networks span very different ranges, so the norm is per panel and colours are
     not comparable across rows.

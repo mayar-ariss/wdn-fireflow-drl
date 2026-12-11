@@ -73,12 +73,11 @@ class TestLossBasics:
         _, params, batch, apply_fn = _setup()
         _, metrics = ppo_loss_md(params, batch, PPOConfig(), apply_fn=apply_fn)
         required_keys = {
-            "loss", "policy_loss", "value_loss", "entropy", "entropy_loss",
+            "loss", "policy_loss", "value_loss", "entropy",
             "clip_fraction", "approx_kl", "explained_variance",
             # Per-head diagnostics (the loss itself uses the joint ratio):
             "entropy_per_head", "entropy_per_head_min", "entropy_per_head_max",
             "entropy_per_head_mean", "entropy_joint",
-            "clip_per_head", "clip_per_head_mean", "clip_per_head_max",
             "ratio_mean", "ratio_std", "ratio_max",
             "value_mean", "value_std",
             "advantage_mean", "advantage_std",
@@ -93,6 +92,15 @@ class TestLossBasics:
         _, metrics = ppo_loss_md(params, batch, PPOConfig(), apply_fn=apply_fn)
         assert metrics["entropy_per_head"].shape == (K,)
         assert jnp.all(metrics["entropy_per_head"] >= 0)
+
+
+    def test_per_head_ratio_is_one_before_an_update(self):
+        """At the params that sampled the batch every head's ratio is 1, however
+        unequal the heads' log-probs (the joint log-prob over K was not)."""
+        _, params, batch, apply_fn = _setup()
+        _, metrics = ppo_loss_md(params, batch, PPOConfig(), apply_fn=apply_fn)
+        assert jnp.allclose(metrics["per_head_ratio_max"], 1.0, atol=1e-5)
+        assert metrics["per_head_ratio_std"] < 1e-5
 
 
 class TestGradients:

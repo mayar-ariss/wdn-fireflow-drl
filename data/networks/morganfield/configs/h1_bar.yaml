@@ -22,6 +22,7 @@ ppo:
   minibatch_size: 256
   rollout_steps: 512
   normalize_advantage: true
+  bootstrap_truncation: true   # env_hinge's solver_failure_is_truncation requires it
 learner:
   lr: 1.0e-4
   lr_schedule: constant

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional
 
 import gymnasium as gym
 import numpy as np
@@ -39,7 +39,7 @@ from wds.envs.mask import MultiDiscreteMasker
 
 #: env config keys that ``make_env`` consumes itself; every other key must be an
 #: ``EpanetControlEnv`` constructor parameter or make_env refuses the config.
-_ENV_KEYS_CONSUMED_HERE = frozenset({"factory", "spec_dir", "action_space", "reward_scale", "reward_clip", "observation_norm"})
+_ENV_KEYS_CONSUMED_HERE = frozenset({"factory", "spec_dir", "action_space", "reward_scale", "observation_norm"})
 
 #: Termination reasons that count as an early exit; anything else is ``truncated``.
 TERMINAL_REASONS = frozenset(
@@ -63,7 +63,6 @@ class WDSEnv(gym.Env):
         *,
         observation_map: Dict[str, Any],
         reward_scale: float = 1.0,
-        reward_clip: float | Tuple[float, float] | None = None,
         rate_limits: Optional[Dict[str, Any]] = None,
         observation_norm: Dict[str, Any] | None = None,
     ) -> None:
@@ -74,7 +73,6 @@ class WDSEnv(gym.Env):
         self.observation_map = observation_map
         self.masker = MultiDiscreteMasker(catalog, rate_limits or {})
         self.reward_scale = float(reward_scale)
-        self.reward_clip = reward_clip
 
         obs_dim = int(observation_map["obs_dim"])
         # Observation conditioning (opt-in; see OBS_SEGMENT_RANGES), built from the core map.
@@ -110,17 +108,14 @@ class WDSEnv(gym.Env):
     def service_pressure_min_m(self) -> float:
         return float(self.core.service_pressure_min_m)
 
-    def get_scenario(self):
-        return self.core.get_scenario()
-
     # ---------------------------------------------------------------- gym API
     def reset(self, *, seed: int | None = None, options: Dict[str, Any] | None = None):
         """Reset the simulator.
 
         ``options={"scenario": spec}`` (a ``ScenarioSpec`` or its dict) injects a
-        wildfire scenario; the scenario's own seed then drives the episode. With
-        no scenario the core keeps its current scenario (or a quiet default) and
-        ``seed`` re-seeds its RNG when given.
+        wildfire scenario. With no scenario the core keeps its current scenario
+        (or a quiet default). The episode is deterministic: ``seed`` is accepted
+        for the Gymnasium API and only names a quiet default scenario.
         """
         super().reset(seed=seed)
         scenario = (options or {}).get("scenario")
@@ -135,6 +130,11 @@ class WDSEnv(gym.Env):
         if not self._contract_checked:
             # Not in make_env: the core's id lists are empty until the model is opened.
             validate_observation_contract(self.core, self.observation_map)
+            # Every non-pump actuator is read and written as a PRV pressure.
+            not_prv = sorted(set(a for a, t in zip(self.catalog.actuator_ids, self.catalog.actuator_types)
+                                 if t != ACTUATOR_TYPE_PUMP) - set(self.core._valve_ids))
+            if not_prv:
+                raise ValueError(f"catalog valves {not_prv} are not PRVs in the loaded model")
             self._contract_checked = True
         return self._condition(obs), info
 
@@ -147,11 +147,6 @@ class WDSEnv(gym.Env):
 
         raw = float(reward)
         scaled = raw * self.reward_scale
-        clip = self.reward_clip
-        if clip is not None:
-            lo, hi = (float(clip[0]), float(clip[1])) if isinstance(clip, (list, tuple)) else (-float(clip), float(clip))
-            scaled = float(np.clip(scaled, lo, hi))
-            info.setdefault("reward_clip", [lo, hi] if isinstance(clip, (list, tuple)) else float(clip))
         info.setdefault("reward_raw", raw)
         info["reward_total"] = scaled
         info = self._finish_info(info)
@@ -194,7 +189,7 @@ class WDSEnv(gym.Env):
             if int(self.catalog.actuator_types[k]) == ACTUATOR_TYPE_PUMP:
                 settings[k] = raw
             else:
-                settings[k] = core._valve_setting_to_si(aid, raw)
+                settings[k] = core._p_to_si(raw)
         return settings
 
 
@@ -356,7 +351,6 @@ def make_env(
         catalog,
         observation_map=observation_map,
         reward_scale=float(env_cfg.get("reward_scale", 1.0)),
-        reward_clip=env_cfg.get("reward_clip"),
         rate_limits=cfg.get("masking", {}).get("rate_limits", {}),
         observation_norm=env_cfg.get("observation_norm"),
     )
@@ -393,20 +387,3 @@ def sample_valid_action(mask: np.ndarray, rng: np.random.Generator) -> np.ndarra
         valid = np.flatnonzero(mask[k])
         out[k] = int(rng.choice(valid)) if valid.size else 0
     return out
-
-
-def unwrap_to_epanet(env: Any) -> EpanetControlEnv:
-    """Return the :class:`EpanetControlEnv` inside ``env`` (a ``WDSEnv`` or any wrapper)."""
-    seen: set[int] = set()
-    cur = env
-    while cur is not None and id(cur) not in seen:
-        if isinstance(cur, EpanetControlEnv):
-            return cur
-        seen.add(id(cur))
-        nxt = None
-        for attr in ("core", "env", "_env"):
-            nxt = getattr(cur, attr, None)
-            if nxt is not None and nxt is not cur:
-                break
-        cur = nxt
-    raise ValueError("Could not find EpanetControlEnv in wrapper chain.")

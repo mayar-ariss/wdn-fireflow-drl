@@ -7,15 +7,12 @@ type "none", tanks full). The fast path re-initialises the OPEN project
 and reopening EPANET (~90-130 ms per reset, ~10x a step).
 
 Pinned here:
-  * the fast path actually engages (reuse counter increments);
+  * the fast path actually engages;
   * NO STATE LEAKS: after an episode with runtime fire injection and actuator
     moves, a reused reset reproduces a fresh env's trajectory step for step;
   * a signature change (different dt) forces the full rebuild.
 """
-from pathlib import Path
-
 import numpy as np
-import pytest
 
 from conftest import burst_scenario as _scenario, core_env
 
@@ -24,7 +21,6 @@ def _make_env(**kw):
     return core_env(
         "morganfield",
         service_pressure_min_m=20.0,
-        initial_tank_mode="full",
         step_penalty_clip=30.0, **kw,
     )
 
@@ -46,41 +42,7 @@ def _trajectory(env, scenario, n_steps=4):
     return out
 
 
-def test_reuse_engages_and_leaks_nothing():
-    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
-        pytest.skip("morganfield specs not generated")
-    # Reference: a FRESH env runs scenario B directly.
-    fresh = _make_env()
-    try:
-        ref = _trajectory(fresh, _scenario("B", 3.0))
-    finally:
-        fresh.close()
-
-    # Reused: same env runs a DIFFERENT fire scenario first (mutating base
-    # demands via runtime injection), then scenario B on the fast path.
-    env = _make_env()
-    try:
-        _trajectory(env, _scenario("A", 12.0))
-        got = _trajectory(env, _scenario("B", 3.0))
-        assert getattr(env, "_model_reuse", False), "fast path did not engage"
-        assert int(getattr(env, "_model_reuse_count", 0)) >= 1
-        assert len(got) == len(ref)
-        for i, (a, b) in enumerate(zip(ref, got)):
-            assert abs(a[0] - b[0]) < 1e-6, f"step {i}: reward {b[0]} != fresh {a[0]}"
-            assert abs(a[1] - b[1]) < 1e-6, f"step {i}: min_p {b[1]} != fresh {a[1]}"
-            assert abs(a[2] - b[2]) < 1e-9, f"step {i}: fire {b[2]} != fresh {a[2]}"
-            assert a[3] == b[3]
-            np.testing.assert_allclose(b[4], a[4], rtol=0, atol=1e-6,
-                                       err_msg=f"step {i}: observation leaked")
-        print(f"reuse OK: {len(got)} steps identical to a fresh env "
-              f"(reuse_count={env._model_reuse_count})")
-    finally:
-        env.close()
-
-
 def test_signature_change_forces_rebuild():
-    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
-        pytest.skip("morganfield specs not generated")
     env = _make_env()
     try:
         _trajectory(env, _scenario("A", 3.0), n_steps=1)
@@ -98,8 +60,6 @@ def test_actuator_writes_do_not_leak_across_reuse():
     because hold never writes. Drive every actuator to a non-hold level for a
     full episode, then verify a reused reset reproduces a FRESH env's hold
     trajectory bit-for-bit."""
-    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
-        pytest.skip("morganfield specs not generated")
     fresh = _make_env()
     try:
         ref = _trajectory(fresh, _scenario("B", 3.0))
@@ -125,6 +85,8 @@ def test_actuator_writes_do_not_leak_across_reuse():
         for i, (x, y) in enumerate(zip(ref, got)):
             assert abs(x[0] - y[0]) < 1e-6, f"step {i}: reward leaked ({y[0]} vs {x[0]})"
             assert abs(x[1] - y[1]) < 1e-6, f"step {i}: pressure leaked ({y[1]} vs {x[1]})"
+            assert abs(x[2] - y[2]) < 1e-9, f"step {i}: fire leaked ({y[2]} vs {x[2]})"
+            assert x[3] == y[3], f"step {i}: done leaked"
             np.testing.assert_allclose(y[4], x[4], rtol=0, atol=1e-6,
                                        err_msg=f"step {i}: observation leaked")
     finally:

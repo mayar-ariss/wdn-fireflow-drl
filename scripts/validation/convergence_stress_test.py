@@ -23,26 +23,15 @@ import numpy as np
 from scripts import ROOT
 from scripts.common import configure_logging, load_config
 from wds.paths import resolve_scenario_path
+from wds.scenarios.library import load_scenarios
 
 
-def load_scenarios(cfg: dict, n: int) -> list:
-    path = resolve_scenario_path(cfg, "train")
-    scenarios = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            if line.strip():
-                scenarios.append(json.loads(line))
-                if len(scenarios) >= n:
-                    break
-    return scenarios
-
-
-def run_episode(env, spec: dict, rng: np.random.Generator) -> dict:
+def run_episode(env, spec, rng: np.random.Generator) -> dict:
     """One episode with uniformly random masked actions."""
     from wds.envs.env import sample_valid_action
 
     result = {
-        "scenario_id": spec["scenario_id"], "converged": True, "nan_obs": False, "nan_reward": False,
+        "scenario_id": spec.scenario_id, "converged": True, "nan_obs": False, "nan_reward": False,
         "done_early": False, "n_steps": 0, "min_pressure": float("inf"), "max_pressure": float("-inf"),
         "total_reward": 0.0, "fire_active_steps": 0, "fire_ratio_sum": 0.0, "pda_failure": False,
         "pressure_invalid": False, "terminate_violation": False,
@@ -52,7 +41,7 @@ def run_episode(env, spec: dict, rng: np.random.Generator) -> dict:
         if not np.all(np.isfinite(obs)):
             result.update(nan_obs=True, converged=False)
             return result
-        horizon = int(spec.get("horizon_steps", 24))
+        horizon = spec.horizon_steps
         for step in range(1, horizon + 1):
             action = sample_valid_action(info["action_mask"], rng)
             obs, reward, terminated, truncated, info = env.step(action)
@@ -100,7 +89,7 @@ def main() -> None:
 
     cfg = load_config(Path(args.config))
     rng = np.random.default_rng(args.seed)
-    scenarios = load_scenarios(cfg, args.n)
+    scenarios = load_scenarios(resolve_scenario_path(cfg, "train"))[: args.n]
     print(f"Loaded {len(scenarios)} scenarios")
     env = make_env(cfg)
 

@@ -29,8 +29,6 @@ CAT_COLOR = {"residential": "#0072B2", "commercial": "#E69F00", "industrial": "#
 
 P_MIN = 25.0            # service floor [m] — the diverging midpoint. THIS IS THE
                         # CONTRACT FLOOR and must match configs/env_hinge.yaml.
-BAND_CEIL = 55.0        # the band CAP; must match configs/env_hinge.yaml and stay above
-                        # P_MIN.
 P_CMAP = "RdBu"         # diverging with a NEUTRAL midpoint (RdYlBu puts a hue there)
 PALE_GAMMA = 0.70       # <1 narrows the neutral band; 1.0 = stock RdBu
 
@@ -69,33 +67,17 @@ def mercator_m_per_unit(y_center):
     return math.cos(math.atan(math.sinh(y_center / 6378137.0)))
 
 
-def _nice_scale_length(span_m, frac):
-    target = max(span_m * frac, 1e-9)
-    k = math.floor(math.log10(target))
-    for m in (5.0, 2.0, 1.0):
-        if m * 10.0 ** k <= target:
-            return m * 10.0 ** k
-    return 10.0 ** (k - 1) * 5.0
-
-
-def add_scale_bar(ax, m_per_unit, *, length_m="auto", frac=0.28, loc="lower right",
-                  color="black", fontsize=7):
+def add_scale_bar(ax, m_per_unit, *, loc="lower right", color="black", fontsize=7):
     """Anchored, self-labelled ground-distance scale bar. Call after the limits are final.
 
-    ``length_m="auto"`` is the house standard: 3 km where the visible span carries
-    it (>= 6 km across), 1 km on the small towns.
+    The house standard: 3 km where the visible span carries it (>= 6 km across),
+    1 km on the small towns.
     """
     from matplotlib.font_manager import FontProperties
     from mpl_toolkits.axes_grid1.anchored_artists import AnchoredSizeBar
 
     x0, x1 = ax.get_xlim()
-    span_m = abs(x1 - x0) * m_per_unit
-    if isinstance(length_m, str):
-        L = 3000.0 if span_m >= 6000.0 else 1000.0
-    elif length_m is not None:
-        L = float(length_m)
-    else:
-        L = _nice_scale_length(span_m, frac)
+    L = 3000.0 if abs(x1 - x0) * m_per_unit >= 6000.0 else 1000.0
     label = f"{L / 1000.0:g} km" if L >= 1000.0 else f"{L:g} m"
     bar = AnchoredSizeBar(ax.transData, L / m_per_unit, label, loc,
                           pad=0.35, borderpad=0.5, sep=3, frameon=False,
@@ -120,12 +102,7 @@ def draw_satellite_basemap(ax, ext, alpha=0.32, desat=0.35, zoom="auto"):
     import xyzservices
     from matplotlib.colors import hsv_to_rgb, rgb_to_hsv
 
-    # Browser UA so tile servers don't 403. contextily >=1.7 takes headers=;
-    # 1.6.x reads the module global. Set whichever this install supports.
-    try:
-        cx.tile.USER_AGENT = _TILE_UA
-    except Exception:  # noqa: BLE001
-        pass
+    cx.tile.USER_AGENT = _TILE_UA  # a browser UA, so tile servers don't 403
 
     google = xyzservices.TileProvider(
         url="https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
@@ -308,7 +285,7 @@ def floor_anchored_norm(field, center=P_MIN):
     return Normalize(vmin=center - r, vmax=center + r)
 
 
-def use_latex(force=None):
+def use_latex():
     """Enable LaTeX text if a working installation renders a trivial string.
 
     MiKTeX installs packages on demand and can stall on first use, so this probes
@@ -317,8 +294,6 @@ def use_latex(force=None):
     import matplotlib
     import matplotlib.pyplot as plt
 
-    if force is False:
-        return False
     try:
         matplotlib.rcParams.update({"text.usetex": True, "font.family": "serif",
                                     "font.serif": ["Computer Modern Roman"]})
@@ -336,8 +311,7 @@ def use_latex(force=None):
 # --- source symbols: a reservoir is not a tank -------------------------------
 # A reservoir (fixed head, no state) is a solid square; a tank (finite storage) is a
 # capsule whose fill reads linearly as volume. Classify by node type, never by name:
-# a source named `T-*` can be a reservoir. `figures/anim/make_zoned_animation.py`
-# keeps its own copy because it also needs the filled outline.
+# a source named `T-*` can be a reservoir.
 TANK_W_FRAC, TANK_H_FRAC = 0.021, 0.036
 
 

@@ -24,10 +24,8 @@ NETS = ("morganfield",)
 def _spec(net: str):
     from wds.envs.continuous import ContinuousActionSpec
 
-    p = ROOT / "data" / "networks" / net / "specs" / "continuous" / "action_spec_cont.json"
-    if not p.exists():
-        pytest.skip(f"{p} not built (scripts/data/build_continuous_spec.py)")
-    return ContinuousActionSpec.from_json(p)
+    return ContinuousActionSpec.from_json(
+        ROOT / "data" / "networks" / net / "specs" / "continuous" / "action_spec_cont.json")
 
 
 # =============================================================================
@@ -62,8 +60,6 @@ def test_spec_excludes_isolators_and_matches_the_screened_catalog(net):
     from wds.envs.catalog import ACTUATOR_TYPE_PUMP, MultiDiscreteActionCatalog
 
     cat_p = ROOT / "data" / "networks" / net / "specs" / "multi_discrete" / "action_catalog_md.json"
-    if not cat_p.exists():
-        pytest.skip("multi_discrete catalog not built")
     cat = MultiDiscreteActionCatalog.from_json(str(cat_p))
     s = _spec(net)
     prv = np.asarray(cat.actuator_types) != ACTUATOR_TYPE_PUMP
@@ -93,8 +89,6 @@ def test_every_setpoint_is_reachable_within_the_rate_limit(net):
 @pytest.mark.parametrize("net", NETS)
 def test_obs_map_declares_exactly_the_wrapper_features(net):
     d = ROOT / "data" / "networks" / net / "specs" / "continuous"
-    if not (d / "observation_map.json").exists():
-        pytest.skip("continuous spec not built")
     base = json.loads((ROOT / "data" / "networks" / net / "specs" / "observation_map.json")
                       .read_text(encoding="utf-8"))
     aug = json.loads((d / "observation_map.json").read_text(encoding="utf-8"))
@@ -119,7 +113,7 @@ def test_obs_map_declares_exactly_the_wrapper_features(net):
 def test_gaussian_log_prob_and_entropy_match_scipy():
     import jax.numpy as jnp
 
-    from rl.networks_cont import gaussian_entropy, gaussian_log_prob
+    from rl.networks_cont import gaussian_log_prob, recompute_log_prob_and_entropy_cont
 
     rng = np.random.default_rng(0)
     mean = rng.normal(size=(4, 6)).astype(np.float32)
@@ -132,7 +126,9 @@ def test_gaussian_log_prob_and_entropy_match_scipy():
     assert np.allclose(np.asarray(per_dim), ref, atol=1e-5)
     assert np.allclose(np.asarray(joint), ref.sum(-1), atol=1e-4)
     ref_ent = float(np.sum(log_std + 0.5 * (np.log(2 * np.pi) + 1.0)))
-    assert np.isclose(float(gaussian_entropy(jnp.asarray(log_std))), ref_ent, atol=1e-5)
+    _, ent, _, _ = recompute_log_prob_and_entropy_cont(
+        jnp.asarray(mean), jnp.asarray(log_std), jnp.asarray(a))
+    assert np.allclose(np.asarray(ent), ref_ent, atol=1e-5)
 
 
 def test_untrained_policy_commands_approximately_hold():
@@ -199,7 +195,7 @@ def test_ppo_loss_cont_runs_and_is_finite():
     assert np.isfinite(float(loss))
     # the keys run_health.py and the metrics readers expect from BOTH tracks
     for key in ("clip_fraction", "approx_kl", "explained_variance", "entropy",
-                "joint_ratio_mean", "joint_ratio_std", "joint_clip_fraction",
+                "ratio_mean", "ratio_std",
                 "policy_std_mean", "action_saturation"):
         assert key in m, key
         assert np.isfinite(float(m[key])), key
@@ -262,8 +258,6 @@ def test_env_hold_is_a_noop_and_rate_limit_binds():
 
     net = "morganfield"
     cfg_p = ROOT / "data" / "networks" / net / "configs" / "h1_prv_hinge.yaml"
-    if not cfg_p.exists():
-        pytest.skip("continuous config not built")
     cfg = load_config(cfg_p)
     cfg.setdefault("env", {})["spec_dir"] = cfg["action_space"]["spec_dir"]
     obs_map = json.loads((ROOT / cfg["action_space"]["spec_dir"] / "observation_map.json")
@@ -320,8 +314,6 @@ def test_env_action_out_of_range_is_clipped_not_rejected():
     from wds.envs.continuous import make_continuous_env
 
     cfg_p = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_prv_hinge.yaml"
-    if not cfg_p.exists():
-        pytest.skip("continuous config not built")
     cfg = load_config(cfg_p)
     cfg.setdefault("env", {})["spec_dir"] = cfg["action_space"]["spec_dir"]
     obs_map = json.loads((ROOT / cfg["action_space"]["spec_dir"] / "observation_map.json")

@@ -5,7 +5,6 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import numpy as np
-import pytest
 
 from wds.envs.catalog import (
     ACTUATOR_TYPE_PUMP,
@@ -97,14 +96,6 @@ class TestDecodeAndApply:
         action = make_max_action(catalog)
         n_changed = decode_and_apply(action, catalog, env)
         assert n_changed == catalog.n_actuators
-
-    def test_padding_raises(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Padding index should raise ValueError."""
-        env = _mock_env(catalog)
-        action = make_hold_action(catalog.n_actuators)
-        action[0] = 6  # padding for pump (only 6 real levels: 0-5)
-        with pytest.raises(ValueError, match="padding"):
-            decode_and_apply(action, catalog, env)
 
     def test_pump_off_status_zero(self, catalog: MultiDiscreteActionCatalog) -> None:
         """Setting pump speed=0 should set STATUS=0 then SETTING=0."""

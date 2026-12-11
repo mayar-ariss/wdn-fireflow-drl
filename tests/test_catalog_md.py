@@ -4,33 +4,16 @@ from __future__ import annotations
 
 import json
 import tempfile
-from pathlib import Path
 
 import numpy as np
 import pytest
 
+from conftest import INP_PATH
 from wds.envs.catalog import (
     ACTUATOR_TYPE_PUMP,
     ACTUATOR_TYPE_PRV,
     HOLD_INDEX,
     MultiDiscreteActionCatalog,
-)
-
-INP_PATH = str(Path(__file__).resolve().parents[1] / "data" / "networks" / "morganfield" / "morganfield.inp")
-
-
-def _catalog_available() -> bool:
-    try:
-        return MultiDiscreteActionCatalog.build(INP_PATH).n_actuators > 0
-    except (ValueError, FileNotFoundError):
-        return False
-
-
-pytestmark = pytest.mark.skipif(
-    not _catalog_available(),
-    reason=(
-        "morganfield shipped model not built (no pumps/PRVs to catalog)"
-    ),
 )
 
 
@@ -102,12 +85,6 @@ class TestCatalogBuild:
 
 
 class TestCatalogHash:
-    def test_deterministic(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Hash must be identical across repeated calls."""
-        h1 = catalog.hash()
-        h2 = catalog.hash()
-        assert h1 == h2
-
     def test_starts_with_sha256(self, catalog: MultiDiscreteActionCatalog) -> None:
         assert catalog.hash().startswith("sha256:")
 
@@ -166,13 +143,6 @@ class TestCatalogRoundTrip:
         np.testing.assert_array_equal(loaded.action_nvec, catalog.action_nvec)
         np.testing.assert_array_equal(loaded.actuator_types, catalog.actuator_types)
         np.testing.assert_array_equal(loaded.valid_mask, catalog.valid_mask)
-
-        # NaN comparison for values
-        for k in range(catalog.n_actuators):
-            for j in range(catalog.max_levels):
-                if np.isnan(catalog.values[k, j]):
-                    assert np.isnan(loaded.values[k, j])
-                else:
-                    assert loaded.values[k, j] == catalog.values[k, j]
+        np.testing.assert_array_equal(loaded.values, catalog.values)   # NaN == NaN here
 
         assert loaded.hash() == catalog.hash()

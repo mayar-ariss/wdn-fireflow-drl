@@ -155,9 +155,7 @@ def test_engines_never_start_after_the_site_burned_out_and_pumps_trip_at_first_c
 # env
 # ---------------------------------------------------------------------------
 def _env():
-    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
-        pytest.skip("morganfield specs not generated")
-    return core_env("morganfield", service_pressure_min_m=20.0, initial_tank_mode="full", step_penalty_clip=30.0)
+    return core_env("morganfield", service_pressure_min_m=20.0, step_penalty_clip=30.0)
 
 
 def _a_pump(env):

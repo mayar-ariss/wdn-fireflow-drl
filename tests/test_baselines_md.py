@@ -11,18 +11,7 @@ from scripts.eval_baselines import (
     MaxPumpsValvesPolicyMD,
 )
 
-# Try loading the real catalog — skip integration tests if not available
 MD_CAT_PATH = ROOT / "data" / "networks" / "morganfield" / "specs" / "multi_discrete" / "action_catalog_md.json"
-INP_PATH = ROOT / "data" / "networks" / "morganfield" / "morganfield.inp"
-
-has_catalog = MD_CAT_PATH.exists()
-has_epanet = INP_PATH.exists()
-
-skip_no_catalog = pytest.mark.skipif(not has_catalog, reason="Multi-discrete catalog not found")
-skip_no_epanet = pytest.mark.skipif(
-    not has_catalog or not has_epanet,
-    reason="EPANET INP or multi-discrete catalog not found"
-)
 
 
 def _load_catalog():
@@ -64,7 +53,6 @@ class TestDoNothingPolicyMD:
 
 
 class TestMaxPumpsValvesPolicyMD:
-    @skip_no_catalog
     def test_step_0_returns_max_action(self):
         catalog = _load_catalog()
         policy = MaxPumpsValvesPolicyMD(catalog)
@@ -75,7 +63,6 @@ class TestMaxPumpsValvesPolicyMD:
         # Should be non-zero for most actuators
         assert np.sum(action != 0) > 0
 
-    @skip_no_catalog
     def test_step_1_returns_hold(self):
         catalog = _load_catalog()
         policy = MaxPumpsValvesPolicyMD(catalog)
@@ -86,7 +73,6 @@ class TestMaxPumpsValvesPolicyMD:
         action = policy.select_action(obs, mask)  # Step 1
         np.testing.assert_array_equal(action, np.zeros(catalog.n_actuators, dtype=np.int32))
 
-    @skip_no_catalog
     def test_after_reset_step_0_returns_max_again(self):
         catalog = _load_catalog()
         policy = MaxPumpsValvesPolicyMD(catalog)
@@ -100,7 +86,6 @@ class TestMaxPumpsValvesPolicyMD:
         action_after_reset = policy.select_action(obs, mask)  # Step 0 again
         np.testing.assert_array_equal(action_after_reset, first_action)
 
-    @skip_no_catalog
     def test_max_action_correctness(self):
         """Verify max action: pumps at max speed, PRV at max setpoint."""
         catalog = _load_catalog()
@@ -123,28 +108,23 @@ class TestMaxPumpsValvesPolicyMD:
 
 
 class TestBaselineIntegration:
-    @skip_no_epanet
     @pytest.mark.slow
     @pytest.mark.parametrize("name", ["do_nothing", "max_pumps_valves"])
     def test_policy_runs_without_crash(self, name):
         """Run each POLICIES baseline on the real env for 3 episodes, verify no crashes."""
         from scripts.common import load_config
-        from scripts.eval_baselines import POLICIES, load_scenarios_from_path, run_episode
+        from scripts.eval_baselines import POLICIES, run_episode
         from wds.envs.env import make_env
+        from wds.scenarios.library import load_scenarios
 
         config_path = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_bar.yaml"
-        if not config_path.exists():
-            pytest.skip("Multi-discrete config not found")
 
         env = make_env(load_config(config_path))
         policy = POLICIES[name](env.catalog)
 
         # Load a few scenarios (multi-network layout)
         scenarios_path = ROOT / "data" / "networks" / "morganfield" / "scenarios" / "eval" / "scenarios.jsonl"
-        if not scenarios_path.exists():
-            pytest.skip("Eval scenarios not found")
-
-        scenarios = load_scenarios_from_path(scenarios_path)[:3]
+        scenarios = [sp.to_dict() for sp in load_scenarios(scenarios_path)[:3]]
 
         for scenario in scenarios:
             # Read horizon from the scenario so the test reflects production dt/horizon.

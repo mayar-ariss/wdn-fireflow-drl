@@ -1,7 +1,7 @@
-"""What both PPO trainers share: config and run preparation, the scenario
-stream, the return normaliser, episode bookkeeping, the PPO update and the
-crash-safe wrap-up. ``train_ppo.py`` (multi-discrete) and ``train_ppo_cont.py``
-(continuous) keep only their action-space-specific rollout loop and artifacts.
+"""The trainer's building blocks: the CLI, config and run preparation, the
+scenario stream, the run artifacts, the return normaliser and truncation
+bootstrap, episode bookkeeping, the PPO update and the crash-safe wrap-up.
+``train_ppo.py`` holds the rollout loop for both action spaces.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import hashlib
 import json
 import logging
 import pickle
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
@@ -17,8 +18,9 @@ import numpy as np
 
 from scripts.common import apply_seed_override, resolve_num_workers
 from scripts.runs import find_completed_run, mark_done, runs_dir_for_config
-from wds.paths import load_conveyance_labels, resolve_labels_path, resolve_scenario_path
-from wds.scenarios.library import load_stamped, scenario_list_hash
+from wds.paths import (load_conveyance_labels, network_name_from_config, resolve_labels_path,
+                       resolve_scenario_path, resolve_spec_dir)
+from wds.scenarios.library import load_scenarios, load_stamped, scenario_list_hash
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,22 @@ logger = logging.getLogger(__name__)
 # =============================================================================
 # Config and run preparation
 # =============================================================================
+
+
+def parse_args(argv=None, description: str = "Train a PPO agent.") -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=description)
+    # no default: a bare run would silently train whichever network it named
+    parser.add_argument("--config", required=True)
+    parser.add_argument("--num-envs", type=int, default=None)
+    parser.add_argument("--max-env-steps", type=int, default=None)
+    parser.add_argument("--force", action="store_true",
+                        help="Re-train even if the cache says up-to-date. The key covers the "
+                             "RESOLVED config only and is BLIND TO CODE, so an env/reward/trainer "
+                             "correctness fix cannot invalidate it and the re-run silently no-ops. "
+                             "Equivalent manual lever: delete "
+                             "<run-dir>/checkpoints/.run_hash, or scripts.runs.purge_run_dir.")
+    parser.add_argument("--seed", type=int, default=None)
+    return parser.parse_args(argv)
 
 
 def prepare_run(cfg: Dict[str, Any], args: argparse.Namespace, default_name: str):
@@ -61,28 +79,17 @@ def prepare_run(cfg: Dict[str, Any], args: argparse.Namespace, default_name: str
     return run_name, seed, run_output_dir, train_hash
 
 
-def assert_truncation_is_bootstrapped(cfg: Dict[str, Any], ppo_cfg,
-                                      *, implements_bootstrap: bool = True) -> None:
+def assert_truncation_is_bootstrapped(cfg: Dict[str, Any], ppo_cfg) -> None:
     """Raise ``ValueError`` on a config where ending the episode early is the argmax.
 
     ``env.solver_failure_is_truncation`` removes a solver failure's absorbing
     charge and GAE zeroes the bootstrap on done rows, so under a reward bounded
     above by 0 a crashed solve scores 0 for every remaining step and beats
-    surviving. ``ppo.bootstrap_truncation`` makes the flag sound; a trainer that
-    does not apply it passes ``implements_bootstrap=False``.
+    surviving. ``ppo.bootstrap_truncation`` (see :func:`truncation_bootstrap`)
+    makes the flag sound.
     """
     if not bool((cfg.get("env") or {}).get("solver_failure_is_truncation", False)):
         return
-    if not implements_bootstrap:
-        # setting the flag on a trainer that ignores it would only silence this guard
-        raise ValueError(
-            "env.solver_failure_is_truncation is set, but this trainer does not "
-            "implement the truncation bootstrap (only scripts/train_ppo_cont.py "
-            "does). Setting ppo.bootstrap_truncation here would silence this "
-            "check and add nothing: an un-charged early exit would still score 0 "
-            "for every remaining step and beat surviving. Turn the env flag off "
-            "so a solver failure pays the absorbing charge, or train on the "
-            "continuous track.")
     if getattr(ppo_cfg, "bootstrap_truncation", False):
         return
     raise ValueError(
@@ -177,30 +184,43 @@ def build_optimizer(cfg: Dict[str, Any], ppo_cfg) -> Tuple[Any, int]:
 
 
 def load_scenario_split(cfg: Dict[str, Any], split: str) -> Tuple[list, Path]:
-    """Scenarios for ``train`` / ``eval`` / ``stress`` (empty list + warning if the file is missing).
+    """Scenarios for ``train`` / ``eval`` / ``stress``.
 
-    Takes the whole config: the corpus is pinned to the network of
+    A missing train corpus raises ``FileNotFoundError`` (training on it would
+    run fire-free days); a missing eval or stress split is an empty list and a
+    warning. Takes the whole config: the corpus is pinned to the network of
     ``env.inp_path`` (see ``wds.paths.resolve_scenario_path``), so a missing
     ``scenarios`` block cannot fall back to another network's fires.
     """
-    from wds.scenarios.library import load_scenarios
-
     path = resolve_scenario_path(cfg, split)
-    if path.exists():
+    if path.exists() or split == "train":
         return load_scenarios(path), path
     logger.warning("Scenario file not found: %s", path)
     return [], path
 
 
-def load_labels(cfg: Dict[str, Any], train_scenarios: list) -> Dict[str, Any] | None:
-    """``scenario_labels.json`` by scenario id, or None when the config names no
-    labels file or it does not exist. ``train_scenarios`` is the corpus as loaded,
-    before sampling: labels computed from another corpus are refused.
+def sample_train_scenarios(cfg: Dict[str, Any], scenarios: list,
+                           default_oversample: str) -> Tuple[list, Dict[str, Any]]:
+    """``scenarios.sampling`` over the train corpus as loaded: ``(slot list, labels by id)``.
+
+    Labels come from ``scripts/data/compute_scenario_baselines.py`` and are
+    refused when computed from another corpus. ``tier_exclude`` drops the
+    physics-infeasible scenarios and ``oversample`` (default
+    ``default_oversample``) picks the label to boost. Without a sampling block
+    the corpus comes back unchanged, with no labels.
     """
-    p = resolve_labels_path(cfg)
+    sampling = cfg.get("scenarios", {}).get("sampling")
+    if not sampling:
+        return scenarios, {}
+    p = resolve_labels_path(cfg)   # network-pinned
     if p is None or not Path(p).exists():
-        return None
-    return load_stamped(p, scenario_list_hash(train_scenarios))["scenarios"]
+        # train_hash sees only the path string, so falling back to the full corpus
+        # would train a different distribution under the same hash
+        raise FileNotFoundError(f"scenarios.sampling needs labels at {p}; run "
+                                "scripts/data/compute_scenario_baselines.py for this corpus first")
+    labels = load_stamped(p, scenario_list_hash(scenarios))["scenarios"]
+    return apply_sampling(cfg, scenarios, labels,
+                          str(sampling.get("oversample", default_oversample))), labels
 
 
 def apply_sampling(cfg: Dict[str, Any], train_scenarios: list, labels: Dict[str, Any],
@@ -241,8 +261,6 @@ def apply_sampling(cfg: Dict[str, Any], train_scenarios: list, labels: Dict[str,
 def scenario_hashes_for(cfg: Dict[str, Any], train_scenarios: list,
                         raw_train_scenarios: list) -> Dict[str, Any]:
     """``run_spec`` scenario hashes; ``train_scenarios`` is the slot list after sampling."""
-    from wds.scenarios.library import scenario_list_hash
-
     # `train_scenarios_hash` covers the oversampled slot list; `*_corpus_hash` covers
     # each split as it sits on disk and is the one to compare for drift.
     scenario_hashes = {}
@@ -270,6 +288,8 @@ class ScenarioCursor:
 
     def __init__(self, specs: list, seed: int = 123, shuffle: bool = True):
         self._specs = [s.to_dict(include_hash=True) if hasattr(s, "to_dict") else s for s in specs]
+        if not self._specs:
+            raise ValueError("no training scenarios to serve")
         self._shuffle = bool(shuffle) and len(self._specs) > 1
         self._seed = int(seed)
         self._pass = 0
@@ -283,9 +303,7 @@ class ScenarioCursor:
             return list(range(n))
         return np.random.default_rng([self._seed, self._pass]).permutation(n).tolist()
 
-    def next_options(self, count: int) -> List[Dict[str, Any] | None]:
-        if not self._specs:
-            return [None] * count
+    def next_options(self, count: int) -> List[Dict[str, Any]]:
         out = []
         for _ in range(count):
             if self._index >= len(self._order):
@@ -308,8 +326,8 @@ class ScenarioCursor:
         return {
             "scenarios_total": n,
             "scenarios_seen": len(self._served),
-            "scenario_coverage": (len(self._served) / n) if n else 0.0,
-            "scenario_passes": (self._pass + self._index / n) if n else 0.0,
+            "scenario_coverage": len(self._served) / n,
+            "scenario_passes": self._pass + self._index / n,
         }
 
 
@@ -351,6 +369,66 @@ def save_checkpoint(path: Path, params, opt_state, rng, env_step: int, update_co
             },
             f,
         )
+
+
+def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, Any], params,
+                       scenario_hashes: Dict[str, Any], *, action_files: Dict[str, Any],
+                       contracts: Dict[str, Any], dims: Dict[str, Any],
+                       action_space: Dict[str, Any]) -> None:
+    """The contract copies evaluation rebuilds from, ``config.yaml`` and ``run_spec.json``.
+
+    ``action_files`` maps file name to the track's action contract JSON;
+    ``contracts``, ``dims`` and ``action_space`` add the track's own entries.
+    Read by ``scripts/eval_policy.py`` (``config``, ``water_network``,
+    ``action_space.type``, ``dims``, ``contracts``) and
+    ``scripts/analysis/summarize_cont_runs.py``.
+    """
+    import platform
+
+    import jax
+    import yaml
+
+    from rl.model_factory import graph_spec_used
+    from scripts.provenance import graph_spec_hash, training_provenance
+    from wds.envs.env import observation_norm_fingerprint
+
+    spec_dir = resolve_spec_dir(cfg)
+    for name, doc in {"observation_map.json": obs_map, **action_files}.items():
+        (run_dir / name).write_text(json.dumps(doc, indent=2))
+    # the graph is part of a GNN model, so it travels with the run (eval rebuilds from this copy)
+    gs = graph_spec_used(cfg.get("network", {}), spec_dir)
+    if gs.exists():
+        (run_dir / "graph_spec.json").write_bytes(gs.read_bytes())
+    with open(run_dir / "config.yaml", "w") as f:
+        yaml.dump(cfg, f, default_flow_style=False)
+
+    run_spec = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "hostname": platform.node(),
+        "runtime": {"jax": jax.__version__, "platform": platform.platform(),
+                    "python": platform.python_version()},
+        "config": cfg,
+        # derived from THIS run's config, never a constant
+        "water_network": network_name_from_config(cfg),
+        "seeds": {"seed": int(cfg.get("seed", 42))},
+        "contracts": {
+            "obs_contract_hash": obs_map.get("contract_hash", ""),
+            **contracts,
+            "graph_spec_hash": graph_spec_hash(spec_dir),
+            # observation conditioning actually applied ("none" when off);
+            # an absent stamp is not matching
+            "observation_norm_fingerprint": observation_norm_fingerprint(
+                bool((cfg.get("env", {}).get("observation_norm") or {}).get("enabled", False)),
+                obs_map),
+            # design and corpus content: `train_hash` sees only path strings
+            **training_provenance(cfg, scenario_hashes),
+        },
+        "dims": {"obs_dim": int(obs_map["obs_dim"]), **dims},
+        "network": {"type": cfg.get("network", {}).get("type", "mlp"),
+                    "n_params": int(sum(x.size for x in jax.tree_util.tree_leaves(params)))},
+        "action_space": action_space,
+    }
+    (run_dir / "run_spec.json").write_text(json.dumps(run_spec, indent=2))
 
 
 # =============================================================================
@@ -412,6 +490,28 @@ class ReturnNormalizer:
         agg["reward_clip_terminal_over"] = int(self.n_terminal_over)
         if self.cfg.normalize_returns:
             agg["return_norm_std"] = self.std
+
+
+def truncation_bootstrap(params, *, apply_fn, ppo_cfg, next_obs, terminated, truncated,
+                         infos) -> np.ndarray:
+    """``ppo.bootstrap_truncation``: ``gamma * V(final obs)`` on solver-failure truncations, else 0.
+
+    GAE zeroes done rows, so an uncharged early exit would score 0 and beat
+    surviving. Call it before ``reset_subset`` overwrites the final obs and add
+    the result after :class:`ReturnNormalizer`: the critic predicts normalised
+    returns. Masked on the env's own flag: the 288-step horizon is also
+    ``truncated``, but the day really ends and the clock is observed, so it is
+    never bootstrapped.
+    """
+    import jax.numpy as jnp
+
+    boot = np.zeros(len(infos), dtype=np.float64)
+    solver = np.array([bool((info or {}).get("solver_failure_truncated", False)) for info in infos])
+    idx = np.flatnonzero(solver & truncated & ~terminated)
+    if ppo_cfg.bootstrap_truncation and idx.size:
+        v = apply_fn(params, jnp.asarray(next_obs[idx]), train=False).value.squeeze(-1)
+        boot[idx] = ppo_cfg.gamma * np.asarray(v)
+    return boot
 
 
 class EpisodeStats:
@@ -508,9 +608,8 @@ def ppo_epochs(params, opt_state, rng, *, buffer, ppo_cfg, update_step_jit, to_j
     agg: Dict[str, Any] = {}
     if step_metrics:
         agg = {k: float(np.mean([m[k] for m in step_metrics])) for k in step_metrics[0]}
-        for key in ("entropy_per_head", "clip_per_head"):
-            if key in last_raw:
-                agg[f"{key}_last"] = np.asarray(last_raw[key]).tolist()
+        if "entropy_per_head" in last_raw:
+            agg["entropy_per_head_last"] = np.asarray(last_raw["entropy_per_head"]).tolist()
     agg["kl_early_stop_epoch"] = float(kl_stop_epoch)
     return params, opt_state, rng, agg, len(step_metrics)
 

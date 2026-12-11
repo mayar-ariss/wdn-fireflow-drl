@@ -27,7 +27,9 @@ import numpy as np  # noqa: E402
 import wntr  # noqa: E402
 import yaml  # noqa: E402
 
+from scripts.common import load_config  # noqa: E402
 from wds.envs.catalog import MultiDiscreteActionCatalog  # noqa: E402
+from wds.paths import NETWORKS, _assert_pinned_network  # noqa: E402
 
 PUMP_LEVELS = [0.85, 0.90, 0.95, 1.0]
 GRID_STEP_M = 2.5
@@ -37,16 +39,6 @@ SETPOINT_MAX_M = 60.0   # cap + 5
 ISOLATOR_SENTINEL_M = 200.0  # any design setpoint above this is an inert isolator
 OPEN_BY_DESIGN_M = 60.0
 MIN_SAFE_M = 10.0
-VALVE_DELTA = 2.6
-PUMP_DELTA = 0.06
-
-# Isolators are identified by role where the spec records one; these are the
-# known isolators whose spec entries carry no role field.
-KNOWN_ISOLATORS = {
-    "morganfield": ["PRV_P-341", "PRV_P-342"],
-}
-
-NETWORKS = ("morganfield",)
 
 
 def design_setpoints(net: str) -> dict[str, float]:
@@ -63,30 +55,24 @@ def make_grids(net: str) -> tuple[dict[str, list[float]], list[str], dict]:
     design = design_setpoints(net)
     spec_path = ROOT / "data/networks" / net / "actuator_spec.yaml"
     roles: dict[str, str] = {}
-    open_at_design: set[str] = set()
     if spec_path.exists():
         spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
         for a in spec.get("actuators", []):
             if isinstance(a, dict):
                 roles[str(a.get("id"))] = str(a.get("role", ""))
-                if a.get("open_at_design"):
-                    open_at_design.add(str(a.get("id")))
 
     grids: dict[str, list[float]] = {}
     excluded: dict[str, str] = {}
     for vid, d in design.items():
-        if d > ISOLATOR_SENTINEL_M or "isolat" in roles.get(vid, "").lower() \
-                or vid in KNOWN_ISOLATORS.get(net, []):
+        if d > ISOLATOR_SENTINEL_M or "isolat" in roles.get(vid, "").lower():
             excluded[vid] = f"isolator (design {d:.0f} m)"
             continue
         if d > OPEN_BY_DESIGN_M:
             excluded[vid] = f"open-by-design (design {d:.0f} m); engagement ladders sever the network"
             continue
         n = int(round(GRID_SPAN_M / GRID_STEP_M))
-        # open-at-design valve: levels above design are the same open valve, so offer only the downward ladder
-        ks = range(-n, 1) if vid in open_at_design else range(-n, n + 1)
         grid = sorted({round(min(max(d + k * GRID_STEP_M, SETPOINT_MIN_M), SETPOINT_MAX_M), 3)
-                       for k in ks})
+                       for k in range(-n, n + 1)})
         assert any(abs(g - round(d, 3)) < 1e-6 for g in grid), (vid, d, grid)
         grids[vid] = grid
     return grids, list(excluded), {"design": design, "excluded": excluded}
@@ -99,12 +85,10 @@ def build_catalog(net: str, grids: dict[str, list[float]], exclude: list[str]) -
         prv_setpoints_by_id=grids, exclude_ids=list(exclude))
 
 
-def screen(net: str, catalog: MultiDiscreteActionCatalog) -> list[tuple[str, float, float]]:
+def screen(net: str, catalog: MultiDiscreteActionCatalog, cfg: dict) -> list[tuple[str, float, float]]:
     """One-step solo probe of every non-hold valid level; returns lethal list."""
-    from scripts.common import load_config
     from wds.envs.env import make_env
 
-    cfg = load_config(f"data/networks/{net}/configs/h1_bar.yaml")
     env = make_env(cfg, catalog=catalog)
     scenario = {"scenario_id": f"screen_{net}", "seed": 0, "dt_minutes": 5,
                 "horizon_steps": 288, "demand": {"type": "none"},
@@ -145,13 +129,13 @@ def apply_lethal(catalog: MultiDiscreteActionCatalog, lethal) -> int:
     return n
 
 
-def reachability(catalog: MultiDiscreteActionCatalog, design: dict[str, float]):
+def reachability(catalog: MultiDiscreteActionCatalog, design: dict[str, float], limits: dict):
     """Per-head BFS from the design value over valid levels; returns dead ids + stats."""
     dead, stats = [], {}
     for k in range(catalog.n_actuators):
         aid = str(catalog.actuator_ids[k])
         is_pump = aid.startswith("PU")
-        lim = PUMP_DELTA if is_pump else VALVE_DELTA
+        lim = limits["pump_max_delta"] if is_pump else limits["valve_max_delta"]
         start = 1.0 if is_pump else design.get(aid)
         levels = [(j, float(catalog.values[k, j])) for j in range(catalog.max_levels)
                   if catalog.valid_mask[k, j] and not np.isnan(float(catalog.values[k, j]))]
@@ -175,17 +159,22 @@ def reachability(catalog: MultiDiscreteActionCatalog, design: dict[str, float]):
 
 
 def build(net: str) -> dict:
+    _assert_pinned_network(net, "build_catalog")
+    # the MD mask's per-step deltas, so every grid level stays reachable from design
+    cfg = load_config(ROOT / "data/networks" / net / "configs/h1_bar.yaml")
+    limits = cfg["masking"]["rate_limits"]
+    assert GRID_STEP_M <= limits["valve_max_delta"], (GRID_STEP_M, limits["valve_max_delta"])
     grids, excluded, meta = make_grids(net)
     catalog = build_catalog(net, grids, excluded)
-    lethal = screen(net, catalog)
+    lethal = screen(net, catalog, cfg)
     n_pruned = apply_lethal(catalog, lethal)
-    dead, stats = reachability(catalog, meta["design"])
+    dead, stats = reachability(catalog, meta["design"], limits)
     if dead:
         # rebuild without the dead heads, re-apply the same screen verdicts
         catalog = build_catalog(net, {k: v for k, v in grids.items() if k not in dead},
                                 excluded + [d for d in dead if d in grids])
         apply_lethal(catalog, lethal)
-        dead2, stats = reachability(catalog, meta["design"])
+        dead2, stats = reachability(catalog, meta["design"], limits)
         assert not dead2, f"{net}: dead heads after removal pass: {dead2}"
 
     out_dir = ROOT / "data/networks" / net / "specs" / "multi_discrete"
@@ -213,7 +202,7 @@ def build(net: str) -> dict:
 
 
 if __name__ == "__main__":
-    nets = sys.argv[1:] or NETWORKS
+    nets = sys.argv[1:] or sorted(NETWORKS)
     for net in nets:
         build(net)
     print("CATALOGS OK")

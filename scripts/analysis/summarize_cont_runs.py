@@ -10,7 +10,7 @@ run spec and prints, per run:
 * the probe series (``probe_delta_vs_dn``) -- A TRIPWIRE, NOT A SELECTION ROW:
   its SE dwarfs the between-checkpoint spread and it scores train scenarios.
   Select checkpoints on the paired evaluation.
-* the outcome row when an ``eval_md_*.json`` exists: paired delta vs do-nothing
+* the outcome row when ``eval_md_eval.json`` exists: paired delta vs do-nothing
   with CI, median, win rate and sign test.
 
 Usage::
@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import statistics as st
 import sys
 from pathlib import Path
@@ -56,7 +55,7 @@ def summarize(run_dir: Path) -> dict | None:
         "n_actions": spec.get("action_space", {}).get("n_actions"),
         "env_steps": max([r.get("env_step", 0) for r in rows] + [0]),
         "clip_median": round(_median(upd, "clip_fraction"), 4),
-        "joint_ratio_std_median": round(_median(upd, "joint_ratio_std"), 4),
+        "ratio_std_median": round(_median(upd, "ratio_std"), 4),
         "approx_kl_median": round(_median(upd, "approx_kl"), 5),
         "ev_median": round(_median(upd, "explained_variance"), 4),
         "policy_std_median": round(_median(upd, "policy_std_mean"), 4),
@@ -67,9 +66,9 @@ def summarize(run_dir: Path) -> dict | None:
         "probe_last": round(float(probes[-1][1]), 2) if probes else None,
         "probe_best": (max(probes, key=lambda t: t[1]) if probes else None),
     }
-    # canonical eval files only: archived `eval_md_eval.<tag>.json` sort after the real one
-    for ev in sorted(q for q in run_dir.glob("eval_md_*.json")
-                     if re.fullmatch(r"eval_md_[a-z]+(_\d+)?", q.stem)):
+    # the eval set only: a stress, train or mid-run checkpoint eval is a different question
+    ev = run_dir / "eval_md_eval.json"
+    if ev.exists():
         d = json.loads(ev.read_text(encoding="utf-8"))
         paired = d.get("paired_vs_do_nothing") or {}
         head = paired.get("clean") or paired
@@ -114,14 +113,14 @@ def main() -> int:
             if r:
                 rows.append(r)
 
-    hdr = (f"{'run':44s} {'steps':>9s} {'clip':>6s} {'jrstd':>6s} {'kl':>7s} "
+    hdr = (f"{'run':44s} {'steps':>9s} {'clip':>6s} {'rstd':>6s} {'kl':>7s} "
            f"{'EV':>6s} {'|a|':>5s} {'abort':>6s} {'probe':>7s}")
     print(hdr)
     print("-" * len(hdr))
     for r in rows:
         flag = "" if r["healthy_trust_region"] else "  <-- clip > 0.20, NOT evidence about the task"
         print(f"{r['run']:44s} {r['env_steps']:9,d} {r['clip_median']:6.3f} "
-              f"{r['joint_ratio_std_median']:6.3f} {r['approx_kl_median']:7.4f} "
+              f"{r['ratio_std_median']:6.3f} {r['approx_kl_median']:7.4f} "
               f"{r['ev_median']:6.3f} {r['action_abs_median']:5.3f} "
               f"{r['kl_abort_rate']:6.2f} "
               f"{(r['probe_last'] if r['probe_last'] is not None else float('nan')):+7.2f}{flag}")
@@ -140,7 +139,7 @@ def main() -> int:
                 verdict = "not crossed"
             else:
                 verdict = "inconclusive (CI spans 0)"
-            print(f"{'':44s} EVAL n={e['n_paired']}  delta {e['delta_mean']:+.2f} "
+            print(f"{'':44s} EVAL {e['file']} n={e['n_paired']}  delta {e['delta_mean']:+.2f} "
                   f"[{e['ci'][0]:+.2f}, {e['ci'][1]:+.2f}]  med {e['median']:+.2f}  "
                   f"win {win:.0%}  p={sp:.2g}  -> {verdict}")
     if args.json:

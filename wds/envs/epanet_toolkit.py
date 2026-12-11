@@ -13,6 +13,10 @@ from wds.scenarios.scenario_spec import ScenarioSpec
 
 logger = logging.getLogger(__name__)
 
+#: Junction pressures (m) are clipped to this band; beyond the hard bound a read is invalid.
+_PRESSURE_CLIP_LO, _PRESSURE_CLIP_HI = -100.0, 200.0
+_PRESSURE_HARD_INVALID_ABS = 1.0e5
+
 
 class ToolkitMixin:
     """Mixin of :class:`wds.envs.epanet_control.EpanetControlEnv`; reads and writes its state."""
@@ -76,23 +80,6 @@ class ToolkitMixin:
     # -- head / elevation / tank level (ft <-> m) --
     def _h_to_si(self, value):
         return value * self._u_head
-
-    def _valve_setting_to_si(self, valve_id: str, raw: float) -> float:
-        vtype = str(self._valve_type_by_id.get(str(valve_id), "") or "").upper()
-        if vtype == "TCV":
-            return raw          # dimensionless K
-        if vtype == "FCV":
-            return self._q_to_si(raw)
-        # PRV/PSV/PBV and unknown types: every shipped valve is a PRV.
-        return self._p_to_si(raw)
-
-    def _valve_setting_from_si(self, valve_id: str, value: float) -> float:
-        vtype = str(self._valve_type_by_id.get(str(valve_id), "") or "").upper()
-        if vtype == "TCV":
-            return value
-        if vtype == "FCV":
-            return self._q_from_si(value)
-        return self._p_from_si(value)
 
     def _open_toolkit(self, inp_path: str, spec: ScenarioSpec) -> None:
         from wntr.epanet.toolkit import ENepanet
@@ -206,8 +193,7 @@ class ToolkitMixin:
             try:
                 idx = self._link_index[vid]
                 # Toolkit gives native psi; the observation normalises against a metre range.
-                setting = self._valve_setting_to_si(
-                    vid, float(self._tk.ENgetlinkvalue(idx, int(EN.SETTING))))
+                setting = self._p_to_si(float(self._tk.ENgetlinkvalue(idx, int(EN.SETTING))))
                 valve_settings.append(setting)
             except Exception:
                 valve_settings.append(0.0)
@@ -322,7 +308,7 @@ class ToolkitMixin:
 
         raw = pressures.astype(np.float64, copy=False)
         finite_mask = np.isfinite(raw)
-        abs_mask = np.abs(raw) > float(self.pressure_hard_invalid_abs)
+        abs_mask = np.abs(raw) > _PRESSURE_HARD_INVALID_ABS
         invalid_mask = (~finite_mask) | abs_mask
 
         if np.any(invalid_mask):
@@ -341,8 +327,7 @@ class ToolkitMixin:
             self._pressure_invalid_index = None
             self._pressure_invalid_value = None
 
-        clip_lo = float(self.pressure_clip_lo)
-        clip_hi = float(self.pressure_clip_hi)
+        clip_lo, clip_hi = _PRESSURE_CLIP_LO, _PRESSURE_CLIP_HI
         sanitized = np.nan_to_num(raw, nan=clip_lo, neginf=clip_lo, posinf=clip_hi)
         clipped = np.clip(sanitized, clip_lo, clip_hi).astype(np.float32)
 

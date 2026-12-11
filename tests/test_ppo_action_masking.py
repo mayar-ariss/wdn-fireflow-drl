@@ -2,13 +2,12 @@
 
 1. Masked levels have exactly 0.0 probability.
 2. Valid-level probabilities sum to 1.0 per head.
-3. Per-head entropy equals log(n_valid) under a uniform policy.
+3. Per-head entropy equals log(n_valid) under a uniform policy; the joint
+   entropy never exceeds sum_k log(n_valid_k).
 4. Sampled and greedy actions are always valid; log-probs are finite and <= 0.
 """
-import pytest
-
-jax = pytest.importorskip("jax")
-jnp = pytest.importorskip("jax.numpy")
+import jax
+import jax.numpy as jnp
 
 from rl.networks import (
     ActorCriticMD,
@@ -61,6 +60,13 @@ class TestEntropy:
         _, entropy, _, _ = recompute_log_prob_and_entropy_md(logits, mask, jnp.zeros((3, 2), dtype=jnp.int32))
         assert jnp.allclose(entropy, 0.0, atol=1e-5)
 
+    def test_entropy_upper_bound(self):
+        nvec = [3, 4, 2, 6]
+        logits = jax.random.normal(jax.random.PRNGKey(0), (8, 4, 6))
+        _, entropy, _, _ = recompute_log_prob_and_entropy_md(
+            logits, _mask(8, 4, 6, nvec), jnp.zeros((8, 4), dtype=jnp.int32))
+        assert jnp.all(entropy <= jnp.log(jnp.array(nvec)).sum() + 1e-4)
+
 
 class TestCollectAction:
     def test_sampled_actions_are_valid(self):
@@ -88,7 +94,9 @@ class TestEvalAction:
     def test_greedy_ignores_masked_high_logit(self):
         logits = jnp.zeros((4, 2, 10)).at[:, :, 0].set(1000.0).at[:, :, 5].set(1.0)
         mask = jnp.zeros((4, 2, 10), dtype=bool).at[:, :, 5].set(True)
-        assert jnp.all(eval_action_md(logits, mask) == 5)
+        action = eval_action_md(logits, mask)
+        assert action.shape == (4, 2) and action.dtype == jnp.int32
+        assert jnp.all(action == 5)
 
 
 class TestActorCriticMD:

@@ -43,11 +43,9 @@ def _guard_network_path(p: Path, source: str) -> None:
     Paths in other checkouts are checked too; paths with no ``data/networks``
     component (e.g. pytest tmp fixtures) are not.
     """
-    parts = p.resolve().parts
-    for i in range(len(parts) - 2):
-        if parts[i].lower() == "data" and parts[i + 1].lower() == "networks":
-            _assert_pinned_network(parts[i + 2], source)
-            return
+    name = _network_of_path(p)
+    if name is not None:
+        _assert_pinned_network(name, source)
 
 
 def resolve_spec_dir(cfg: Dict[str, Any]) -> Path:
@@ -68,22 +66,14 @@ def resolve_spec_dir(cfg: Dict[str, Any]) -> Path:
 
 
 def network_name_from_inp(inp_path: str | Path) -> str:
-    """Derive a short network slug from an EPANET INP file path.
+    """Network slug of a ``<network>.inp`` path, e.g.
+    ``data/networks/morganfield/morganfield.inp`` -> ``morganfield``.
 
-    Examples:
-        ``data/networks/morganfield/morganfield.inp``  -> ``morganfield``
-        ``morganfield_s00053.inp``                     -> ``morganfield``
-
-    Raises ValueError if the stripped stem is outside :data:`NETWORKS`.
+    Raises ValueError if the stem is outside :data:`NETWORKS`.
     """
-    import re
-    stem = Path(inp_path).stem                       # e.g. "morganfield_s00053"
-    stem = re.sub(r"_demand$", "", stem, flags=re.I)  # strip "_demand"
-    stem = re.sub(r"_clean$", "", stem, flags=re.I)   # strip "_clean"
-    stem = re.sub(r"_sigmen$", "", stem, flags=re.I)  # strip "_sigmen"
-    stem = re.sub(r"_s\d{3,}$", "", stem, flags=re.I)  # strip "_s00053"
-    _assert_pinned_network(stem.lower(), f"INP path '{inp_path}'")
-    return stem.lower()
+    stem = Path(inp_path).stem.lower()
+    _assert_pinned_network(stem, f"INP path '{inp_path}'")
+    return stem
 
 
 def _network_of_path(p: Path) -> str | None:
@@ -206,20 +196,3 @@ def network_name_from_config(cfg: Dict[str, Any]) -> str:
             f"env.inp_path: data/networks/<network>/<network>.inp."
         )
     return network_name_from_inp(inp)
-
-
-def data_network_dir(inp_path: str | Path) -> Path:
-    """Return ``data/networks/<network>/`` for a given INP file.
-
-    Creates the directory if missing; the pin stops a mistyped name minting one.
-
-    Usage::
-
-        net_dir = data_network_dir("data/networks/morganfield/morganfield.inp")
-        # -> Path("data/networks/morganfield")
-    """
-    name = network_name_from_inp(inp_path)
-    _assert_pinned_network(name, f"INP path '{inp_path}'")
-    d = ROOT / "data" / "networks" / name
-    d.mkdir(parents=True, exist_ok=True)
-    return d
