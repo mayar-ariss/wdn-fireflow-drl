@@ -33,19 +33,25 @@ if _REPO_ROOT not in _sys.path:
 # -------------------------------------------------------------------------
 
 import os
+import platform
 
 # One BLAS thread per worker process, or N workers x N threads oversubscribe the cores.
 # Must be set before numpy is imported; setdefault lets the caller override.
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
+# AVX-512 kernels (OpenBLAS's dot in building areas, numpy's exp/log/power) round differently
+# and move fires by a pixel: one SIMD path on every x86 machine keeps the corpus a function of
+# the config alone. shortcut: Haswell kernels need AVX2; unset it on an x86 CPU without AVX2.
+if platform.machine().lower() in ("x86_64", "amd64"):
+    os.environ.setdefault("NPY_DISABLE_CPU_FEATURES", "X86_V4 AVX512_ICL AVX512_SPR")
+    os.environ.setdefault("OPENBLAS_CORETYPE", "Haswell")
 
 import argparse
 import copy
 import csv
 import hashlib
 import json
-import platform
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path

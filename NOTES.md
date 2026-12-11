@@ -107,7 +107,8 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
 - Corpus `data/networks/morganfield/scenarios/{train,eval,stress}/`: 5000 / 300 / 50, seed 42 (split offsets
   0 / 10000 / 20000), 288 five-minute steps. It reproduces byte for byte with
   `python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml` (2 h on 6 laptop
-  workers; the bytes do not depend on the worker count). The stress split replaces `fire` keys through `generation.stress_overrides` (top danger class,
+  workers; the bytes do not depend on the worker count, or on the x86 machine: the generator keeps numpy and
+  OpenBLAS off AVX-512, whose rounding moved one stress fire's burned area by 2 pixels). The stress split replaces `fire` keys through `generation.stress_overrides` (top danger class,
   12-16 m/s wind, 8-16 h of growth; damage and response stay at their training values). Do-nothing (`eval_baselines.py`
   on `h1_bar`) collapses on 69 of 300 eval and 27 of 50 stress scenarios (99 and 34 on the ellipse). One-at-a-time sensitivity,
   on the ellipse corpus (`scripts/validation/scenario_sensitivity.py`, `docs/fire_impact_chain.md`): the fuel mix moves collapse 11-37 %,
