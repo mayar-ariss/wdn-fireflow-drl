@@ -9,7 +9,7 @@ Baselines (multi-discrete):
 
 Reports per-episode data with scenario tier, convergence-failure detection,
 per-tier 95 % confidence intervals and fire delivery conditional on fire being
-active. Writes ``runs/<net>/baselines_md/baseline_results_md{,_full}.json``.
+active. Writes ``runs/<net>/baselines_md/baseline_results_md_full.json``.
 
 Usage:
     python scripts/eval_baselines.py --config data/networks/morganfield/configs/h1_bar.yaml -n 300
@@ -106,8 +106,7 @@ _ACCUM_KEYS = (
     # band_fractions is two-sided [floor, cap] compliance, what policy evals pair
     # on; violation_fracs is one-sided (below the floor). Do not swap them.
     "band_fractions", "band_fractions_quiet",
-    "violation_fracs", "fire_ratios", "negative_counts", "tank_min_fracs", "tank_mean_fracs",
-    "min_pressures", "fire_pressures", "fire_active_steps",
+    "violation_fracs", "fire_ratios", "tank_mean_fracs", "min_pressures", "fire_active_steps",
     # demand-weighted band deficit per step, metres
     "band_deficits",
 )
@@ -128,11 +127,8 @@ def record_step_metrics(info: Dict[str, Any], accum: Dict[str, list]) -> None:
         accum["band_deficits"].append(float(info["band_deficit_m"]))
     accum["violation_fracs"].append(info.get("service_violation_frac", 0.0))
     accum["fire_ratios"].append(info.get("fire_flow_served_ratio", 1.0))
-    accum["negative_counts"].append(info.get("negative_pressure_count", 0))
-    accum["tank_min_fracs"].append(info.get("tank_min_level_frac", 1.0))
     accum["tank_mean_fracs"].append(info.get("tank_mean_level_frac", 1.0))
     accum["min_pressures"].append(min_p)
-    accum["fire_pressures"].append(info.get("fire_pressure_min_m", 100.0))
     accum["fire_active_steps"].append(info.get("fire_active", False))
 
 
@@ -161,8 +157,6 @@ def run_episode(env, policy, scenario: Dict[str, Any] | None = None, max_steps: 
     deficit_auc_accum += info.get("service_deficit_sum_m", 0.0)
     if info.get("service_violation_frac", 0.0) > 0:
         n_violation_steps += 1
-    initial_tank_total = info.get("tank_total_usable_level_m", 0.0)
-    tank_max_capacity = info.get("tank_total_max_usable_level_m", 1.0)
     min_tank_mean_frac_seen = info.get("tank_mean_level_frac", 1.0)
 
     done = False
@@ -186,7 +180,6 @@ def run_episode(env, policy, scenario: Dict[str, Any] | None = None, max_steps: 
     fire_active_steps = accum["fire_active_steps"]
     worst_pressure = float(np.min(min_pressures))
     final_tank_frac = tank_mean_fracs[-1] if tank_mean_fracs else 1.0
-    initial_tank_frac = tank_mean_fracs[0] if tank_mean_fracs else 1.0
 
     fire_active_any = any(fire_active_steps)
     fire_active_ratios = [r for r, active in zip(fire_ratios, fire_active_steps) if active]
@@ -214,49 +207,22 @@ def run_episode(env, policy, scenario: Dict[str, Any] | None = None, max_steps: 
                        if accum["band_fractions_quiet"] else float("nan")),
         **ends,
         "violation_frac": float(np.mean(accum["violation_fracs"])),
-        "max_violation_frac": float(np.max(accum["violation_fracs"])),
         "fire_ratio": float(np.mean(fire_ratios)),
         "fire_ratio_when_active": fire_ratio_when_active,
         "fire_active": fire_active_any,
-        "n_fire_active_steps": sum(fire_active_steps),
         "fire_curtailment": fire_ratio_when_active < 0.99 if fire_active_any else False,
         "mean_pressure": float(np.mean(valid_pressures)) if valid_pressures else worst_pressure,
         "min_pressure": float(np.min(valid_pressures)) if valid_pressures else worst_pressure,
         "worst_pressure_raw": worst_pressure,
         "tank_final_level": float(final_tank_frac),
         "tank_worst_level": float(min_tank_mean_frac_seen),
-        "tank_initial_level": float(initial_tank_frac),
-        "tank_water_used_m": float(initial_tank_total - info.get("tank_total_usable_level_m", 0.0)),
         "early_termination": step_count < max_steps,
-        # solver status, not a pressure threshold (see above); the
-        # threshold verdict is kept beside it as a diagnostic only
+        # solver status, not a pressure threshold (see above)
         "convergence_failure": termination_reason == "pda_failure",
-        "convergence_failure_by_threshold": worst_pressure < CONVERGENCE_FAILURE_PRESSURE_THRESHOLD,
         "deficit_auc": float(deficit_auc_accum),
         "violation_duration": float(n_violation_steps / max(1, len(accum["min_pressures"]))),
         "pressure_p5": float(np.percentile(accum["min_pressures"], 5)),
         "mean_actions_changed_per_step": float(np.mean(actions_changed_list)) if actions_changed_list else 0.0,
-        # Fields kept for downstream readers of baseline_results_md_full.json
-        "mean_violation_frac": float(np.mean(accum["violation_fracs"])),
-        "mean_fire_ratio": float(np.mean(fire_ratios)),
-        "min_fire_ratio": float(np.min(fire_ratios)),
-        "mean_fire_pressure_m": float(np.mean(accum["fire_pressures"])),
-        "min_fire_pressure_m": float(np.min(accum["fire_pressures"])),
-        "mean_negative_count": float(np.mean(accum["negative_counts"])),
-        "max_negative_count": int(np.max(accum["negative_counts"])),
-        "total_negative_steps": int(np.sum(np.array(accum["negative_counts"]) > 0)),
-        "mean_tank_min_frac": float(np.mean(accum["tank_min_fracs"])),
-        "min_tank_frac": float(np.min(accum["tank_min_fracs"])),
-        "mean_tank_mean_frac": float(np.mean(tank_mean_fracs)),
-        "initial_tank_frac": float(initial_tank_frac),
-        "final_tank_frac": float(final_tank_frac),
-        "tank_lowest_mean_frac": float(min_tank_mean_frac_seen),
-        "tank_max_capacity_m": float(tank_max_capacity),
-        "worst_min_pressure": worst_pressure,
-        # The env emits no leakage or smoothness penalty, so these two are
-        # always 0.0; kept as literals so the artifact schema does not move.
-        "mean_leakage_penalty": 0.0,
-        "mean_smoothness_penalty": 0.0,
     }
 
 
@@ -507,9 +473,6 @@ def main(argv=None) -> int:
     print_comparison_table(results)
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    summary = dict(results)
-    summary["policies"] = {n: {k: v for k, v in pr.items() if k != "episode_details"} for n, pr in results["policies"].items()}
-    (output_dir / "baseline_results_md.json").write_text(json.dumps(summary, indent=2))
     results_file.write_text(json.dumps(results, indent=2))
     mark_done(results_file, input_hash)
     print(f"\nResults saved to {output_dir}")

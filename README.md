@@ -20,7 +20,7 @@ flowchart LR
         direction TB
         s1["<b>1. Network model</b><br/>WDSRD model with<br/>5 pumps, 7 PRVs,<br/>synthetic demand<br/><code>morganfield.inp</code>"]
         s2["<b>2. Fire scenarios</b><br/>5000 train · 300 eval<br/>50 stress<br/><code>generate_scenarios.py</code>"]
-        s3["<b>3. Data checks</b><br/><code>preflight_data.py</code>"]
+        s3["<b>3. Config check</b><br/><code>validate_reward_config.py</code>"]
         s1 --> s2 --> s3
     end
     subgraph P2["Learning"]
@@ -106,7 +106,53 @@ The hazard is a minimum-travel-time fire on 40 m pixels of land cover, fuels, cr
 under hourly wind from a real fire-season record, with every building footprint a node, building to building by Hamada (`wds/fire/landscape.py`); `docs/fire_spread_model.md` plans the next engine.
 The shipped corpus is this hazard's (2026-12-10); the sensitivity runs predate it.
 
-## Environment, actions and reward
+## RL framework
+
+```mermaid
+flowchart TB
+    SC(["<b>Fire scenario</b>: one day from the train corpus"])
+
+    subgraph ENV["Environment · wds/envs"]
+        direction LR
+        SIM["<b>EPANET step</b><br/>5 min, up to 288 a day<br/>fire flow, leaks, outages"]
+        OBS["<b>Observation s</b><br/>pressures, tank levels,<br/>actuators, time, fire"]
+        REW["<b>Reward r</b><br/>minus the demand-<br/>weighted deficit<br/>outside 25-55 m"]
+        SIM --> OBS
+        SIM --> REW
+    end
+
+    subgraph AGENT["Actor-critic · rl/"]
+        direction LR
+        TRUNK["<b>Trunk</b><br/>MLP, or GNN<br/>over the pipe graph"]
+        ACTOR["<b>Actor</b>, one head<br/>per actuator:<br/>a level (discrete track)<br/>or a position (continuous)"]
+        CRITIC["<b>Critic</b><br/>value V(s)"]
+        TRUNK --> ACTOR
+        TRUNK --> CRITIC
+    end
+
+    subgraph LEARN["PPO learner · scripts/train_ppo.py"]
+        direction LR
+        BUF["<b>Rollout buffer</b><br/>12 days × 512 steps"]
+        GAE["<b>Advantages</b><br/>GAE"]
+        UPD["<b>PPO update</b><br/>clipped objective,<br/>epochs × minibatches"]
+        BUF --> GAE --> UPD
+    end
+
+    EVAL(["<b>Evaluation</b>: 300 eval days, paired with do-nothing"])
+
+    SC --> ENV
+    ENV <-->|"↓ state s, reward r<br/>↑ action a"| AGENT
+    AGENT <-->|"↓ transitions<br/>↑ new weights"| LEARN
+    LEARN -.->|"checkpoints"| EVAL
+```
+
+Each step the agent reads the state and sets every actuator it controls; EPANET advances the
+network 5 minutes under the scenario's fire demand and returns the next state and the
+reward. A day ends after 288 steps, or early when a consumer junction loses pressure
+(collapse, charged an absorbing penalty for every remaining step); a solver failure ends
+it as a truncation, valued by the critic. Twelve days run in parallel, and every 512
+steps their transitions feed one PPO update. Checkpoints are evaluated greedily on the
+eval split, paired scenario by scenario with the do-nothing baseline.
 
 `wds.envs.env.make_env(cfg)` builds `WDSEnv`, a `gymnasium.Env` around `EpanetControlEnv`
 (`wds/envs/epanet_control.py`), which steps the EPANET toolkit through the day. The
@@ -126,11 +172,11 @@ directory's `observation_map.json` and checked against the loaded model at the f
 
 The reward (`configs/env_hinge.yaml`) is the negative demand-weighted band deficit in
 metres: how far each consumer junction sits outside [25, 55] m, weighted by its base plus
-fire demand, under pressure-dependent analysis and on normalised observations. Negative
-pressure at a consumer junction ends the episode with an absorbing penalty for every
-remaining step. Artifacts carry reward, design, corpus and code
-fingerprints, and the paired comparison against do-nothing warns when they disagree.
-Policies use an MLP or a sum-aggregation GNN trunk (`rl/model_factory.py`).
+fire demand, under pressure-dependent analysis and on normalised observations. Artifacts
+carry reward, design, corpus and code fingerprints, and the paired comparison against
+do-nothing warns when they disagree.
+Policies use an MLP or a sum-aggregation GNN trunk (`rl/model_factory.py`); with the GNN,
+each actuator's head also reads the two junctions it sits between.
 
 ## Installation
 
@@ -169,9 +215,9 @@ scripts/            trainers (train_common.py holds what both share), evaluators
                     provenance.py (fingerprints), runs.py (run cache), common.py
                     (logging, workers, config loading), config loader, EPS helpers
 scripts/data/       scenario generation and severity labels, action catalogs and
-                    specs, graph spec, per-scenario labels, preflight
+                    specs, graph spec, per-scenario labels
 scripts/validation/ reward-config check, solver stress test
-scripts/analysis/   post-run diagnostics and paired comparisons
+scripts/analysis/   run_health.py: training health and paired eval per run
 figures/            fig1/, anim/, common.py, assets/ (actuator glyphs)
 data/fireflow/      demand classes (fig1); capacity reference data
 data/networks/morganfield/   actuated model, actuator_spec.yaml, scenario_config.yaml
@@ -189,7 +235,6 @@ are unchanged; `--force` redoes it.
 ## Quick start
 
 ```bash
-python scripts/data/preflight_data.py                     # data and contract checks
 python scripts/validation/validate_reward_config.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml
 python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml   # + severity, corpus.json
 python scripts/data/compute_scenario_baselines.py --network morganfield   # train labels; continuous configs need them

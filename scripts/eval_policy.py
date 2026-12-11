@@ -125,10 +125,6 @@ class EpisodeTracker:
                                 self.horizon, self.hinge_cap_m, reason),
             "termination_reason": reason,
             "tank_min_frac": self.tank_min_frac,
-            # the env emits neither key, so these are always 0.0 -- kept as
-            # literals so the schema does not move
-            "leakage_penalty_mean": 0.0,
-            "smoothness_penalty_mean": 0.0,
         }
 
 
@@ -340,11 +336,6 @@ def aggregate_episode_results(episode_results: List[Dict[str, Any]]) -> Dict[str
         "fire_delivery_ratio": float(np.mean(fire_ratios)) if fire_ratios else float("nan"),
         "fire_episodes_with_demand": len(fire_ratios),
         "tank_min_level_frac": float(np.min(tank_fracs)) if tank_fracs else float("nan"),
-        # the env does not emit a tanks-below-critical count, so this is always
-        # 0.0 -- kept as a literal so the schema does not move
-        "tank_critical_rate": 0.0,
-        "mean_leakage_penalty": float(np.mean([r["leakage_penalty_mean"] for r in episode_results])),
-        "mean_smoothness_penalty": float(np.mean([r["smoothness_penalty_mean"] for r in episode_results])),
         "length_mean": float(np.mean(lengths)),
         "per_episode_returns": [float(r) for r in returns],
     }
@@ -367,7 +358,6 @@ def print_eval_summary(results: Dict[str, Any], title: str, scenario_set: str, *
     tank_min = results.get("tank_min_level_frac", nan)
     if np.isfinite(tank_min):
         print(f"\nTank Management:\n  Min level: {tank_min * 100:.0f}%")
-        print(f"  Critical rate: {results.get('tank_critical_rate', 0.0) * 100:.1f}%")
     for line in extra_lines or []:
         print(line)
     print(f"\nEpisodes: {results.get('n_episodes', 0)}, Total steps: {results.get('n_steps_total', 0)}")

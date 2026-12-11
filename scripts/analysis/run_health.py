@@ -1,98 +1,76 @@
 #!/usr/bin/env python3
-"""Optimiser-health audit of completed PPO runs, from ``logs/metrics.jsonl``.
+"""Health and outcome of PPO runs, both tracks, from ``logs/metrics.jsonl`` and
+the run's paired evaluation.
 
 A run can peak and then decay, so the final return scores it on its worst
 moment. The table separates entropy collapse (``ent_final < 0.5 x ent_peak``;
 UP marks a run that got more exploratory), critic failure
 (``explained_variance`` pre/post peak) and a saturated trust region
-(``clip_fraction`` median above 0.20, ``approx_kl``, KL-guard stops).
+(``clip_fraction`` median above 0.20, ``approx_kl``, KL-guard stops). A clip
+median above 0.20 is not evidence about the task.
 
-Read ``peak_frac`` first and select checkpoints by an eval sweep, not by the
-curve. The curve is ``episode_return_mean``; ``return_mean`` is discounted.
+The ``probe`` column (continuous runs, last ``probe_delta_vs_dn``) is
+A TRIPWIRE, NOT A SELECTION ROW: its SE dwarfs the between-checkpoint spread and
+it scores train scenarios. Select checkpoints on the paired evaluation, printed under each
+run when ``eval_md_eval.json`` exists. The curve is ``episode_return_mean``;
+``return_mean`` is discounted.
 
 Usage:
-    python scripts/analysis/run_health.py                    # all completed runs
-    python scripts/analysis/run_health.py --min-steps 300000
-    python scripts/analysis/run_health.py --run-glob 'runs/morganfield/*'
+    python scripts/analysis/run_health.py                    # all runs past --min-steps
+    python scripts/analysis/run_health.py --min-steps 0 --run-glob 'runs/morganfield/*'
     python scripts/analysis/run_health.py --mechanism        # pre/post-peak split
 """
 from __future__ import annotations
-
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import argparse
 import glob
 import json
 import os
-from typing import Dict, Optional
+from pathlib import Path
 
 import numpy as np
-
-from wds.paths import NETWORKS
-
-
-def resolve_bars(explicit: str = "") -> Dict[str, Optional[float]]:
-    """Live do-nothing bars, read from each network's current ``baselines_md``.
-
-    Bars are reward-generation specific, so never hard-code them. A network with
-    no baseline file gets ``None`` and its ">bar" column reads n/a.
-    """
-    bars, missing = {}, []
-    for net in sorted(NETWORKS):
-        p = Path("runs") / net / "baselines_md" / "baseline_results_md_full.json"
-        try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
-            bars[net] = float(doc["policies"]["do_nothing"]["return_mean_all"])
-        except Exception:                                    # noqa: BLE001
-            bars[net] = None
-            missing.append(net)
-    for kv in filter(None, explicit.split(",")):
-        k, v = kv.split("=")
-        bars[k.strip()] = float(v)
-        if k.strip() in missing:
-            missing.remove(k.strip())
-    if missing:
-        print(f"WARNING: no baseline for {', '.join(missing)} — bar unavailable, "
-              f"the '>bar' column reads n/a (pass --bars net=value to set one).")
-    return bars
-
 
 #: Above this, PPO is fighting its own trust region every update.
 HEALTHY_CLIP_MAX = 0.20
 
 
 def load_runs(run_glob: str, min_steps: int):
-    """Completed runs as ``(network, run_name, rows)``, newest metrics last."""
+    """Runs as ``(run_dir, update_rows, probe_rows)`` that reached ``min_steps``."""
     out = []
     for f in sorted(glob.glob(os.path.join(run_glob, "logs", "metrics.jsonl"))):
-        parts = f.replace("\\", "/").split("/")
         try:
-            net, run = parts[-4], parts[-3]
-            rows = [json.loads(l) for l in open(f, encoding="utf-8")]
+            rows = [json.loads(l) for l in open(f, encoding="utf-8") if l.strip()]
         except Exception:                                    # noqa: BLE001
             continue
-        # update rows only: the continuous trainer also logs probe-only rows
-        rows = [r for r in rows if "clip_fraction" in r]
-        if rows and rows[-1].get("env_step", 0) >= min_steps:
-            out.append((net, run, rows))
+        # the continuous trainer also logs probe-only rows between updates
+        upd = [r for r in rows if "clip_fraction" in r]
+        if upd and upd[-1].get("env_step", 0) >= min_steps:
+            out.append((Path(f).parents[1], upd, [r for r in rows if "probe_delta_vs_dn" in r]))
     return out
 
 
-def summarise(net, run, rows, bars):
+def paired_eval(run_dir: Path) -> dict | None:
+    """The eval-set paired delta vs do-nothing; a stress, train or mid-run
+    checkpoint eval answers a different question."""
+    ev = run_dir / "eval_md_eval.json"
+    if not ev.exists():
+        return None
+    paired = json.loads(ev.read_text(encoding="utf-8")).get("paired_vs_do_nothing") or {}
+    head = paired.get("clean") or paired
+    return head if head.get("n_paired") else None
+
+
+def summarise(run_dir, rows, probes):
     """One row of the health table."""
     g = lambda k: np.array([x.get(k, np.nan) for x in rows], dtype=float)
     ret, ent = g("episode_return_mean"), g("entropy_joint")
-    bar = bars.get(net)
-    pk = int(np.nanargmax(ret))
+    # no finished episode yet (a short or young run): peak at the last update
+    pk = int(np.nanargmax(ret)) if np.isfinite(ret).any() else len(rows) - 1
     stops = np.array([x.get("kl_early_stop_epoch", -1) for x in rows])
     return dict(
-        net=net, run=run, n=len(rows), bar=bar,
+        net=run_dir.parent.name, run=run_dir.name, n=len(rows),
         final=ret[-1], peak=ret[pk], peak_frac=pk / max(len(rows) - 1, 1),
         decay=ret[-1] - ret[pk],
-        rows_above=None if bar is None else int(np.nansum(ret > bar)),
         len_final=g("episode_length_mean")[-1],
         ent_peak=ent[pk], ent_final=ent[-1],
         clip_med=float(np.nanmedian(g("clip_fraction"))),
@@ -102,20 +80,41 @@ def summarise(net, run, rows, bars):
         value_std=float(np.nanmedian(g("value_std"))),
         kl_stop_pct=100.0 * float((stops >= 0).mean()),
         coverage=rows[-1].get("scenario_coverage", float("nan")),
+        probe_series=[(int(r["env_step"]), round(float(r["probe_delta_vs_dn"]), 2)) for r in probes],
+        eval=paired_eval(run_dir),
         peak_idx=pk,
     )
 
 
+def verdict(e: dict) -> str:
+    """The mean alone can call a tail-carried result a crossing; name which statistics agree."""
+    win, p = e.get("win_rate") or 0.0, e.get("sign_test_p")
+    robust_for = win > 0.5 and p is not None and p < 0.05
+    robust_against = win < 0.5 and p is not None and p < 0.05
+    if e["delta_ci_low"] > 0:
+        return ("CROSSED (mean and sign test agree)" if robust_for
+                else "crossed on the MEAN only, TAIL-CARRIED"
+                + (" -- sign test is AGAINST" if robust_against else ""))
+    return "not crossed" if e["delta_ci_high"] < 0 else "inconclusive (CI spans 0)"
+
+
 def print_table(recs):
-    print(f"{'run':34s} {'final':>8} {'peak':>8} {'@frac':>6} {'decay':>8} {'>bar':>8} "
-          f"{'lenF':>6} {'clipMed':>8} {'klMed':>7} {'klStop':>7} {'EV':>6} {'vStd':>7} {'cov':>5}")
+    print(f"{'run':34s} {'final':>8} {'peak':>8} {'@frac':>6} {'decay':>8} "
+          f"{'lenF':>6} {'clipMed':>8} {'klMed':>7} {'klStop':>7} {'EV':>6} {'vStd':>7} {'cov':>5} {'probe':>7}")
     for d in recs:
         flag = "  <-- clip" if d["clip_med"] > HEALTHY_CLIP_MAX else ""
-        above = "n/a" if d["rows_above"] is None else d["rows_above"]
+        probe = d["probe_series"][-1][1] if d["probe_series"] else float("nan")
         print(f"{d['run']:34s} {d['final']:8.1f} {d['peak']:8.1f} {d['peak_frac']:6.2f} "
-              f"{d['decay']:8.1f} {above:>4}/{d['n']:<3d} {d['len_final']:6.1f} "
+              f"{d['decay']:8.1f} {d['len_final']:6.1f} "
               f"{d['clip_med']:8.2f} {d['kl_med']:7.3f} {d['kl_stop_pct']:6.0f}% "
-              f"{d['ev_final']:6.2f} {d['value_std']:7.1f} {d['coverage']:5.2f}{flag}")
+              f"{d['ev_final']:6.2f} {d['value_std']:7.1f} {d['coverage']:5.2f} {probe:+7.2f}{flag}")
+        e = d["eval"]
+        if e:
+            p = e.get("sign_test_p")
+            print(f"{'':34s} EVAL n={e['n_paired']}  delta {e['delta_mean']:+.2f} "
+                  f"[{e['delta_ci_low']:+.2f}, {e['delta_ci_high']:+.2f}]  "
+                  f"med {e['delta_median']:+.2f}  win {e.get('win_rate') or 0.0:.0%}  "
+                  f"p={'n/a' if p is None else format(p, '.2g')}  -> {verdict(e)}")
 
 
 def print_mechanism(runs, recs):
@@ -123,15 +122,15 @@ def print_mechanism(runs, recs):
     print(f"\n{'run':34s} {'entropy pk->end':>18} {'klStop pre/post':>16} "
           f"{'clip pre/post':>14} {'EV pre/post':>13}")
     by = {r["run"]: r for r in recs}
-    for net, run, rows in runs:
-        d = by.get(run)
+    for run_dir, rows, _ in runs:
+        d = by.get(run_dir.name)
         if d is None or d["peak_idx"] >= len(rows) - 1:
             continue
         pre, post = rows[:d["peak_idx"] + 1], rows[d["peak_idx"] + 1:]
         m = lambda seg, k: float(np.nanmean([x.get(k, np.nan) for x in seg]))
         ks = lambda seg: 100.0 * np.mean([x.get("kl_early_stop_epoch", -1) >= 0 for x in seg])
         arrow = "UP" if d["ent_final"] > d["ent_peak"] else "  "
-        print(f"{run:34s} {d['ent_peak']:7.2f} ->{d['ent_final']:7.2f} {arrow} "
+        print(f"{d['run']:34s} {d['ent_peak']:7.2f} ->{d['ent_final']:7.2f} {arrow} "
               f"{ks(pre):6.0f}%/{ks(post):5.0f}% {m(pre,'clip_fraction'):6.2f}/{m(post,'clip_fraction'):6.2f} "
               f"{m(pre,'explained_variance'):6.2f}/{m(post,'explained_variance'):5.2f}")
 
@@ -143,21 +142,14 @@ def main(argv=None) -> int:
                     help="only audit runs that reached this many env steps")
     ap.add_argument("--mechanism", action="store_true",
                     help="also print the pre-peak vs post-peak split")
-    ap.add_argument("--bars", default="",
-                    help="net=value,... overriding the LIVE bars read from "
-                         "runs/<net>/baselines_md (bars are reward-generation specific)")
+    ap.add_argument("--json", default=None, help="also write the table rows here")
     args = ap.parse_args(argv)
-
-    bars = resolve_bars(args.bars)
-    print("bars in use: " + "   ".join(
-        f"{k} {'unavailable' if v is None else format(v, '+.1f')}" for k, v in sorted(bars.items())))
 
     runs = load_runs(args.run_glob, args.min_steps)
     if not runs:
         print(f"no runs matching {args.run_glob} reached {args.min_steps:,} steps")
         return 1
-    recs = sorted((summarise(n, r, rows, bars) for n, r, rows in runs),
-                  key=lambda d: (d["net"], d["run"]))
+    recs = sorted((summarise(*r) for r in runs), key=lambda d: (d["net"], d["run"]))
     print_table(recs)
     if args.mechanism:
         print_mechanism(runs, recs)
@@ -170,6 +162,9 @@ def main(argv=None) -> int:
     if decayed:
         print("A fixed step budget is the wrong stopping rule here — select "
               "checkpoints by eval sweep, not by the curve.")
+    if args.json:
+        Path(args.json).write_text(json.dumps(recs, indent=1, default=float), encoding="utf-8")
+        print(f"wrote {args.json}")
     return 0
 
 

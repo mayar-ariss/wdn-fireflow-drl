@@ -46,7 +46,6 @@ figures = [
 fr-train = "scripts.train_ppo:main"
 fr-eval = "scripts.eval_policy:main"
 fr-baselines = "scripts.eval_baselines:main"
-fr-preflight = "scripts.data.preflight_data:main"
 fr-generate-scenarios = "scripts.data.generate_scenarios:main"
 
 [tool.setuptools]
