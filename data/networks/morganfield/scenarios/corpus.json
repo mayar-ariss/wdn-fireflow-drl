@@ -1,5 +1,5 @@
 {
- "config_hash": "sha256:bc11af57fec3bb1ceb44d138a7ffcd364501abb9088f030719c5e0c2ebc52195",
+ "config_hash": "sha256:f45863b63fedbbc3d80d6deed0b96e201316ef5fdff7d62ae81f6561d45e0ee5",
  "generated_with": {
   "numpy": "2.5.5",
   "python": "3.13.18",
@@ -7,15 +7,15 @@
  },
  "splits": {
   "eval": {
-   "corpus_hash": "sha256:9037432de2eb58bf766445ccc306d789b1e23cf3991bb7b0472b7798344202a5",
+   "corpus_hash": "sha256:8a6738d4bbbe4557d5e14021c7d37348bfce26921290894e90ef83f767c8b775",
    "n": 300
   },
   "stress": {
-   "corpus_hash": "sha256:b98bf88ee0a1064194aab7e8d3d7e901e960252bdc264bd5d231c10be9b11907",
+   "corpus_hash": "sha256:6fde59127d2c85d8450c33e2fa26370986f55ad83faa607723a8ad5aaec77f37",
    "n": 50
   },
   "train": {
-   "corpus_hash": "sha256:5aa6505ad9f5706e39136f9776b629180d7641d101c9d1ee378f6179f74392fd",
+   "corpus_hash": "sha256:461efd157517c63a2ddd427b372f00367a564c1eafe0b3de131c076f9b34f117",
    "n": 5000
   }
  }

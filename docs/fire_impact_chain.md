@@ -7,9 +7,9 @@ the circular front, whose generator and corpus were removed on 2026-12-07 (in gi
 python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml
 ```
 
-That writes the corpus, `data/networks/morganfield/scenarios/`, byte for byte, at about 4.5 s of CPU per scenario
-(eval and stress in 7 min on 8 cores, train in about 50 min). **The shipped corpus is still the single-fuel ellipse's**
-(generated before 2026-12-09, when the landscape replaced it): regenerate it, then every file stamped with its hash.
+That writes the corpus, `data/networks/morganfield/scenarios/`, byte for byte, at about 4 s of CPU per scenario
+(on 6 workers of a laptop, eval and stress in 8.5 min, train in 2 h). The shipped corpus is the landscape's,
+regenerated on 2026-12-10; every file stamped with the old corpus's hash (labels, bars) must be recomputed.
 Code: `wds/fire/` (`fuel_models.py`, `surface.py`, `landscape.py`, `chain.py`); the env side is
 `EpanetControlEnv._apply_impacts`. Every parameter is in `fire.chain` of `data/networks/morganfield/scenario_config.yaml`,
 marked SOURCED or ASSUMPTION. The landscape is `data/networks/morganfield/landscape/`, written by
@@ -87,10 +87,13 @@ and resets restore emitters before `ENinitH`.
 
 ## The Morganfield corpus (median [p10-p90])
 
-Landscape hazard, eval and stress splits generated from the current config (not shipped yet):
+The shipped corpus, landscape hazard:
 
 | Split, tier (n) | Burned ha | Buildings burned | Junctions reached | Fire sites | Services lost | Leak if all open, L/s at 40 m | Any pump out |
 |---|---|---|---|---|---|---|---|
+| train 1 (2509) | 2.1 [0.16-12] | 0 [0-19] | 2 [1-6] | 2 [1-6] | 0 [0-6] | 0 [0-15] | 2 % |
+| train 2 (1776) | 141 [15-613] | 12 [0-120] | 4 [1-29] | 3 [1-17] | 3 [0-47] | 7.4 [0-115] | 9 % |
+| train 3 (715) | 1,409 [236-4,094] | 78 [7.4-519] | 7 [1-88] | 5 [1-27] | 10 [0-175] | 25 [0-431] | 19 % |
 | eval 1 (166) | 1.9 [0.16-13] | 0 [0-26] | 2 [1-7] | 2 [1-7] | 0 [0-9] | 0 [0-22] | 5 % |
 | eval 2 (87) | 172 [18-626] | 18 [0.6-150] | 6 [1-33] | 5 [1-17] | 6 [0-61] | 15 [0-150] | 13 % |
 | eval 3 (47) | 1,392 [225-4,094] | 90 [5.6-398] | 10 [1-77] | 7 [1-26] | 6 [0-144] | 15 [0-353] | 19 % |
@@ -102,20 +105,11 @@ the ellipse's do: median 208 m from the nearest junction (ellipse 181 m), 90th p
 in LANDFIRE's NB1 town. Fires collapse the network less often than under the ellipse because they burn the real
 ground: soybean fields slow them, wheat, roads, water and town without fuel stop them, a building catches from the
 front one time in ten, and the wind turns. Some stress fires reach the landscape's edge (box + 2 km), so their
-burned area is a lower bound. Eval and stress generate in 15 min on 6 workers.
+burned area is a lower bound.
 
-The shipped train corpus, single-fuel ellipse (for comparison until it is regenerated):
-
-| Tier (n) | Head ROS m/h | Flame m | Junctions reached | Fire sites | Services lost | Leak if all open, L/s at 40 m | Any pump out | Ignitions drawn |
-|---|---|---|---|---|---|---|---|---|
-| 1 (2509) | 38 [19-66] | 0.3 | 2 [1-5] | 2 [1-5] | 0 [0-2] | 0 [0-5] | 3 % | 12 |
-| 2 (1776) | 678 [388-950] | 1.4 | 10 [1-91] | 7 [1-25] | 9 [0-64] | 22 [0-157] | 23 % | 2 |
-| 3 (715) | 2559 [290-3226] | 2.6 | 33 [1-192] | 10 [1-29] | 21 [1-145] | 52 [2-356] | 39 % | 2 |
-
-For scale, total base demand is 87.9 L/s (84.3 L/s at the 259 consumer junctions). 5 train scenarios are
-volume-limited (`scenario_severity.json`). On the ellipse corpus do-nothing collapsed on 99 of 300 eval scenarios
-(tier 1 / 2 / 3: 14 / 54 / 62 %) and 34 of 50 stress scenarios. The rest of this section and Sensitivity were measured
-on the ellipse corpus.
+For scale, total base demand is 87.9 L/s (84.3 L/s at the 259 consumer junctions). 1 train and 2 stress scenarios
+are volume-limited (`scenario_severity.json`), against 5 train, 1 eval and 2 stress on the ellipse corpus. What
+drives collapse and Sensitivity, below, were measured on the ellipse corpus.
 
 ## What drives collapse
 

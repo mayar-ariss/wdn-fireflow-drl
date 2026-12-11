@@ -17,6 +17,8 @@
 > fire runs on 40 m pixels of it with LANDFIRE terrain; every building footprint is a node, spreading building to
 > building by Hamada pair by pair (§11). §10's district means are gone.
 >
+> **2026-12-10.** The shipped corpus is now §12's, all three splits regenerated.
+>
 > **2026-12-09, latest.** Scars were still ellipses across farmland. Each field now burns as its crop leaves it (USDA
 > Cropland Data Layer), and the wind changes every hour, following a real fire-season record at Evansville (§12).
 
@@ -384,7 +386,7 @@ per fuel model and moisture, the rest on arrays. The graph's layout is packed on
 in its seconds; identical hours are built once. A training scenario, 2-8 h of growth, takes 1-4 s and about
 1 GB; a stress scenario, up to 16 h, up to 1.5 GB. The corpus is generated once; training reads it.
 
-**Results, eval and stress regenerated** (not shipped; `docs/fire_impact_chain.md` has the table): burned area by
+**Results** (shipped 2026-12-10; `docs/fire_impact_chain.md` has the table): eval's burned area by
 midnight, median, tier 1 / 2 / 3 1.9 / 172 / 1,392 ha, stress 5,416, against 1.8 / 352 / 3,053 and 6,578 under §11's
 steady wind and uniform cropland; do-nothing collapses on 69 of 300 eval scenarios (tier 1 / 2 / 3: 8 / 39 / 47 %)
 and 27 of 50 stress. An ignition took at most 6 draws (90th percentile 2).
