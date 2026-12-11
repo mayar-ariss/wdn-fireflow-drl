@@ -86,8 +86,8 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
   0.35 / 0.15) and is the day's fire-danger class (moisture D3L3 / D2L2 / D1L1, 20-ft wind 1-4 / 4-8 / 8-12 m/s), not
   a size. The ignition is uniform in the consumer box + 2 km, town included, among the pixels whose fire reaches a
   junction in time (the ellipse's conditioning: one reverse run at each step's fastest hour, then a forward check).
-- The shipped corpus is still the single-fuel ellipse's (before 2026-12-09). Regenerate it (train on the MIT server),
-  then baselines, labels and bars. On the landscape, do-nothing collapses on 23 % of eval (69 of 300), against 33 %.
+- The shipped corpus is the landscape's (2026-12-10). Labels and bars from the ellipse corpus are stale: recompute
+  them (train on the MIT server). On the landscape, do-nothing collapses on 23 % of eval (69 of 300), against 33 %.
 - Exposure and damage: a junction serves its base-demand share of the system's 2,221 connections (EPA SDWIS,
   KY1130293); its services lie along the nearer half of each pipe it ends (demand is allocated by length); each is lost when the building with the nearest centroid within 30 m burns, or, with no building that near, with `structure_loss_prob` (0.1, unsourced) when the front reaches its spot. A lost
   service is a meter-limited emitter (20 gpm at 15 psi) until isolated and stops consuming domestic demand. Pumps lose
@@ -106,11 +106,11 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
   hashes tell corpora apart.
 - Corpus `data/networks/morganfield/scenarios/{train,eval,stress}/`: 5000 / 300 / 50, seed 42 (split offsets
   0 / 10000 / 20000), 288 five-minute steps. It reproduces byte for byte with
-  `python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml` (about 20 s, any
-  worker count). The stress split replaces `fire` keys through `generation.stress_overrides` (top danger class,
+  `python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml` (2 h on 6 laptop
+  workers; the bytes do not depend on the worker count). The stress split replaces `fire` keys through `generation.stress_overrides` (top danger class,
   12-16 m/s wind, 8-16 h of growth; damage and response stay at their training values). Do-nothing (`eval_baselines.py`
-  on `h1_bar`) collapses on 99 of 300 eval and 34 of 50 stress scenarios. One-at-a-time sensitivity
-  (`scripts/validation/scenario_sensitivity.py`, `docs/fire_impact_chain.md`): the fuel mix moves collapse 11-37 %,
+  on `h1_bar`) collapses on 69 of 300 eval and 27 of 50 stress scenarios (99 and 34 on the ellipse). One-at-a-time sensitivity,
+  on the ellipse corpus (`scripts/validation/scenario_sensitivity.py`, `docs/fire_impact_chain.md`): the fuel mix moves collapse 11-37 %,
   growth duration 22-37 %, site hours and engine count about ±4 points, the damage parameters at most 1.5; a
   de-powered pump station collapses every do-nothing episode within 3 h. A 14 m PDA threshold instead of 25 m adds 6
   eval collapses and raises fire delivery from 0.943 to 0.956.
@@ -118,7 +118,7 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
   `corpus.json` (config hash, library versions, split hashes); readers refuse a severity or `scenario_labels.json` of
   another corpus (`wds.scenarios.library.load_stamped`). Severity holds `peak_draw_lps` (from the per-step profile,
   never the metadata plateau or `t_end_step`) and `conveyance_limited`, a volume certificate (fire + base demand over
-  the burn window against usable storage + source supply, no hydraulic solve, margin 1.0). 5 train, 1 eval and 2
+  the burn window against usable storage + source supply, no hydraulic solve, margin 1.0). 1 train, 0 eval and 2
   stress scenarios are conveyance-limited; elsewhere a collapse fails on head, not volume; and since the env terminates on negative pressure,
   never on unmet fire demand, unservable is not unsurvivable.
 - Never label infeasibility with an "open every valve, pumps at max" posture (opening raises friction through shared

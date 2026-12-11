@@ -99,13 +99,12 @@ certificate per scenario, stamped with the split's `corpus_hash`), plus `corpus.
 hash, library versions, split hashes). Training and evaluation refuse a severity or label
 file computed from another corpus. The stress
 split is a worse fire day than any in training (`generation.stress_overrides`: top danger
-class, 12-16 m/s wind, 8-16 h of growth); do-nothing collapses on 34 of its 50 scenarios
-against 99 of the 300 eval ones. `docs/fire_impact_chain.md` brackets every assumption's
+class, 12-16 m/s wind, 8-16 h of growth); do-nothing collapses on 27 of its 50 scenarios
+against 69 of the 300 eval ones. `docs/fire_impact_chain.md` brackets every assumption's
 effect on that rate (`scripts/validation/scenario_sensitivity.py`).
 The hazard is a minimum-travel-time fire on 40 m pixels of land cover, fuels, crops and terrain,
 under hourly wind from a real fire-season record, with every building footprint a node, building to building by Hamada (`wds/fire/landscape.py`); `docs/fire_spread_model.md` plans the next engine.
-The shipped corpus and the counts above predate it (single-fuel ellipse): regenerate the
-corpus before training.
+The shipped corpus is this hazard's (2026-12-10); the sensitivity runs predate it.
 
 ## Environment, actions and reward
 
