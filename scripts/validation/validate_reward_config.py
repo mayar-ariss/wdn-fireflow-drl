@@ -11,20 +11,12 @@ Exit codes:
 
 from __future__ import annotations
 
-
-# --- repo-root bootstrap -------------------------------------------------
-# Pin this repo's root first so a pip-installed checkout cannot shadow scripts/wds/rl.
-import sys as _sys
-from pathlib import Path as _Path
-
-_REPO_ROOT = str(_Path(__file__).resolve().parents[2])
-if _REPO_ROOT not in _sys.path:
-    _sys.path.insert(0, _REPO_ROOT)
-# -------------------------------------------------------------------------
-
-import argparse
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root first on sys.path
+
+import argparse
 from typing import List
 
 from scripts.common import load_config

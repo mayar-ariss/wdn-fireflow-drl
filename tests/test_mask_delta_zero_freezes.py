@@ -7,13 +7,10 @@ constraint and leave every pump head fully open.
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 
 def test_delta_zero_freezes_pumps():
     cat_path = Path("data/networks/morganfield/specs/multi_discrete/action_catalog_md.json")
-    if not cat_path.exists():
-        pytest.skip("morganfield MD catalog not generated")
     from wds.envs.catalog import (
         ACTUATOR_TYPE_PUMP,
         MultiDiscreteActionCatalog,

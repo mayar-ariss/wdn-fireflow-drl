@@ -16,10 +16,12 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 from wds.scenarios.scenario_spec import ScenarioSpec, coerce_scenario
-from wds.envs.obs_utils import segment_bounds
 from wds.envs.epanet_scenario import ScenarioMixin
 from wds.envs.epanet_scoring import ScoringMixin
 from wds.envs.epanet_toolkit import ToolkitMixin
+
+#: PRV setpoint range (m) the valve_settings segment is normalised against.
+_PRV_OBS_RANGE = (10.0, 80.0)
 
 
 # --------------- observation normalization helpers ---------------
@@ -37,12 +39,9 @@ def _normalize_linear_obs(
     return np.clip(out, -1.0, 1.0).astype(np.float32)
 
 
-def _segment_meta(obs_map: dict, name: str) -> dict:
-    """Return the *meta* dict for observation segment *name*."""
-    for seg in obs_map.get("segments", []):
-        if isinstance(seg, dict) and seg.get("name") == name:
-            return seg.get("meta", {})
-    return {}
+def _segment(obs_map: dict, name: str) -> dict:
+    """The ``observation_map`` entry of segment *name*, or {} when absent."""
+    return next((s for s in obs_map.get("segments", []) if s.get("name") == name), {})
 
 
 class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
@@ -64,9 +63,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         customer_junctions_path: str | None = None,
         # Flat service-pressure floor for all customer junctions (AWWA's minimum is 14 m).
         service_pressure_min_m: float = 25.0,   # band is [25, 55]; every shipped config sets it
-        pressure_clip_lo: float = -100.0,
-        pressure_clip_hi: float = 200.0,
-        pressure_hard_invalid_abs: float = 1.0e5,
         terminate_below_m: float | None = None,
         step_penalty_clip: float = 30.0,
         absorbing_charge_per_step: float | None = None,
@@ -77,7 +73,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         hinge_weight_floor_lps: float = 0.01,
         # True: a solver failure is a truncation (bootstrapped, no charge), not a death.
         # Needs a bootstrapping trainer, or crashing the solver scores 0 and beats
-        # surviving; train_ppo_cont.py refuses it without ``ppo.bootstrap_truncation``.
+        # surviving; the trainers refuse it without ``ppo.bootstrap_truncation``.
         solver_failure_is_truncation: bool = False,
         # Solve the final control step instead of re-scoring the previous state.
         # env_hinge.yaml sets True; ``reward_fingerprint`` stamps it.
@@ -95,8 +91,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         pda_required_pressure: float = 25.0,    # m - matches the band floor; below it delivery is curtailed
         pda_minimum_pressure: float = 0.1,      # m - zero delivery below this
         pda_pressure_exponent: float = 0.5,     # orifice relationship (Todini 2003)
-        # === PRV observation normalization range ===
-        prv_obs_range: tuple[float, float] | None = None,
     ):
         self._repo_root = Path(__file__).resolve().parents[2]
         # a falsy inp_path is kept as-is: reset raises a ValueError naming the fix
@@ -107,9 +101,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
 
         self.service_pressure_min_m = float(service_pressure_min_m)
         self._per_junction_thresholds: np.ndarray | None = None
-        self.pressure_clip_lo = float(pressure_clip_lo)
-        self.pressure_clip_hi = float(pressure_clip_hi)
-        self.pressure_hard_invalid_abs = float(pressure_hard_invalid_abs)
         self.terminate_below_m = (
             float(terminate_below_m) if terminate_below_m is not None else None
         )
@@ -151,9 +142,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         self.pda_minimum_pressure = float(pda_minimum_pressure)    # Zero delivery below this
         self.pda_pressure_exponent = float(pda_pressure_exponent)  # Orifice exponent (Todini 2003: 0.5)
 
-        # === PRV observation normalization ===
-        self.prv_obs_range: tuple[float, float] = prv_obs_range or (10.0, 80.0)
-
         # Fire-active flag for downstream consumers (avoids recomputation)
         self.fire_active = False
 
@@ -191,7 +179,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         self._valve_ids: List[str] = []
 
         # Fire metrics
-        self._fire_min_pressure_m: float = 0.0  # Set when per-junction thresholds loaded
         self.fire_req_total_lps: float = 0.0
         self.fire_delivery_ratio: float = 0.0
         self.fire_pressure_min_m: float = 0.0
@@ -204,11 +191,11 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         # Cached demand pattern multipliers: shape (n_junctions, n_timesteps)
         # Used to compensate fire demand injection so fire is absolute, not pattern-scaled
         self._junction_pattern_mults: np.ndarray | None = None
+        # [OPTIONS] DEMAND MULTIPLIER; _write_modified_inp reads it from the .inp
+        self._demand_multiplier = 1.0
 
         # Pressure guard state (set per read)
         self._reset_pressure_guard()
-
-        self._valve_type_by_id: Dict[str, str] = {}
 
         if customer_junctions_path is None:
             raise ValueError(
@@ -220,22 +207,13 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         self._terminate_junction_idx: np.ndarray | None = None
         self._infra_node_ids: set = set()
 
-        # Optional injected by training script env factory
-        # self.observation_map = ...
-        # self.action_meta = ...
-        # self.rate_limit_config = ...
+        # WDSEnv injects self.observation_map
 
     # ---------------- public API ----------------
 
-    def set_scenario(self, spec: ScenarioSpec | Dict[str, Any]) -> None:
-        self._current = coerce_scenario(spec)
-
-    def get_scenario(self) -> ScenarioSpec | None:
-        return self._current
-
     def reset_with_scenario(self, spec: ScenarioSpec | Dict[str, Any]):
-        self.set_scenario(spec)
-        return self.reset(seed=self._current.seed if self._current else None)
+        self._current = coerce_scenario(spec)
+        return self.reset(seed=self._current.seed)
 
     def reset(self, seed: int | None = None):
         if self._current is None:
@@ -280,7 +258,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         if not _fast:
             self._base_demands_m3s = None
             self._junction_index = {}
-        self._demand_multiplier = float(getattr(self, "_demand_multiplier", 1.0))
         self._customer_idx = None
         self._terminate_junction_idx = None
         self._prev_tank_levels = None  # For observation delta segment
@@ -347,17 +324,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         # Score the t = 0 solve, without charging a reward: eval_baselines.record_step_metrics
         # consumes the reset info as a real step, so defaults would misreport it.
         if pressures.size and self._customer_idx is not None and self._customer_idx.size:
-            _svc = self._compute_service_metrics(pressures)
-            _cust = pressures[self._customer_idx]
-            _above = float((_cust > float(self.service_pressure_max_m)).mean()) if _cust.size else 0.0
-            self.band_fraction = max(0.0, 1.0 - float(_svc["service_violation_frac"]) - _above)
-            self.band_deficit_m = self._demand_weighted_deficit(pressures)
-            _tl = self._read_tank_levels()
-            if _tl is not None and np.asarray(_tl).size:
-                _tf = self._compute_tank_level_fracs(_tl)
-                if _tf is not None and _tf.size:
-                    self.tank_min_level_frac = float(_tf.min())
-            self.fire_active = bool(self._fire_request_by_junction(0))
+            self._compute_reward_from_pressures(pressures)
         info = self._build_info(obs_pressures=pressures)
         return obs, info
 
@@ -483,10 +450,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
             info["episode_step"] = int(self._step)
         return obs, reward, done, info
 
-    # Valve SETTING depends on type: PRV/PSV/PBV carry a pressure, TCV a loss
-    # coefficient K, FCV a flow. The shipped network has only PRVs.
-    _VALVE_SETTING_PRESSURE = frozenset({"PRV", "PSV", "PBV"})
-
     def close(self) -> None:
         """Release the toolkit and remove this env's temp workdir (gym API)."""
         self._close_toolkit()
@@ -516,7 +479,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
           4. time_features         [304:306]   sin/cos of the hour
           5. pump_speeds           [306:311]   relative speed
           6. pump_status           [311:316]   binary 0/1
-          7. valve_settings        [316:323]   per-type normalised
+          7. valve_settings        [316:323]   PRV setpoint, normalised
           8. valve_status          [323:330]   binary 0/1
           9. junction_fire_request [330:628]   L/s
 
@@ -537,11 +500,11 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
 
         def put(name: str, values: np.ndarray | None) -> None:
             """Copy *values* raw into segment *name*, truncated to its length."""
-            bounds = segment_bounds(obs_map, name)
-            if bounds is None or values is None:
+            seg = _segment(obs_map, name)
+            if not seg or values is None:
                 return
-            start, length = bounds
-            take = min(int(length), values.shape[0])
+            start = int(seg["start"])
+            take = min(int(seg["length"]), values.shape[0])
             obs[start : start + take] = values[:take]
 
         # -- 1. junction_service ------------------------------------------------
@@ -559,66 +522,27 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
             put("tank_level_deltas", deltas)
 
         # -- 4. time_features ---------------------------------------------------
-        bounds = segment_bounds(obs_map, "time_features")
-        if bounds:
-            start, length = bounds
-            t_hours = self._step * self.dt_minutes / 60.0
-            angle = 2.0 * np.pi * t_hours / 24.0
-            obs[start] = np.float32(np.sin(angle))
-            if length > 1:
-                obs[start + 1] = np.float32(np.cos(angle))
+        angle = 2.0 * np.pi * (self._step * self.dt_minutes / 60.0) / 24.0
+        put("time_features", np.array([np.sin(angle), np.cos(angle)]))
 
         # -- 5. pump_speeds -----------------------------------------------------
         put("pump_speeds", pump_speeds)
 
         # -- 6. pump_status (binary) --------------------------------------------
-        bounds = segment_bounds(obs_map, "pump_status")
-        if bounds and self._pump_ids:
-            start, length = bounds
-            status = self._read_link_status(self._pump_ids)
-            take = min(int(length), status.shape[0])
-            obs[start : start + take] = status[:take]
+        put("pump_status", self._read_link_status(self._pump_ids))
 
-        # -- 7. valve_settings (per-type normalization) -------------------------
-        bounds = segment_bounds(obs_map, "valve_settings")
-        if bounds and valve_settings.size > 0:
-            start, length = bounds
-            take = min(int(length), valve_settings.shape[0])
-            norm_vs = np.zeros(take, dtype=np.float32)
-            for vi in range(take):
-                raw = float(valve_settings[vi])
-                vid = self._valve_ids[vi] if vi < len(self._valve_ids) else ""
-                vtype = self._valve_type_by_id.get(vid, "").upper()
-                if vtype == "PRV":
-                    lo, hi = self.prv_obs_range
-                    norm_vs[vi] = _normalize_linear_obs(
-                        np.float32(raw), lo, hi
-                    )
-                else:
-                    norm_vs[vi] = np.float32(raw)
-            obs[start : start + take] = norm_vs
+        # -- 7. valve_settings (_valve_ids holds PRVs only) ---------------------
+        put("valve_settings", _normalize_linear_obs(valve_settings, *_PRV_OBS_RANGE))
 
         # -- 8. valve_status (binary) -------------------------------------------
-        bounds = segment_bounds(obs_map, "valve_status")
-        if bounds and self._valve_ids:
-            start, length = bounds
-            status = self._read_link_status(self._valve_ids)
-            take = min(int(length), status.shape[0])
-            obs[start : start + take] = status[:take]
+        put("valve_status", self._read_link_status(self._valve_ids))
 
         # -- 9. junction_fire_request -------------------------------------------
-        bounds = segment_bounds(obs_map, "junction_fire_request")
-        if bounds:
-            start, length = bounds
-            fire_vals = np.zeros((length,), dtype=np.float32)
-            ids = _segment_meta(obs_map, "junction_fire_request").get("ids")
-            if not isinstance(ids, list) or not ids:
-                ids = obs_map.get("id_lists", {}).get("junction_ids", [])
-            if ids:
-                take = min(len(ids), int(length))
-                for i in range(take):
-                    fire_vals[i] = float(fire_by_j.get(str(ids[i]), 0.0))
-            obs[start : start + length] = fire_vals
+        ids = _segment(obs_map, "junction_fire_request").get("meta", {}).get("ids")
+        if not isinstance(ids, list) or not ids:
+            ids = obs_map.get("id_lists", {}).get("junction_ids", [])
+        put("junction_fire_request",
+            np.array([fire_by_j.get(str(j), 0.0) for j in ids], dtype=np.float32))
 
         # -- update prev tank levels for next step's delta ----------------------
         # _prev_tank_levels is used only here; reward/info paths never consume it.

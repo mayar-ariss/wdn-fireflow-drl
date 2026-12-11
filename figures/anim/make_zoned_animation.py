@@ -32,14 +32,10 @@ Run::
 """
 from __future__ import annotations
 
-# --- repo-root bootstrap -------------------------------------------------
-import sys as _sys
-from pathlib import Path as _Path
+import sys
+from pathlib import Path
 
-_REPO_ROOT = str(_Path(__file__).resolve().parents[2])
-if _REPO_ROOT not in _sys.path:
-    _sys.path.insert(0, _REPO_ROOT)
-# -------------------------------------------------------------------------
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root first on sys.path
 
 import argparse
 import warnings
@@ -55,13 +51,13 @@ from matplotlib.animation import FuncAnimation, PillowWriter
 from matplotlib.collections import LineCollection
 from matplotlib.colors import Normalize
 
+from figures.common import TANK_H_FRAC, TANK_W_FRAC, capsule_marker
+from wds.paths import ROOT
+
 STATUS_CLOSED, STATUS_OPEN, STATUS_ACTIVE = 0, 1, 2
 
 # Glyph area range: no junction marker reaches it, so glyphs stand off the viridis nodes.
 S_MIN, S_MAX = 60.0, 340.0
-
-TANK_W_FRAC, TANK_H_FRAC = 0.021, 0.036
-"""Tank capsule width and height, as a fraction of the map's x-extent."""
 
 GLYPH_EDGE, GLYPH_EDGE_LW = "0.35", 0.5
 """Neutral outline, identical on every device and every frame. The edge deliberately
@@ -70,9 +66,6 @@ carries NO information: the regime lives in the fill (see the module docstring).
 VALVE_GLYPH_SCALE = 1.6
 """The bowtie encloses less ink than the pump body at equal ``s``; Fig. S4 applies
 the same 1.6x so the two classes read at comparable weight."""
-
-DUAL_ROLE_OFFSET = 0.18
-"""Fraction of pipe length each icon is pushed along a host that carries both."""
 
 NODE_CMAP = "viridis"
 """Sequential on purpose — see the module docstring. Same choice, for the same
@@ -105,14 +98,6 @@ def _capsule(x, y, w, h, n=24):
     return np.vstack((top, bot))
 
 
-def _capsule_marker():
-    """The capsule as a unit-box marker Path, for the legend."""
-    from matplotlib.path import Path
-
-    v = _capsule(0.0, 0.0, 2.0 * TANK_W_FRAC / TANK_H_FRAC, 2.0)
-    return Path(v / 2.0, closed=True)
-
-
 def _regulating(kind, status):
     """Is the device exercising its authority at this step?
 
@@ -142,7 +127,7 @@ def collect(network: str):
 
     from scripts.eps import DAY_STEPS, pressures, real_junctions, run
 
-    d = _Path(_REPO_ROOT) / "data" / "networks" / network
+    d = ROOT / "data" / "networks" / network
     model = d / f"{network}.inp"
     if not model.exists():
         raise SystemExit(f"no shipped model for {network} — {model} does not exist")
@@ -153,7 +138,6 @@ def collect(network: str):
     res = run(wn, hours=24.0)
 
     rj = real_junctions(wn)
-    n_all = res.node["pressure"].shape[0]
     # t=0 is the defined initial state: the .inp sets ``init_level = max_level``.
     sl = slice(0, DAY_STEPS + 1)
     P = pressures(res, rj)[sl]                            # (steps, nodes)
@@ -199,13 +183,10 @@ def collect(network: str):
         level = _series(res, "node", "pressure", t)
         level = level[sl] if level is not None else np.full(P.shape[0], np.nan)
         lo, hi = float(T.min_level), float(T.max_level)
-        area = np.pi * (float(T.diameter) / 2.0) ** 2
         tanks.append({
             "id": t,
             "xy": (float(c[0]), float(c[1])),
             "fill": np.clip((level - lo) / max(hi - lo, 1e-9), 0.0, 1.0),
-            "volume_m3": level * area,
-            "usable_m3": (hi - lo) * area,
         })
 
     # demand
@@ -235,22 +216,17 @@ def collect(network: str):
         acts.append({
             "id": e["id"],
             "kind": e["type"],
-            "role": e.get("role", "zone"),
-            "host": e.get("host_pipe", ""),
             "xy": ((cu[0] + cv[0]) / 2.0, (cu[1] + cv[1]) / 2.0),
             "ends": (tuple(cu), tuple(cv)),
             "activation": act,
             "status": status,
             "flow": flow,
-            "setting": (float(e.get("lift_m", 0.0)) if e["type"] == "pump"
-                        else float(e.get("initial_setting_m", 0.0))),
         })
 
     return {"network": network, "rj": rj, "P": P, "C": C, "segs": segs,
             "resv": np.array(resv, dtype=float) if resv else np.zeros((0, 2)),
             "tanks": tanks,
-            "total": total, "acts": acts, "floor": floor, "cap": cap,
-            "wn": wn}
+            "total": total, "acts": acts, "floor": floor, "cap": cap}
 
 
 def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
@@ -391,20 +367,6 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
     duty = np.array([float(np.nanmax(np.abs(a["flow"]))) if len(a["flow"]) else 0.0
                      for a in acts])
 
-    # A pump and valve on one host pipe would stack at its midpoint, so push them apart.
-    if act_xy is not None and len(acts):
-        by_host = {}
-        for i, a in enumerate(acts):
-            by_host.setdefault(a.get("host") or a["id"], []).append(i)
-        for host, idx in by_host.items():
-            kinds = {acts[i]["kind"] for i in idx}
-            if len(idx) < 2 or len(kinds) < 2:
-                continue
-            for i in idx:
-                vec = act_ends[i, 1] - act_ends[i, 0]
-                sign = -1.0 if acts[i]["kind"] == "pump" else 1.0
-                act_xy[i] = act_xy[i] + sign * DUAL_ROLE_OFFSET * vec
-
     glyphs, gidx = {}, {}
     # Valve under pump, as in Fig. S4: on a shared host the pump should read first.
     if act_xy is not None and len(valve_i):
@@ -449,7 +411,7 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
         Line2D([], [], ls="none", marker=icon_marker("TCV.svg"),
                mfc=glyph_rgba(VALVE_COLOR, [0.0])[0], mec=GLYPH_EDGE,
                mew=GLYPH_EDGE_LW, ms=11, label="not regulating"),
-        *([Line2D([], [], ls="none", marker=_capsule_marker(), mfc="none",
+        *([Line2D([], [], ls="none", marker=capsule_marker(), mfc="none",
                   mec="k", mew=0.9, ms=10, label="tank (fill = storage)")]
           if len(tank_xy) else []),
     ], loc="upper right", fontsize=7, frameon=True, framealpha=0.9,
@@ -631,7 +593,7 @@ def main() -> int:
                     help="fetch a satellite basemap (needs network access)")
     args = ap.parse_args()
 
-    outdir = _Path(_REPO_ROOT) / "figures" / "anim"
+    outdir = ROOT / "figures" / "anim"
     for name in (args.network or sorted(NETWORKS)):
         print(f"[{name}] simulating…")
         data = collect(name)
@@ -639,7 +601,7 @@ def main() -> int:
         n = animate(data, out, stride=args.stride, fps=args.fps,
                     basemap=args.basemap, dpi=args.dpi)
         size = out.stat().st_size / 1e6
-        print(f"[{name}] wrote {out.relative_to(_Path(_REPO_ROOT))} "
+        print(f"[{name}] wrote {out.relative_to(ROOT)} "
               f"({n} frames, {size:.1f} MB, "
               f"{len(data['rj'])} junctions, {len(data['acts'])} actuators)")
     return 0

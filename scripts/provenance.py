@@ -86,7 +86,8 @@ def graph_spec_hash(spec_dir: Path | str) -> str | None:
 
 
 def customer_set_hash(env_cfg: Dict[str, Any]) -> str | None:
-    """Content hash of the junction set the reward is scored on, or None.
+    """Content hash of the junction set the reward is scored on; None when the
+    config names no file. A named file that cannot be read raises.
 
     The scored set is part of the reward, so it is hashed by content, not path.
     """
@@ -98,10 +99,7 @@ def customer_set_hash(env_cfg: Dict[str, Any]) -> str | None:
     path = Path(p)
     if not path.is_absolute():
         path = _ROOT / path
-    try:
-        ids = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:                                            # noqa: BLE001
-        return None
+    ids = json.loads(path.read_text(encoding="utf-8"))
     if isinstance(ids, dict):
         ids = ids.get("junction_ids") or ids.get("customer_junctions") or []
     return hashlib.sha256(json.dumps(sorted(map(str, ids))).encode()).hexdigest()[:16]
@@ -143,15 +141,14 @@ def design_fingerprint(env_cfg: Dict[str, Any]) -> str:
 
 
 def training_provenance(cfg: Dict[str, Any],
-                        scenario_hashes: Dict[str, str] | None = None,
-                        compute_hashes: bool = False) -> Dict[str, Any]:
+                        scenario_hashes: Dict[str, str] | None = None) -> Dict[str, Any]:
     """The design and corpus a training run was fed, for ``run_spec.contracts``.
 
     ``train_hash`` sees only path strings, so a model or corpus rewritten in place
     leaves the run skip-eligible. This is a stamp, not a gate (gating would
     invalidate every run directory at once); :func:`provenance_drift` reports
-    the mismatch. Trainers pass their ``<split>_scenarios_hash``; this adds the
-    design fingerprint and the paths, and ``compute_hashes`` hashes each corpus.
+    the mismatch. Callers pass the corpus hashes they computed; this adds the
+    design fingerprint and the paths.
     """
     env = (cfg or {}).get("env", {}) or {}
     out: Dict[str, Any] = {
@@ -164,17 +161,6 @@ def training_provenance(cfg: Dict[str, Any],
         except Exception:                                       # noqa: BLE001
             # A split with no corpus (often `stress`) is normal.
             pass
-    if compute_hashes:
-        # For the comparison side; ~2 s for a 5000-scenario train split.
-        from wds.scenarios.library import load_scenarios, scenario_list_hash
-        for split in ("train", "eval", "stress"):
-            p = out.get(f"{split}_scenarios_path")
-            if not p:
-                continue
-            try:
-                out[f"{split}_corpus_hash"] = scenario_list_hash(load_scenarios(Path(p)))
-            except Exception:                                   # noqa: BLE001
-                pass
     out.update(scenario_hashes or {})
     return out
 
@@ -214,8 +200,7 @@ def provenance_drift(recorded: Dict[str, Any] | None,
         elif x and not y:
             # A missing comparand is "could not check", never a match.
             msgs.append(f"corpus check ({split}) NOT RUN: the run records "
-                        f"{x[:23]}... but the current hash was not supplied "
-                        f"(pass compute_hashes=True)")
+                        f"{x[:23]}... but this check was not given the current hash")
         elif not x and y:
             msgs.append(f"corpus check ({split}) NOT POSSIBLE: this run records no "
                         f"`{split}_corpus_hash`, so the corpus it trained on is UNVERIFIED")

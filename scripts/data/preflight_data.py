@@ -13,28 +13,21 @@ Exit codes:
 """
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 
-# --- repo-root bootstrap -------------------------------------------------
-# Pin this repo's root first so a pip-installed checkout cannot shadow scripts/wds/rl.
-import sys as _sys
-from pathlib import Path as _Path
-
-_REPO_ROOT = str(_Path(__file__).resolve().parents[2])
-if _REPO_ROOT not in _sys.path:
-    _sys.path.insert(0, _REPO_ROOT)
-# -------------------------------------------------------------------------
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root first on sys.path
 
 import argparse
 import json
-import sys
-from pathlib import Path
 from typing import Any, Dict, List
 
 import yaml
 
 from scripts import ROOT
 from scripts.common import load_config
-from wds.paths import network_name_from_inp, resolve_spec_dir
+from wds.paths import resolve_scenario_path, resolve_spec_dir
+from wds.scenarios.library import load_scenarios
 
 
 # ---------------------------------------------------------------------------
@@ -89,18 +82,23 @@ def _check_inp(cfg: Dict[str, Any], r: _CheckResult) -> Path | None:
         return None
 
 
-def _check_spec_files(spec_dir: Path, r: _CheckResult) -> None:
-    """Check all required spec JSON files."""
+def _check_spec_files(cfg: Dict[str, Any], spec_dir: Path, r: _CheckResult) -> None:
+    """Check all required spec JSON files, and the customer file the env loads."""
+    if not spec_dir.is_dir():
+        r.fail("env.spec_dir", f"not found: {spec_dir}")
+        return
+    customers = str(cfg.get("env", {}).get("customer_junctions_path", ""))
     required = [
-        ("observation_map.json", lambda d: f"obs_dim={d.get('obs_dim', '?')}"),
-        ("customer_junctions.json", lambda d: f"{len(d.get('junction_ids', []))} junctions"),
-        ("graph_spec.json", None),
-        ("multi_discrete/action_catalog_md.json", None),
+        ("observation_map.json", spec_dir / "observation_map.json",
+         lambda d: f"obs_dim={d.get('obs_dim', '?')}"),
+        (Path(customers).name or "env.customer_junctions_path", ROOT / customers,
+         lambda d: f"{len(d.get('junction_ids', []))} junctions"),
+        ("graph_spec.json", spec_dir / "graph_spec.json", None),
+        ("multi_discrete/action_catalog_md.json", spec_dir / "multi_discrete/action_catalog_md.json", None),
     ]
 
-    for filename, detail_fn in required:
-        path = spec_dir / filename
-        if not path.exists():
+    for filename, path, detail_fn in required:
+        if not path.is_file():
             r.fail(filename, "file not found")
             continue
         try:
@@ -111,114 +109,42 @@ def _check_spec_files(spec_dir: Path, r: _CheckResult) -> None:
             r.fail(filename, f"invalid JSON: {e}")
 
 
-def _check_salhab_artifacts(network_dir: Path, r: _CheckResult) -> None:
-    """Check required salhab_data YAML artifacts."""
-    # (filename, list_key for nested format, required entry key, optional entry key, detail fn)
-    checks = [
-        ("actuator_spec.yaml", "actuators", "id", "type", lambda d: f"{len(d)} actuators"),
-        ("demand_metadata.yaml", "junctions", "junction_id", "zone", lambda d: f"{len(d)} junctions"),
-    ]
-
-    for filename, list_key, required_key, optional_key, detail_fn in checks:
-        path = network_dir / filename
-        if not path.exists():
-            r.fail(filename, "file not found",
-                   f"Run salhab_data pipeline, then copy artifacts to {network_dir}")
-            continue
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                raw = yaml.safe_load(f)
-            # Accept both bare list and nested {metadata..., <list_key>: [...]}
-            if isinstance(raw, list):
-                data = raw
-            elif isinstance(raw, dict) and list_key in raw:
-                data = raw[list_key]
-            else:
-                r.fail(filename, f"expected a list or dict with '{list_key}' key")
-                continue
-            if not isinstance(data, list) or not data:
-                r.fail(filename, "entry list is empty or not a list")
-                continue
-            # Check first entry has expected keys
-            first = data[0]
-            if not isinstance(first, dict):
-                r.fail(filename, f"first entry is {type(first).__name__}, expected dict")
-                continue
-            if required_key not in first:
-                r.fail(filename, f"first entry missing required key '{required_key}'")
-                continue
-            if optional_key and optional_key not in first:
-                r.fail(filename, f"first entry missing expected key '{optional_key}'")
-                continue
-            r.ok(filename, detail_fn(data))
-        except Exception as e:
-            r.fail(filename, f"failed to load: {e}")
+def _check_actuator_spec(network_dir: Path, r: _CheckResult) -> None:
+    """Check actuator_spec.yaml: an ``actuators`` list whose entries carry ``id`` and ``type``."""
+    path = network_dir / "actuator_spec.yaml"
+    if not path.exists():
+        r.fail(path.name, "file not found")
+        return
+    try:
+        data = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("actuators")
+        if not isinstance(data, list) or not data:
+            r.fail(path.name, "'actuators' is empty or not a list")
+        elif not all(isinstance(a, dict) and "id" in a and "type" in a for a in data):
+            r.fail(path.name, "every actuator needs 'id' and 'type'")
+        else:
+            r.ok(path.name, f"{len(data)} actuators")
+    except Exception as e:
+        r.fail(path.name, f"failed to load: {e}")
 
 
 def _check_scenarios(cfg: Dict[str, Any], network_dir: Path, r: _CheckResult) -> None:
-    """Check scenario splits."""
-    scenarios_cfg = cfg.get("scenarios", {})
-    scenarios_dir = network_dir / "scenarios"
-
-    splits = [
-        ("train", True),
-        ("eval", True),
-        ("stress", False),  # optional
-    ]
-
-    for split, required in splits:
-        # Resolve path: config override or default
-        path_key = f"{split}_path"
-        if path_key in scenarios_cfg:
-            jsonl_path = ROOT / scenarios_cfg[path_key]
-            split_dir = jsonl_path.parent
-        else:
-            split_dir = scenarios_dir / split
-            jsonl_path = split_dir / "scenarios.jsonl"
-
-        if not split_dir.exists():
-            if required:
-                r.fail(f"scenarios/{split}", "directory not found",
-                       f"python scripts/data/generate_scenarios.py --config {network_dir}/scenario_config.yaml")
-            continue
-
-        if not jsonl_path.exists():
-            if required:
-                r.fail(f"scenarios/{split}", f"scenarios.jsonl not found in {split_dir}")
-            continue
-
-        # Count and validate first record
+    """Check scenario splits; stress is optional."""
+    for split, required in (("train", True), ("eval", True), ("stress", False)):
         try:
-            count = 0
-            first_line = ""
-            with open(jsonl_path, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    if not first_line:
-                        first_line = line
-                    count += 1
-
-            if count == 0:
+            path = resolve_scenario_path(cfg, split)
+            if not path.exists():
                 if required:
-                    r.fail(f"scenarios/{split}", "scenarios.jsonl is empty")
+                    r.fail(f"scenarios/{split}", f"not found: {path}",
+                           f"python scripts/data/generate_scenarios.py --config {network_dir}/scenario_config.yaml")
                 continue
-
-            obj = json.loads(first_line)
-            missing_keys = [
-                k for k in ("scenario_id", "seed", "dt_minutes", "horizon_steps", "demand", "fire")
-                if k not in obj
-            ]
-            if missing_keys:
-                r.fail(f"scenarios/{split}",
-                       f"first record missing keys: {missing_keys}")
-                continue
-
-            r.ok(f"scenarios/{split}", f"{count} scenarios")
-
+            specs = load_scenarios(path)
         except Exception as e:
             r.fail(f"scenarios/{split}", f"validation error: {e}")
+            continue
+        if specs:
+            r.ok(f"scenarios/{split}", f"{len(specs)} scenarios")
+        elif required:
+            r.fail(f"scenarios/{split}", f"{path.name} is empty")
 
 
 # ---------------------------------------------------------------------------
@@ -251,16 +177,7 @@ def main() -> int:
         print(f"Failed to parse config: {e}", file=sys.stderr)
         return 2
 
-    # configured spec_dir missing on disk: fall back to data/networks/{network}/specs
     spec_dir = resolve_spec_dir(cfg)
-    if not spec_dir.exists():
-        env_cfg = cfg.get("env", {})
-        inp_rel = str(env_cfg.get("inp_path", "")).strip()
-        if inp_rel:
-            net_name = network_name_from_inp(inp_rel)
-            candidate = ROOT / "data" / "networks" / net_name / "specs"
-            if candidate.exists():
-                spec_dir = candidate
     network_dir = spec_dir.parent  # data/networks/{network}/
 
     print(f"\nPreflight: {network_dir.relative_to(ROOT)}")
@@ -272,11 +189,11 @@ def main() -> int:
 
     # 2. Spec files
     print("  Specs:")
-    _check_spec_files(spec_dir, r)
+    _check_spec_files(cfg, spec_dir, r)
 
-    # 3. Upstream salhab_data artifacts
-    print("  Upstream:")
-    _check_salhab_artifacts(network_dir, r)
+    # 3. Actuator design
+    print("  Design:")
+    _check_actuator_spec(network_dir, r)
 
     # 4. Scenarios
     print("  Scenarios:")

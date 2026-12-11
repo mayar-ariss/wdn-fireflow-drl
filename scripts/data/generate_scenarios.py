@@ -21,16 +21,10 @@ Writes per split ``scenarios.jsonl``, ``fire_manifest.csv`` and
 """
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 
-# --- repo-root bootstrap -------------------------------------------------
-# Pin this repo's root first so a pip-installed checkout cannot shadow scripts/wds/rl.
-import sys as _sys
-from pathlib import Path as _Path
-
-_REPO_ROOT = str(_Path(__file__).resolve().parents[2])
-if _REPO_ROOT not in _sys.path:
-    _sys.path.insert(0, _REPO_ROOT)
-# -------------------------------------------------------------------------
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root first on sys.path
 
 import os
 import platform
@@ -54,8 +48,7 @@ import hashlib
 import json
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
-from pathlib import Path
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 import yaml
@@ -87,9 +80,11 @@ def main() -> None:
     _guard_network_path(out_root, "--output-dir")
 
     import wntr
+    from scripts.eps import real_junctions
     from wds.fire.chain import load_geometry
-    junctions = list(wntr.network.WaterNetworkModel(str(inp_path)).junction_name_list)
-    consumers = consumer_junctions(junctions)
+    wn = wntr.network.WaterNetworkModel(str(inp_path))
+    junctions = wn.junction_name_list
+    consumers = real_junctions(wn)
     if not consumers:
         raise ValueError(f"{inp_path.stem}: no consumer (J-*) junctions; refusing to put "
                          "fires on assembly flanges")
@@ -153,17 +148,6 @@ def _write_severity(split_dir: Path, inp_path: Path, net: str, split: str) -> st
     n_lim = sum(1 for r in out["scenarios"].values() if r["conveyance_limited"])
     print(f"    severity: {n_lim} conveyance-limited of {len(specs)}")
     return out["corpus_hash"]
-
-
-def consumer_junctions(junction_ids: Iterable[str]) -> List[str]:
-    """The consumer (``J-*``) junctions: the only fire and leak sites.
-
-    Must agree with ``scripts.eps.real_junctions``. Everything else is an
-    assembly flange or installer split node. Do not replace the prefix test
-    with an elevation or demand test: flanges sit at ordinary elevations and
-    carry length-allocated demand.
-    """
-    return [j for j in junction_ids if str(j).startswith("J-")]
 
 
 def _landscape(net_dir: Path, lc: Dict[str, Any]):

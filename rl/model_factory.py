@@ -8,8 +8,10 @@ tree it was trained with. ``network.type`` selects the trunk::
     gnn / graph_gnn
                -> rl.gnn.HEAGNNTrunk built from <spec_dir>/graph_spec.json and
                   observation_map.json (junction segments become node features;
-                  the graph_spec critical_mask nodes are read out individually and,
-                  with every other segment, concatenated to the pooled embedding)
+                  segments listing pumps/valves become features of their edges
+                  and of each actuator's policy head; the graph_spec critical_mask
+                  nodes are read out individually and, with every non-junction
+                  segment, concatenated to the pooled embedding)
 """
 from __future__ import annotations
 
@@ -117,6 +119,13 @@ def graph_spec_file(spec_dir: Path | str) -> Path:
     return d / "graph_spec.json" if (d / "graph_spec.json").exists() else d.parent / "graph_spec.json"
 
 
+def graph_spec_used(network_cfg: Dict[str, Any], spec_dir: Path | str) -> Path:
+    """The ``graph_spec.json`` a GNN built from ``network_cfg`` reads: the trainers
+    copy it into the run dir, and the evaluator rebuilds from that copy."""
+    p = network_cfg.get("graph_spec_path")
+    return Path(__file__).resolve().parents[1] / p if p else graph_spec_file(spec_dir)
+
+
 def _load_graph_payloads(cfg: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     for key in ("graph_spec_path", "obs_map_path"):
         if not cfg.get(key):  # no default network to fall back on
@@ -187,6 +196,34 @@ def _global_segment_slices(obs_map: Dict[str, Any], exclude_names: Sequence[str]
     return [int(s.get("start", 0)) for s in segs], [int(s.get("length", 0)) for s in segs]
 
 
+def _link_obs_index(obs_map: Dict[str, Any], link_ids: Sequence[str], known: set) -> np.ndarray | None:
+    """``(len(link_ids), C)`` obs index of each link's own observations: one column
+    per segment that lists pumps/valves (speeds, settings, statuses, ...), -1 where
+    the link is not in it (pipes). None when no segment lists them."""
+    cols = []
+    for seg in obs_map.get("segments", []):
+        ids = (seg.get("meta") or {}).get("ids") or []
+        if ids and set(ids) <= known:
+            pos = {lid: int(seg["start"]) + i for i, lid in enumerate(ids)}
+            cols.append([pos.get(lid, -1) for lid in link_ids])
+    return np.asarray(cols, dtype=np.int32).T if cols else None
+
+
+def _actuator_nodes(graph_spec: Dict[str, Any], actuator_ids: Sequence[str]) -> np.ndarray:
+    """``(K, 2)`` end junctions (upstream, downstream) of each actuator, in action order."""
+    ends = graph_spec["edges"]["actuator_ends"]
+    nodes = []
+    for a in actuator_ids:
+        if a not in ends:
+            raise ValueError(f"actuator {a!r} is not a pump or valve of graph_spec; "
+                             "re-run scripts/data/export_graph_spec.py on this network")
+        i, j = ends[a]
+        if i < 0 and j < 0:
+            raise ValueError(f"actuator {a!r} touches no junction of the graph")
+        nodes.append((i if i >= 0 else j, j if j >= 0 else i))  # a pump off a reservoir reads its junction twice
+    return np.asarray(nodes, dtype=np.int32)
+
+
 def _assert_segment_alignment(
     obs_map: Dict[str, Any], names: Sequence[str], lengths: Sequence[int], node_ids: List[str]
 ) -> None:
@@ -208,8 +245,11 @@ def _assert_segment_alignment(
 # =============================================================================
 
 
-def build_trunk(cfg: Dict[str, Any]):
-    """Encoder trunk (``MLPTrunk`` or ``HEAGNNTrunk``) from a normalized network config."""
+def build_trunk(cfg: Dict[str, Any], actuator_ids: Sequence[str] | None = None):
+    """Encoder trunk (``MLPTrunk`` or ``HEAGNNTrunk``) from a normalized network config.
+
+    A GNN needs ``actuator_ids`` (action order) for its per-actuator output.
+    """
     net_type = cfg["type"]
     if net_type == "mlp":
         return MLPTrunk(hidden_sizes=cfg["trunk_hidden"])
@@ -229,6 +269,13 @@ def build_trunk(cfg: Dict[str, Any]):
     if not critical or len(critical) != len(node_ids):
         raise ValueError("graph_spec.nodes.critical_mask is missing or does not match node_ids; "
                          "re-run scripts/data/export_graph_spec.py")
+    if "actuator_ends" not in graph_spec.get("edges", {}):
+        raise ValueError("graph_spec.edges.actuator_ends is missing; re-run scripts/data/export_graph_spec.py")
+    if actuator_ids is None:
+        raise ValueError("a graph_gnn trunk needs the actuator ids, in action order")
+    links = set(graph_spec["edges"]["actuator_ends"])
+    edge_obs_index = _link_obs_index(obs_map, graph_spec["edges"].get("edge_ids", []), links)
+    actuator_obs_index = _link_obs_index(obs_map, actuator_ids, links)
 
     return HEAGNNTrunk(
         segment_starts=segment_starts,
@@ -246,6 +293,9 @@ def build_trunk(cfg: Dict[str, Any]):
         pool=pool,
         use_edge_attr=cfg["use_edge_attr"],
         readout_nodes=tuple(i for i, c in enumerate(critical) if c),
+        edge_obs_index=jnp.asarray(edge_obs_index) if edge_obs_index is not None else None,
+        actuator_nodes=jnp.asarray(_actuator_nodes(graph_spec, actuator_ids)),
+        actuator_obs_index=jnp.asarray(actuator_obs_index) if actuator_obs_index is not None else None,
     )
 
 
@@ -256,18 +306,19 @@ def build_actor_critic_md(
     max_levels: int,
     action_nvec: Sequence[int] | None,
     spec_dir: Path | None = None,
+    actuator_ids: Sequence[str] | None = None,
 ) -> ActorCriticMD:
     """The multi-discrete actor-critic for a ``network`` config block.
 
     ``spec_dir`` supplies ``graph_spec.json`` / ``observation_map.json`` for GNN
-    trunks when the config does not name them.
+    trunks when the config does not name them; a GNN also needs ``actuator_ids``.
     """
     net = dict(network_cfg)
     if spec_dir is not None and _GNN_ALIASES.get(str(net.get("type", "mlp")).lower()) == "graph_gnn":
         net.setdefault("graph_spec_path", str(graph_spec_file(spec_dir)))
         net.setdefault("obs_map_path", str(Path(spec_dir) / "observation_map.json"))
     cfg = normalize_network_config(net)
-    trunk = build_trunk(cfg)
+    trunk = build_trunk(cfg, actuator_ids)
     logger.info("Trunk: %s (config network.type=%r)", type(trunk).__name__, network_cfg.get("type"))
     return ActorCriticMD(
         encoder_fn=trunk,
@@ -279,6 +330,7 @@ def build_actor_critic_md(
         critic_obs_compress_dim=cfg["critic_obs_compress_dim"],
         use_embedding_norm=cfg["use_embedding_norm"],
         use_critic_skip=cfg["use_critic_skip"],
+        local_hidden=cfg["gnn_hidden"],
     )
 
 
@@ -287,6 +339,7 @@ def build_actor_critic_cont(
     *,
     n_actions: int,
     spec_dir: Path | None = None,
+    actuator_ids: Sequence[str] | None = None,
     init_log_std: float = -1.2,
     min_log_std: float = -1.9,
 ):
@@ -302,7 +355,7 @@ def build_actor_critic_cont(
         net.setdefault("graph_spec_path", str(graph_spec_file(spec_dir)))
         net.setdefault("obs_map_path", str(Path(spec_dir) / "observation_map.json"))
     cfg = normalize_network_config(net)
-    trunk = build_trunk(cfg)
+    trunk = build_trunk(cfg, actuator_ids)
     logger.info("Trunk: %s (config network.type=%r), continuous actor over %d dims",
                 type(trunk).__name__, network_cfg.get("type"), int(n_actions))
     return ActorCriticCont(
@@ -315,4 +368,5 @@ def build_actor_critic_cont(
         use_critic_skip=cfg["use_critic_skip"],
         init_log_std=float(init_log_std),
         min_log_std=float(min_log_std),
+        local_hidden=cfg["gnn_hidden"],
     )

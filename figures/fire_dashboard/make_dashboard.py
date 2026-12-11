@@ -9,7 +9,7 @@ and checked against the corpus: the junctions reached and the fire draw must mat
 Its scar is the step each pixel burns, cropped to what burns by midnight. Rasters
 are zlib-compressed; the page inflates them with the browser's DecompressionStream.
 
-    python figures/fire_dashboard/make_dashboard.py --scenarios runs/landscape_corpus/out
+    python figures/fire_dashboard/make_dashboard.py            # the shipped corpus
 """
 from __future__ import annotations
 
@@ -28,12 +28,11 @@ import numpy as np
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT))  # repo root first on sys.path
 
-from scripts.data.generate_scenarios import (SPLIT_SEED_OFFSET, _deep_update, _landscape,  # noqa: E402
-                                             consumer_junctions)
+from scripts.data.generate_scenarios import SPLIT_SEED_OFFSET, _deep_update, _landscape  # noqa: E402
 from scripts.common import resolve_num_workers  # noqa: E402
+from scripts.eps import real_junctions  # noqa: E402
 from wds.fire.chain import _step_at, load_geometry, meter_coef_si, replay_fire  # noqa: E402
 from wds.fire.fuel_models import fuel_model  # noqa: E402
 from wds.fire.landscape import BUILDING  # noqa: E402
@@ -151,7 +150,7 @@ def main() -> None:
 
     import wntr
     wn = wntr.network.WaterNetworkModel(str(inp))
-    geo = load_geometry(inp, consumer_junctions(wn.junction_name_list))
+    geo = load_geometry(inp, real_junctions(wn))
     cons = np.flatnonzero(geo.consumer)
     land = _landscape(inp.parent, chain["landscape"])
     import rasterio
@@ -213,7 +212,6 @@ def main() -> None:
         "junctions": [local(geo.xy[i]) for i in cons],
         # building centroids, local metres, x then y
         "buildings": local(land.to_chain(land.bldg_xy[1:])),
-        "junction_ids": [geo.junctions[i] for i in cons],
         "pumps": [local(p) for p in geo.pump_xy],
         "pump_ids": geo.pumps,
         "nff_lps": sample["fire"]["metadata"]["needed_fire_flow_lps"],

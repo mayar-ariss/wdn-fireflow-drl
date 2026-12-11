@@ -13,6 +13,7 @@ if _REPO_ROOT not in _sys.path:
 
 import argparse
 import json
+import math
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List
@@ -196,6 +197,11 @@ def main(argv: List[str] | None = None) -> None:
 
     if not edge_senders:
         raise RuntimeError("No edges exported. Check node IDs / sections / subnet content.")
+    # every pump/valve's (upstream, downstream) junction index, -1 for a tank or reservoir
+    # end: the policy head of an actuator off a reservoir reads its one junction
+    actuator_ends = {str(parts[0]): [node_index.get(str(parts[1]), -1), node_index.get(str(parts[2]), -1)]
+                     for section in ("PUMPS", "VALVES")
+                     for parts in read_section_rows(inp_path, section) if len(parts) >= 3}
 
     # Compute node degree (bidirectional edges are already counted twice, so count senders only)
     deg = Counter(edge_senders)
@@ -217,89 +223,38 @@ def main(argv: List[str] | None = None) -> None:
     customer_junctions = _load_customer_junctions(obs_path)
     n_customers = sum(1 for jid in junction_ids if jid in customer_junctions)
 
-    # Build node_attr: [elevation, base_demand, degree, dist_to_tank, dist_to_pump, is_customer]
-    # Normalize all features for neural network input
+    # node_attr: each feature over its range, distances inverted (1 = adjacent), so no
+    # feature swamps the GNN messages; the raw values go to `node_attr_raw`
     elevations = [junction_data.get(jid, {}).get("elevation", 0.0) for jid in junction_ids]
     base_demands = [junction_data.get(jid, {}).get("base_demand", 0.0) for jid in junction_ids]
-
     elev_min, elev_max = min(elevations), max(elevations)
     demand_min, demand_max = min(base_demands), max(base_demands)
-    degree_max = max(node_degree) if node_degree else 1
-    dist_tank_max = max(dist_to_tank) if dist_to_tank else 1
-    dist_pump_max = max(dist_to_pump) if dist_to_pump else 1
-    dist_valve_max = max(dist_to_valve) if dist_to_valve else 1
+    dist_tank_max, dist_pump_max, dist_valve_max = max(dist_to_tank), max(dist_to_pump), max(dist_to_valve)
 
-    node_attr: List[List[float]] = []
-    for i, jid in enumerate(junction_ids):
-        elev = elevations[i]
-        demand = base_demands[i]
-        deg = node_degree[i]
-        d_tank = dist_to_tank[i]
-        d_pump = dist_to_pump[i]
-        d_valve = dist_to_valve[i]
-        is_cust = 1.0 if jid in customer_junctions else 0.0
+    def scale(xs, span):
+        return [x / (span + 1e-8) for x in xs]
 
-        # Normalize to [0, 1] range
-        elev_norm = (elev - elev_min) / (elev_max - elev_min + 1e-8)
-        demand_norm = (demand - demand_min) / (demand_max - demand_min + 1e-8)
-        degree_norm = deg / (degree_max + 1e-8)
-        # Invert distance so closer = higher value (more important)
-        dist_tank_norm = 1.0 - (d_tank / (dist_tank_max + 1e-8))
-        dist_pump_norm = 1.0 - (d_pump / (dist_pump_max + 1e-8))
-        dist_valve_norm = 1.0 - (d_valve / (dist_valve_max + 1e-8))
+    def closeness(dist):
+        return [1.0 - x for x in scale(dist, max(dist))]
 
-        node_attr.append([
-            round(elev_norm, 6),
-            round(demand_norm, 6),
-            round(degree_norm, 6),
-            round(dist_tank_norm, 6),
-            round(dist_pump_norm, 6),
-            round(dist_valve_norm, 6),
-            is_cust,
-        ])
+    node_cols = [scale([e - elev_min for e in elevations], elev_max - elev_min),
+                 scale([d - demand_min for d in base_demands], demand_max - demand_min),
+                 scale(node_degree, max(node_degree)),
+                 closeness(dist_to_tank), closeness(dist_to_pump), closeness(dist_to_valve),
+                 [float(jid in customer_junctions) for jid in junction_ids]]
+    node_attr = [[round(v, 6) for v in row] for row in zip(*node_cols)]
 
-    # Build extended edge_attr with computed features
-    # [length_norm, diameter_norm, roughness_norm, is_pipe, is_pump, is_valve, head_loss_coef_norm, elev_diff_norm]
-    edge_attr_extended: List[List[float]] = []
-
-    # First pass: compute all head loss coefficients for normalization
-    head_loss_coefs = [_compute_head_loss_coef(a[0], a[1], a[2]) for a in edge_attr]
-    # Elevation difference: receiver - sender (positive = uphill, negative = downhill)
-    elev_diffs = [elevations[r] - elevations[s] for s, r in zip(edge_senders, edge_receivers)]
-
-    # Normalize head loss coefficient (log scale due to large range)
-    import math
-    hlc_log = [math.log1p(h) for h in head_loss_coefs]
-    hlc_log_max = max(hlc_log) if hlc_log else 1.0
-
-    # Normalize elevation difference to [-1, 1]
-    elev_diff_absmax = max(abs(e) for e in elev_diffs) if elev_diffs else 1.0
-
-    # Scale length/diameter/roughness to [0, 1]: raw (length up to ~2e4) they swamp the GNN messages
+    # edge_attr: length/diameter/roughness over their max (raw length reaches ~2e4),
+    # the type one-hot, log Hazen-Williams resistance (1 = highest) and the elevation
+    # change receiver - sender over its largest magnitude (-1 = steepest downhill)
     raw_max = [max((a[k] for a in edge_attr), default=0.0) for k in range(3)]
-
-    for i, attr in enumerate(edge_attr):
-        etype = edge_type[i]
-        is_pipe = 1.0 if etype == 0 else 0.0
-        is_pump = 1.0 if etype == 1 else 0.0
-        is_valve = 1.0 if etype == 2 else 0.0
-
-        # Normalized head loss (0 = low resistance, 1 = high resistance)
-        hlc_norm = math.log1p(head_loss_coefs[i]) / (hlc_log_max + 1e-8)
-
-        # Normalized elevation difference (-1 = steep downhill, +1 = steep uphill)
-        elev_diff_norm = elev_diffs[i] / (elev_diff_absmax + 1e-8)
-
-        edge_attr_extended.append([
-            round(attr[0] / (raw_max[0] + 1e-8), 6),  # length_norm
-            round(attr[1] / (raw_max[1] + 1e-8), 6),  # diameter_norm
-            round(attr[2] / (raw_max[2] + 1e-8), 6),  # roughness_norm
-            is_pipe,
-            is_pump,
-            is_valve,
-            round(hlc_norm, 6),
-            round(elev_diff_norm, 6),
-        ])
+    hlc_log = [math.log1p(_compute_head_loss_coef(*a)) for a in edge_attr]
+    elev_diffs = [elevations[r] - elevations[s] for s, r in zip(edge_senders, edge_receivers)]
+    edge_cols = [*(scale([a[k] for a in edge_attr], raw_max[k]) for k in range(3)),
+                 *([float(t == k) for t in edge_type] for k in range(3)),
+                 scale(hlc_log, max(hlc_log)),
+                 scale(elev_diffs, max(abs(e) for e in elev_diffs))]
+    edge_attr_extended = [[round(v, 6) for v in row] for row in zip(*edge_cols)]
 
     # Build critical_node_mask: junctions adjacent to tanks, pumps, or valves
     critical_indices = set(tank_connected) | set(pump_outlets) | set(valve_outlets)
@@ -363,6 +318,7 @@ def main(argv: List[str] | None = None) -> None:
             "edge_attr": edge_attr_extended,
             "edge_attr_raw_max": {"length": raw_max[0], "diameter": raw_max[1], "roughness": raw_max[2]},
             "edge_type_map": {"pipe": 0, "pump": 1, "valve": 2},
+            "actuator_ends": actuator_ends,
             "bidirectional": True,
         },
         "node_id_to_index": {jid: int(idx) for jid, idx in node_index.items()},

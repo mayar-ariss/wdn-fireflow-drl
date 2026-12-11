@@ -17,6 +17,10 @@ Tensor shapes:
     action: (batch, n_actuators) int32
     mask:   (batch, n_actuators, max_levels) bool, True = level may be chosen
 
+With a GNN trunk the actor head is per actuator: one shared layer reads each
+actuator's own features (its end junctions, its setting and status) next to
+the context, so an actuator's logits come from where it sits in the network.
+
 Masked levels are forced to ``finfo.min`` before every softmax, so a masked
 level has exactly zero probability both when sampling (:func:`collect_action_md`)
 and when the PPO loss recomputes log-probs (:func:`recompute_log_prob_and_entropy_md`).
@@ -31,17 +35,38 @@ from flax import linen as nn
 
 
 class MLPTrunk(nn.Module):
-    """MLP encoder: flat observation -> embedding of size ``hidden_sizes[-1]``."""
+    """MLP encoder: flat observation -> ``(embedding of size hidden_sizes[-1], None)``.
+
+    The ``None`` is the per-actuator output a GNN trunk gives (see :mod:`rl.gnn`).
+    """
 
     hidden_sizes: Sequence[int]
 
     @nn.compact
-    def __call__(self, obs: jnp.ndarray, *, train: bool = False) -> jnp.ndarray:
+    def __call__(self, obs: jnp.ndarray, *, train: bool = False) -> Tuple[jnp.ndarray, None]:
         x = obs
         for size in self.hidden_sizes:
             x = nn.Dense(size)(x)
             x = nn.relu(x)
-        return x
+        return x, None
+
+
+def actor_features(embedding, local, actor_hidden: Sequence[int], local_hidden: int):
+    """The actor head's input. Called inside ``nn.compact`` like :func:`critic_head`.
+
+    ``(context (B, H), None)`` without per-actuator features; with them
+    ``(context, z (B, K, local_hidden))``, where one Dense shared by every
+    actuator mixes the actuator's own features with the context.
+    """
+    actor = embedding
+    for i, size in enumerate(actor_hidden):
+        actor = nn.Dense(size, name=f"actor_hidden_{i}")(actor)
+        actor = nn.relu(actor)
+    if local is None:
+        return actor, None
+    ctx = jnp.broadcast_to(actor[:, None, :], (*local.shape[:2], actor.shape[-1]))
+    z = nn.Dense(local_hidden, name="actuator_hidden")(jnp.concatenate([local, ctx], axis=-1))
+    return actor, nn.relu(z)
 
 
 def critic_head(
@@ -98,17 +123,15 @@ class ActorCriticMD(nn.Module):
     critic_obs_compress_dim: int = 64
     use_embedding_norm: bool = True
     use_critic_skip: bool = True
+    local_hidden: int = 64  # width of the per-actuator layer (GNN trunks)
 
     @nn.compact
     def __call__(self, obs: jnp.ndarray, *, train: bool = False) -> ActorCriticOutputMD:
-        embedding = self.encoder_fn(obs, train=train)
+        embedding, local = self.encoder_fn(obs, train=train)
         if self.use_embedding_norm:
             embedding = nn.LayerNorm(name="embedding_norm")(embedding)
 
-        actor = embedding
-        for i, size in enumerate(self.actor_hidden):
-            actor = nn.Dense(size, name=f"actor_hidden_{i}")(actor)
-            actor = nn.relu(actor)
+        actor, z = actor_features(embedding, local, self.actor_hidden, self.local_hidden)
 
         # Small-variance init keeps the initial policy near-uniform while
         # leaving a healthy logit range for gradients (~[-0.9, 0.9]).
@@ -120,13 +143,13 @@ class ActorCriticMD(nn.Module):
             for k, nv in enumerate(self.action_nvec):
                 groups.setdefault(nv, []).append(k)
             for nv, indices in groups.items():
-                raw = nn.Dense(
-                    len(indices) * nv,
-                    kernel_init=logit_init,
-                    bias_init=nn.initializers.zeros,
-                    name=f"policy_logits_nv{nv}",
-                )(actor)
-                raw = raw.reshape(raw.shape[0], len(indices), nv)
+                if z is None:
+                    raw = nn.Dense(len(indices) * nv, kernel_init=logit_init, bias_init=nn.initializers.zeros,
+                                   name=f"policy_logits_nv{nv}")(actor)
+                    raw = raw.reshape(raw.shape[0], len(indices), nv)
+                else:  # shared by the actuators with this level count
+                    raw = nn.Dense(nv, kernel_init=logit_init, bias_init=nn.initializers.zeros,
+                                   name=f"policy_logits_nv{nv}")(z[:, jnp.asarray(indices)])
                 if nv < self.max_levels:
                     raw = jnp.pad(
                         raw,
@@ -136,6 +159,9 @@ class ActorCriticMD(nn.Module):
                 for local_idx, global_idx in enumerate(indices):
                     logit_slices[global_idx] = raw[:, local_idx, :]
             logits = jnp.stack(logit_slices, axis=1)
+        elif z is not None:
+            logits = nn.Dense(self.max_levels, kernel_init=logit_init, bias_init=nn.initializers.zeros,
+                              name="policy_logits")(z)
         else:
             logits_flat = nn.Dense(
                 self.n_actuators * self.max_levels,

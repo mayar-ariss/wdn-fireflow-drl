@@ -393,6 +393,14 @@ class ContinuousWDSEnv:
 # Construction
 # =============================================================================
 
+def continuous_spec_path(cfg: Dict[str, Any]) -> Path:
+    """``action_space.continuous_spec``, resolved against the repo root: the file the env loads."""
+    from wds.paths import ROOT
+
+    p = Path(cfg["action_space"]["continuous_spec"])
+    return p if p.is_absolute() else ROOT / p
+
+
 def make_continuous_env(cfg: Dict[str, Any], *, observation_map: Dict[str, Any] | None = None,
                         spec: ContinuousActionSpec | None = None) -> ContinuousWDSEnv:
     """Build a :class:`ContinuousWDSEnv` from a training/eval config.
@@ -401,7 +409,6 @@ def make_continuous_env(cfg: Dict[str, Any], *, observation_map: Dict[str, Any] 
     movement limits unless ``spec`` is given. Picklable by construction,
     so ``functools.partial(make_continuous_env, cfg)`` is a valid VectorEnv factory.
     """
-    from wds.paths import ROOT
     from wds.envs.env import make_env
 
     # make_env raises on segments the core does not fill, so strip the wrapper's.
@@ -417,8 +424,7 @@ def make_continuous_env(cfg: Dict[str, Any], *, observation_map: Dict[str, Any] 
         core_map = None
     inner = make_env(cfg, observation_map=core_map)
     if spec is None:
-        p = Path(cfg["action_space"]["continuous_spec"])
-        spec = ContinuousActionSpec.from_json(p if p.is_absolute() else ROOT / p)
+        spec = ContinuousActionSpec.from_json(continuous_spec_path(cfg))
     return ContinuousWDSEnv(inner, spec,
                             deadband=float(cfg.get("action_space", {}).get("deadband", 0.0)),
                             extra_features=bool(cfg.get("action_space", {})

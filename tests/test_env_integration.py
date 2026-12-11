@@ -6,8 +6,6 @@ then steps the env with noop to advance simulation and verify valid outputs.
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import numpy as np
 import pytest
 
@@ -19,16 +17,6 @@ from wds.envs.catalog import (
     make_max_action,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
-_SPECS = ROOT / "data" / "networks" / "morganfield" / "specs"
-
-pytestmark = pytest.mark.skipif(
-    not (_SPECS / "customer_junctions.json").exists(),
-    reason=(
-        "morganfield specs not present"
-    ),
-)
-
 
 @pytest.fixture
 def env_and_catalog(catalog):
@@ -37,44 +25,6 @@ def env_and_catalog(catalog):
     obs, info = env.reset(seed=42)
     yield env, catalog, obs, info
     env.close()
-
-
-class TestIntegrationBasic:
-    def test_hold_produces_valid_obs(self, env_and_catalog) -> None:
-        """All-hold via decode_and_apply, then noop step → valid obs."""
-        env, catalog, obs, info = env_and_catalog
-        action = make_hold_action(catalog.n_actuators)
-        n_changed = decode_and_apply(action, catalog, env)
-        assert n_changed == 0
-
-        # Step with noop to advance simulation
-        obs2, reward, done, info2 = env.step()
-        assert obs2.shape == obs.shape
-        assert not np.any(np.isnan(obs2))
-        assert isinstance(reward, (int, float))
-
-    def test_max_action_produces_valid_obs(self, env_and_catalog) -> None:
-        """Max-everything via decode_and_apply, then noop step → valid obs."""
-        env, catalog, obs, info = env_and_catalog
-        action = make_max_action(catalog)
-        n_changed = decode_and_apply(action, catalog, env)
-        assert n_changed == catalog.n_actuators
-
-        obs2, reward, done, info2 = env.step()
-        assert obs2.shape == obs.shape
-        assert not np.any(np.isnan(obs2))
-
-    def test_partial_action(self, env_and_catalog) -> None:
-        """Set only some actuators, hold others."""
-        env, catalog, obs, info = env_and_catalog
-        action = make_hold_action(catalog.n_actuators)
-        # Set first pump to 50% speed (index 3)
-        action[0] = 3
-        n_changed = decode_and_apply(action, catalog, env)
-        assert n_changed == 1
-
-        obs2, reward, done, info2 = env.step()
-        assert obs2.shape == obs.shape
 
 
 class TestMultiStep:

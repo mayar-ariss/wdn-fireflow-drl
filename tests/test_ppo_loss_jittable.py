@@ -1,11 +1,9 @@
 """PPO loss: JIT compilation, gradient health and metric sanity (multi-discrete)."""
-import pytest
-
-jax = pytest.importorskip("jax")
-jnp = pytest.importorskip("jax.numpy")
+import jax
+import jax.numpy as jnp
 
 from rl.networks import ActorCriticMD, MLPTrunk
-from rl.ppo import PPOConfig, ppo_loss_md
+from rl.ppo import PPOConfig, _ppo_core_loss, ppo_loss_md
 
 K, L = 4, 6
 
@@ -54,7 +52,7 @@ class TestPPOLossJIT:
 
         loss, metrics = loss_fn(params, batch)
         assert jnp.isfinite(loss)
-        for key in ("policy_loss", "value_loss", "entropy", "entropy_per_head", "clip_per_head"):
+        for key in ("policy_loss", "value_loss", "entropy", "entropy_per_head", "clip_fraction"):
             assert key in metrics
 
     def test_repeated_calls_same_shapes(self):
@@ -84,7 +82,6 @@ class TestPPOLossValues:
         assert metrics["value_loss"] >= 0
         assert metrics["entropy"] >= 0
         assert 0 <= metrics["clip_fraction"] <= 1
-        assert jnp.all((metrics["clip_per_head"] >= 0) & (metrics["clip_per_head"] <= 1))
         assert metrics["explained_variance"] <= 1.0 + 1e-5 and jnp.isfinite(metrics["explained_variance"])
         assert metrics["entropy_per_head"].shape == (K,)
 
@@ -93,6 +90,15 @@ class TestPPOLossValues:
         for cfg in (PPOConfig(clip_epsilon=0.1), PPOConfig(clip_epsilon=0.3), PPOConfig(normalize_advantage=False)):
             loss, _ = ppo_loss_md(params, batch, cfg, apply_fn=apply_fn)
             assert jnp.isfinite(loss)
+
+    def test_policy_loss_sign_and_clipping(self):
+        """Ratio e^0.5 with A=+1 clips at 1.2, e^-0.5 with A=-1 at 0.8:
+        policy_loss = -mean(1.2 * 1, 0.8 * -1) = -0.2."""
+        z = jnp.zeros(2)
+        _, m = _ppo_core_loss(jnp.array([0.5, -0.5]), z, z, z, jnp.array([1.0, -1.0]), z,
+                              PPOConfig(clip_epsilon=0.2, normalize_advantage=False))
+        assert jnp.isclose(m["policy_loss"], -0.2)
+        assert m["clip_fraction"] == 1.0
 
 
 class TestPPOWithMasking:

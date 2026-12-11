@@ -13,6 +13,8 @@ only the actor differs::
   taken on the unclipped sample.
 * Small-variance init on the mean layer, so the untrained policy is the
   verified design posture plus exploration noise.
+* With a GNN trunk the mean is per actuator: one shared layer reads each
+  actuator's own features next to the context (see :func:`rl.networks.actor_features`).
 * State-independent ``log_std``: a state-dependent std learns to stop acting
   on the quiet majority of steps.
 
@@ -27,7 +29,7 @@ import jax
 import jax.numpy as jnp
 from flax import linen as nn
 
-from rl.networks import critic_head
+from rl.networks import actor_features, critic_head
 
 LOG_STD_MIN = -5.0
 LOG_STD_MAX = 1.0
@@ -57,26 +59,23 @@ class ActorCriticCont(nn.Module):
     #: Floor on log_std (~15 % of a rate-limit step of noise): without it the std
     #: can collapse and the policy freezes on hold.
     min_log_std: float = -1.9
+    local_hidden: int = 64  # width of the per-actuator layer (GNN trunks)
 
     @nn.compact
     def __call__(self, obs: jnp.ndarray, *, train: bool = False) -> ActorCriticOutputCont:
-        embedding = self.encoder_fn(obs, train=train)
+        embedding, local = self.encoder_fn(obs, train=train)
         if self.use_embedding_norm:
             embedding = nn.LayerNorm(name="embedding_norm")(embedding)
 
-        actor = embedding
-        for i, size in enumerate(self.actor_hidden):
-            actor = nn.Dense(size, name=f"actor_hidden_{i}")(actor)
-            actor = nn.relu(actor)
-
+        actor, z = actor_features(embedding, local, self.actor_hidden, self.local_hidden)
         mean = nn.Dense(
-            self.n_actions,
+            self.n_actions if z is None else 1,
             kernel_init=nn.initializers.variance_scaling(
                 self.mean_init_scale, "fan_in", "truncated_normal"),
             bias_init=nn.initializers.zeros,
             name="policy_mean",
-        )(actor)
-        mean = jnp.tanh(mean)
+        )(actor if z is None else z)
+        mean = jnp.tanh(mean if z is None else mean[..., 0])
 
         log_std = self.param(
             "policy_log_std",
@@ -105,11 +104,6 @@ def gaussian_log_prob(actions: jnp.ndarray, mean: jnp.ndarray,
     z = (actions - mean) / std
     per_dim = -0.5 * (z ** 2 + 2.0 * log_std + _LOG_2PI)
     return jnp.sum(per_dim, axis=-1), per_dim
-
-
-def gaussian_entropy(log_std: jnp.ndarray) -> jnp.ndarray:
-    """Joint differential entropy of the diagonal Gaussian, a scalar."""
-    return jnp.sum(log_std + 0.5 * (_LOG_2PI + 1.0))
 
 
 def collect_action_cont(rng: jnp.ndarray, mean: jnp.ndarray, log_std: jnp.ndarray

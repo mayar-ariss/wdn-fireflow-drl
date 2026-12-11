@@ -19,14 +19,10 @@ Usage::
 """
 from __future__ import annotations
 
-# --- repo-root bootstrap -------------------------------------------------
-import sys as _sys
-from pathlib import Path as _Path
+import sys
+from pathlib import Path
 
-_REPO_ROOT = str(_Path(__file__).resolve().parents[2])
-if _REPO_ROOT not in _sys.path:
-    _sys.path.insert(0, _REPO_ROOT)
-# -------------------------------------------------------------------------
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root first on sys.path
 
 import argparse
 import json
@@ -34,9 +30,8 @@ import warnings
 
 warnings.filterwarnings("ignore")
 
-from wds.paths import NETWORKS, _assert_pinned_network
+from wds.paths import NETWORKS, ROOT, _assert_pinned_network
 
-ROOT = _Path(_REPO_ROOT)
 CATALOG = "specs/multi_discrete/action_catalog_md.json"
 OUT_DIR = "specs/continuous"
 
@@ -85,7 +80,7 @@ def _augment_obs_map(base: dict, actuator_ids: list[str], prv_ids: list[str]) ->
     return out
 
 
-def build(net: str, out_dir: str | None = None) -> dict:
+def build(net: str) -> dict:
     _assert_pinned_network(net, "build_continuous_spec")
     from wds.envs.catalog import MultiDiscreteActionCatalog
     from wds.envs.continuous import ContinuousActionSpec
@@ -99,15 +94,15 @@ def build(net: str, out_dir: str | None = None) -> dict:
     # same per-step deltas as the MD mask, so the two tracks are actuation-comparable
     from scripts.common import load_config
     train_cfg = load_config(ndir / "configs" / "h1_bar.yaml")
-    limits = (train_cfg.get("masking", {}) or {}).get("rate_limits", {}) or {}
-    valve_step = float(limits.get("valve_max_delta", 2.5))
-    pump_step = float(limits.get("pump_max_delta", 0.05))
+    limits = train_cfg["masking"]["rate_limits"]
+    valve_step = float(limits["valve_max_delta"])
+    pump_step = float(limits["pump_max_delta"])
 
     spec = ContinuousActionSpec.from_catalog(
         catalog, ndir / f"{net}.inp", valve_step_m=valve_step, pump_step=pump_step)
     spec = spec.subset(~spec.is_pump)
 
-    out = ndir / (out_dir or OUT_DIR)
+    out = ndir / OUT_DIR
     out.mkdir(parents=True, exist_ok=True)
     (out / "action_spec_cont.json").write_text(json.dumps(spec.to_json(), indent=1),
                                                encoding="utf-8")
@@ -131,11 +126,9 @@ def build(net: str, out_dir: str | None = None) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-n", "--network", action="append", choices=sorted(NETWORKS))
-    ap.add_argument("--out-dir", default=None,
-                    help=f"output dir relative to data/networks/<net>/ (default {OUT_DIR})")
     args = ap.parse_args()
     for net in (args.network or sorted(NETWORKS)):
-        rep = build(net, out_dir=args.out_dir)
+        rep = build(net)
         print(f"{rep['network']}: {rep['n_actions']} continuous dims "
               f"({rep['n_pumps']} pump / {rep['n_prvs']} PRV), obs_dim "
               f"{rep['obs_dim_base']} -> {rep['obs_dim']}, steps "

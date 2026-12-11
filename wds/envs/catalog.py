@@ -15,7 +15,6 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-import logging
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 import numpy as np
@@ -346,7 +345,6 @@ def _parse_actuators_from_inp(inp_path: str) -> tuple[List[str], List[Dict[str, 
 if TYPE_CHECKING:
     from wds.envs.epanet_control import EpanetControlEnv
 
-_logger = logging.getLogger(__name__)
 
 def write_setting(env: "EpanetControlEnv", actuator_id: str, actuator_type: int,
                   value: float) -> None:
@@ -358,8 +356,6 @@ def write_setting(env: "EpanetControlEnv", actuator_id: str, actuator_type: int,
       to 1.0; ``value <= 0`` stops the pump.
     * PRV -- ``EN_SETTING`` only, metres converted to the native unit. Never
       ``EN_STATUS``: OPEN on a PRV means "stop regulating" and persists.
-
-    Other types are written raw with a warning.
     """
     from wntr.epanet.util import EN
 
@@ -381,13 +377,9 @@ def write_setting(env: "EpanetControlEnv", actuator_id: str, actuator_type: int,
             env._tk.ENsetlinkvalue(link_idx, int(EN.STATUS), 1.0)
             env._tk.ENsetlinkvalue(link_idx, int(EN.SETTING), float(value))
     elif actuator_type == ACTUATOR_TYPE_PRV:
-        env._tk.ENsetlinkvalue(link_idx, int(EN.SETTING),
-                               env._valve_setting_from_si(actuator_id, float(value)))
+        env._tk.ENsetlinkvalue(link_idx, int(EN.SETTING), env._p_from_si(float(value)))
     else:
-        _logger.warning(
-            "write_setting: unrecognised actuator type %r for %s; writing SETTING "
-            "raw with no unit conversion", actuator_type, actuator_id)
-        env._tk.ENsetlinkvalue(link_idx, int(EN.SETTING), float(value))
+        raise ValueError(f"write_setting: unknown actuator type {actuator_type!r} for {actuator_id}")
 
 
 def decode_and_apply(

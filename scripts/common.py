@@ -1,5 +1,5 @@
 """Utilities shared by every script: worker sizing, logging setup, config
-loading, the seed override and private EPANET scratch paths.
+loading (re-exported from :mod:`scripts.config_loader`) and the seed override.
 
 The network pin and path resolution live in :mod:`wds.paths`, run
 directories in :mod:`scripts.runs`, fingerprints in :mod:`scripts.provenance`.
@@ -7,8 +7,9 @@ directories in :mod:`scripts.runs`, fingerprints in :mod:`scripts.provenance`.
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import Any, Dict
+
+from scripts.config_loader import load_config  # noqa: F401  (re-export)
 
 
 # ---------------------------------------------------------------------------
@@ -125,39 +126,3 @@ def apply_seed_override(cfg: Dict[str, Any], seed: int | None,
         f" (replacing the config's pinned {pinned})" if pinned is not None else "",
         run_name)
     return run_name, seed
-
-
-# ---------------------------------------------------------------------------
-# Config and checkpoint resolution
-# ---------------------------------------------------------------------------
-
-def load_config(path: Path) -> Dict[str, Any]:
-    """Load configuration from YAML (with ``!include`` support) or JSON.
-
-    Delegates to :func:`scripts.config_loader.load_config` which handles
-    ``!include`` tags for composable configs.
-
-    Args:
-        path: Path to config file (YAML or JSON).
-
-    Returns:
-        Configuration dictionary.
-    """
-    from scripts.config_loader import load_config as _load_config
-
-    return _load_config(path)
-
-
-def epanet_scratch_prefix(tag: str = "wds") -> str:
-    """A private ``file_prefix`` for one WNTR ``run_sim`` call, in the temp dir.
-
-    The default ``file_prefix='temp'`` writes into the current directory, so two
-    solves there silently read each other's output. Unique per process and per
-    call.
-    """
-    import os as _os
-    import tempfile as _tf
-    import uuid as _uuid
-
-    return _os.path.join(_tf.gettempdir(),
-                         f"{tag}_{_os.getpid()}_{_uuid.uuid4().hex[:8]}")

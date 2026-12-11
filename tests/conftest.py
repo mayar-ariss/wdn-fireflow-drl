@@ -60,6 +60,10 @@ def dummy_graph_spec():
             "senders": senders.tolist(),
             "receivers": receivers.tolist(),
             "edge_attr": edge_attr.tolist(),
+            "edge_ids": [f"L{i}" for i in range(n_edges)],
+            # the 3 pumps and 2 valves are the actuators
+            "actuator_ends": {f"L{i}": [int(senders[i]), int(receivers[i])]
+                              for i, t in enumerate(edge_types) if t},
         },
     }
 
@@ -88,27 +92,7 @@ def catalog():
     """Multi-discrete catalog built from the SHIPPED morganfield model (pumps + PRVs)."""
     from wds.envs.catalog import MultiDiscreteActionCatalog
 
-    if not _Path(INP_PATH).exists():
-        pytest.skip("morganfield shipped model not built")
-    cat = MultiDiscreteActionCatalog.build(INP_PATH)
-    if cat.n_actuators == 0:
-        pytest.skip("morganfield model has no controllable pumps/PRVs")
-    return cat
-
-
-@pytest.fixture
-def sibling_x64():
-    """Contain the sibling ../salhab_tunable's x64 switch to the test that imports it.
-
-    Its ``local_rule/__init__`` calls ``jax.config.update("jax_enable_x64", True)`` for
-    the whole process; without this, every later test would silently run in x64
-    while training runs in the x32 default.
-    """
-    jax = pytest.importorskip("jax")
-    before = jax.config.jax_enable_x64
-    jax.config.update("jax_enable_x64", True)
-    yield
-    jax.config.update("jax_enable_x64", before)
+    return MultiDiscreteActionCatalog.build(INP_PATH)
 
 
 def core_env(net, inp_path=None, **kw):

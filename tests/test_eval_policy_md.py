@@ -1,62 +1,31 @@
-"""Tests for multi-discrete policy evaluation pipeline."""
+"""Tests for the policy evaluation pipeline: checkpoint choice and episode endpoints."""
 from __future__ import annotations
 
-import json
+import pytest
 
-from scripts.eval_policy import (
-    EvalResults,
-    detect_action_space_type,
-)
+from scripts.paired_stats import horizon_endpoints
+from scripts.runs import resolve_checkpoint
 
 
-class TestActionSpaceDetection:
-    def test_detects_multi_discrete_from_action_space(self):
-        run_spec = {"action_space": {"type": "multi_discrete"}}
-        cfg = {}
-        assert detect_action_space_type(run_spec, cfg) == "multi_discrete"
-
-    def test_detects_multi_discrete_from_config(self):
-        run_spec = {}
-        cfg = {"action_space": {"type": "multi_discrete"}}
-        assert detect_action_space_type(run_spec, cfg) == "multi_discrete"
-
-    def test_detects_multi_discrete_from_dims(self):
-        run_spec = {"dims": {"n_actuators": 16, "max_levels": 16}}
-        cfg = {}
-        assert detect_action_space_type(run_spec, cfg) == "multi_discrete"
-
-    def test_detects_flat_by_default(self):
-        run_spec = {}
-        cfg = {}
-        assert detect_action_space_type(run_spec, cfg) == "flat"
+def test_latest_checkpoint_is_chosen_by_step_number(tmp_path):
+    """As text, step_50000 sorts after step_450000."""
+    ck = tmp_path / "checkpoints"
+    ck.mkdir()
+    for n in (50000, 100000, 450000):
+        (ck / f"step_{n}.pkl").write_bytes(b"")
+    assert resolve_checkpoint(tmp_path).name == "step_450000.pkl"
+    (ck / "final.pkl").write_bytes(b"")
+    assert resolve_checkpoint(tmp_path).name == "final.pkl"
 
 
-class TestEvalResults:
-    def test_to_dict_contains_md_fields(self):
-        results = EvalResults(
-            n_episodes=5,
-            n_steps_total=120,
-            return_mean=-2.5,
-            return_std=0.5,
-            return_min=-3.0,
-            return_max=-2.0,
-            mean_actions_changed_per_step=3.5,
-        )
-        d = results.to_dict()
-        assert "mean_actions_changed_per_step" in d
-        assert d["mean_actions_changed_per_step"] == 3.5
-        assert d["n_episodes"] == 5
-        json.dumps(d)  # the eval JSON embeds to_dict(); it must serialise
+def test_horizon_endpoints_survival_and_solver_failure():
+    full = horizon_endpoints([1.0] * 4, [0.0] * 4, 4, 4, 25.0, "horizon")
+    assert full["survived"] and full["zero_violation_day"]
+    assert full["band_horizon"] == 1.0 and full["band_deficit_horizon"] == 0.0
 
-    def test_to_dict_preserves_per_episode_returns(self):
-        results = EvalResults(
-            per_episode_returns=[-1.0, -2.0, -3.0],
-        )
-        d = results.to_dict()
-        assert "per_episode_returns" in d
-        assert d["per_episode_returns"] == [-1.0, -2.0, -3.0]
-
-    def test_to_dict_empty_returns_omitted(self):
-        results = EvalResults()
-        d = results.to_dict()
-        assert "per_episode_returns" not in d
+    # a solver failure after 2 of 4 steps: the dead steps are out of band and at the cap
+    dead = horizon_endpoints([1.0, 0.5], [0.0, 2.0], 2, 4, 25.0, "pda_failure")
+    assert not dead["survived"] and not dead["zero_violation_day"]
+    assert dead["band_horizon"] == pytest.approx(1.5 / 4)
+    assert dead["band_deficit_live"] == pytest.approx(1.0)
+    assert dead["band_deficit_horizon"] == pytest.approx((2.0 + 2 * 25.0) / 4)

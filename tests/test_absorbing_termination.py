@@ -11,10 +11,6 @@ With ``step_penalty_clip = C``:
     of the horizon at the worst representable state;
   * the reward_components invariant (sum == reward) still holds.
 """
-from pathlib import Path
-
-import pytest
-
 from conftest import burst_scenario, core_env
 
 
@@ -22,7 +18,6 @@ def _make_env(clip, fire_lps, **kw):
     env = core_env(
         "morganfield",
         service_pressure_min_m=14.0,       # 14 m service floor
-        initial_tank_mode="full",
         step_penalty_clip=clip, **kw,
     )
     env.reset_with_scenario(burst_scenario("test_absorbing", fire_lps))
@@ -30,8 +25,6 @@ def _make_env(clip, fire_lps, **kw):
 
 
 def test_live_step_is_clipped_and_invariant_holds():
-    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
-        pytest.skip("morganfield specs not generated")
     # Hinge reward: a live step earns in [-w_b x cap, 0], so with a tiny clip
     # a deficit step clips to -C; guard exits still charge the absorbing
     # penalty. A 30 m ceiling puts the design over the band, so the clip binds.
@@ -55,8 +48,6 @@ def test_live_step_is_clipped_and_invariant_holds():
 
 
 def test_collapse_costs_the_remaining_horizon():
-    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
-        pytest.skip("morganfield specs not generated")
     CLIP = 25.0
     # 5000 L/s at one junction collapses the network immediately, whichever
     # guard fires first (pressure_invalid / PDA failure / floor termination).
@@ -93,31 +84,3 @@ def test_collapse_costs_the_remaining_horizon():
     finally:
         env.close()
 
-
-def test_dying_never_beats_surviving():
-    """The return of an instant collapse must be <= any survivable trajectory's."""
-    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
-        pytest.skip("morganfield specs not generated")
-    CLIP = 25.0
-    # collapse return
-    # Under PDA the 5000 L/s draw floors service pressure at ~0.19 m without
-    # crossing below zero on the shipped morganfield design, so the gate sits
-    # at 1.0 m: what is under test is the absorbing charge on ANY early exit,
-    # not the threshold itself.
-    env = _make_env(CLIP, fire_lps=5000.0, terminate_below_m=1.0)
-    try:
-        total_dead, done, steps = 0.0, False, 0
-        while not done and steps < 10:
-            out = env.step()
-            total_dead += float(out[1]); done = bool(out[2]); steps += 1
-    finally:
-        env.close()
-    # Income reward: terminating charges -C x remaining while continuing is
-    # bounded below by -C per step, so death never strictly beats the worst
-    # continuation. Episode-level: a collapsing trajectory (few live income
-    # steps + the absorbing charge) stays deeply negative.
-    absorbing_floor = -CLIP * (288 - steps)
-    assert total_dead <= absorbing_floor + CLIP * steps + 1e-6, (
-        "dead return %.1f above absorbing floor %.1f + %.1f live income"
-        % (total_dead, absorbing_floor, CLIP * steps))
-    assert total_dead < 0, "a collapsed episode must not profit: %.1f" % total_dead

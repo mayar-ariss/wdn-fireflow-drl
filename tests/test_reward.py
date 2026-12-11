@@ -3,10 +3,6 @@
 Bounded in [-w_b x hinge_cap_m, 0]; negative pressure terminates via the
 absorbing gate.
 """
-from pathlib import Path
-
-import pytest
-
 from conftest import core_env
 
 
@@ -14,7 +10,7 @@ def _env(fire_lps, **kw):
     env = core_env(
         "morganfield",
         # [14, 70]: the shipped morganfield design holds 25.089-53.640 m, inside it
-        service_pressure_min_m=14.0, initial_tank_mode="full", step_penalty_clip=30.0,
+        service_pressure_min_m=14.0, step_penalty_clip=30.0,
         in_band_bonus_weight=1.0,
         service_pressure_max_m=70.0, **kw,
     )
@@ -31,8 +27,6 @@ def _env(fire_lps, **kw):
 
 
 def test_components_and_zero_nominal():
-    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
-        pytest.skip("morganfield specs not generated")
     env = _env(0.0)
     try:
         out = env.step()
@@ -46,8 +40,6 @@ def test_components_and_zero_nominal():
 
 
 def test_live_reward_bounded():
-    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
-        pytest.skip("morganfield specs not generated")
     env = _env(20.0)
     try:
         for _ in range(10):

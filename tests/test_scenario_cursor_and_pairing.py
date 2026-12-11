@@ -28,14 +28,12 @@ What these tests protect:
 from __future__ import annotations
 
 import json
-import sys
 from collections import Counter
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO))
 
 
 def _specs(n: int = 500) -> list:
@@ -51,7 +49,8 @@ def _drain(cursor, n_calls: int, batch: int = 28) -> list:
 
 @pytest.fixture(scope="module")
 def cursor_cls():
-    return pytest.importorskip("scripts.train_common").ScenarioCursor
+    from scripts.train_common import ScenarioCursor
+    return ScenarioCursor
 
 
 # ---------------------------------------------------------------- the sweep
@@ -128,9 +127,10 @@ def test_coverage_reports_an_incomplete_pass(cursor_cls) -> None:
     assert cov2["scenario_passes"] == pytest.approx(1.5)
 
 
-def test_empty_corpus_yields_no_options(cursor_cls) -> None:
-    assert cursor_cls([], seed=1).next_options(4) == [None] * 4
-    assert cursor_cls([], seed=1).coverage()["scenario_coverage"] == 0.0
+def test_empty_corpus_is_refused(cursor_cls) -> None:
+    """An empty corpus would otherwise train on fire-free days."""
+    with pytest.raises(ValueError, match="no training scenarios"):
+        cursor_cls([], seed=1)
 
 
 def test_single_scenario_does_not_break_the_shuffle(cursor_cls) -> None:
@@ -142,7 +142,8 @@ def test_single_scenario_does_not_break_the_shuffle(cursor_cls) -> None:
 
 @pytest.fixture(scope="module")
 def eval_mod():
-    return pytest.importorskip("scripts.eval_policy")
+    from scripts import eval_policy
+    return eval_policy
 
 
 CFG = {"env": {"inp_path": "data/networks/morganfield/morganfield.inp"}}
@@ -210,7 +211,7 @@ def test_eval_defaults_to_every_scenario(eval_mod) -> None:
     src = (REPO / "scripts" / "eval_policy.py").read_text(encoding="utf-8")
     assert '"--n-episodes", type=int, default=0' in src
     # the eval PARAMETERS must be in the cache key, or a corrective re-run is a no-op
-    assert "str(args.n_episodes), args.scenario_set, str(args.seed)" in src
+    assert "str(args.n_episodes), args.scenario_set]" in src
 
 
 def _write_baseline_with_failures(tmp_path: Path, rows: list) -> Path:

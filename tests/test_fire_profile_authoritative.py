@@ -3,19 +3,13 @@
 A burst has ``t_end_step = 288`` but scripts only its active steps; nothing may
 re-light it up to the horizon.
 """
-from pathlib import Path
-
-import pytest
-
 from conftest import core_env
 
 
 def test_unscripted_steps_carry_no_fire():
-    if not Path("data/networks/morganfield/specs/customer_junctions.json").exists():
-        pytest.skip("morganfield specs not generated")
     env = core_env(
         "morganfield",
-        service_pressure_min_m=20.0, initial_tank_mode="full", step_penalty_clip=30.0,
+        service_pressure_min_m=20.0, step_penalty_clip=30.0,
     )
     # profile: steps 1-3 at 3 L/s, ramp to 1 L/s at step 4, NOTHING after;
     # t_end_step=288 exactly as the generator writes it.

@@ -76,13 +76,3 @@ DAY_STEPS = 24 * 3600 // STEP_SECONDS
 def pressures(res, nodes: Sequence[str]) -> np.ndarray:
     """``(steps, len(nodes))`` gauge pressures in metres."""
     return res.node["pressure"].loc[:, list(nodes)].values
-
-
-BAND_TOL_M = 1e-3
-"""Tolerance the band is scored at, in metres — the scale EPANET resolves.
-
-A design that puts a zone EXACTLY on the floor reports 24.999996 m about as often
-as 25.000004 m, so a strict ``P < floor`` count reads a fraction of a percent of
-"violations" that are float32 output noise. The figure scripts score the band at
-this same tolerance, so they agree.
-"""
