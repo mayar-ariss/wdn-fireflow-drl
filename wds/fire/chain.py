@@ -322,9 +322,10 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
         "metadata": {
             "tier": int(tier),
             "fire_model": "chain",
-            "hazard": {"x0": fire.x0, "y0": fire.y0, "t0_s": t0, "t_stop_s": t_stop, "heading_deg": heading,
-                       "wind_20ft_m_s": wind, "wind_record": record, "moisture_scenario": weather["moisture"],
-                       "ignition_fuel": int(land.fuel.flat[cell]),
+            # cm: PROJ's last digits differ between platforms' libm; any point in the pixel ignites it
+            "hazard": {"x0": round(fire.x0, 2), "y0": round(fire.y0, 2), "t0_s": t0, "t_stop_s": t_stop,
+                       "heading_deg": heading, "wind_20ft_m_s": wind, "wind_record": record,
+                       "moisture_scenario": weather["moisture"], "ignition_fuel": int(land.fuel.flat[cell]),
                        "catch_seed": catch_seed, "burned_ha": fire.burned_ha(horizon_s),
                        "buildings_burned": fire.buildings_burned(horizon_s)},
             "ignition_attempts": attempt + 1,
