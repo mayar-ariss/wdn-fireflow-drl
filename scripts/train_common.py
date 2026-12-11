@@ -380,8 +380,7 @@ def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, An
     ``action_files`` maps file name to the track's action contract JSON;
     ``contracts``, ``dims`` and ``action_space`` add the track's own entries.
     Read by ``scripts/eval_policy.py`` (``config``, ``water_network``,
-    ``action_space.type``, ``dims``, ``contracts``) and
-    ``scripts/analysis/summarize_cont_runs.py``.
+    ``action_space.type``, ``dims``, ``contracts``).
     """
     import platform
 

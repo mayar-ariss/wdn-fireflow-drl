@@ -438,7 +438,7 @@ def test_the_probe_is_documented_as_a_tripwire_not_a_selector():
     doc = s[s.index("def _probe_scenarios"):s.index("def _greedy_probe")]
     assert "TRIPWIRE, NOT A SELECTOR" in doc
     assert "COLLAPSE TRIPWIRE" in s, "the run log must say it too"
-    a = (ROOT / "scripts/analysis/summarize_cont_runs.py").read_text(encoding="utf-8")
+    a = (ROOT / "scripts/analysis/run_health.py").read_text(encoding="utf-8")
     assert "TRIPWIRE, NOT A SELECTION ROW" in a
 
 

@@ -313,7 +313,7 @@ flags, obs norm on.
 | Graph spec | `python scripts/data/export_graph_spec.py --inp data/networks/morganfield/morganfield.inp --obs-map data/networks/morganfield/specs/observation_map.json` |
 | Scenario corpus | `python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml` |
 | Sampling labels | `python scripts/data/compute_scenario_baselines.py --network morganfield` (severity comes with the corpus) |
-| Checks | `python scripts/data/preflight_data.py --config <cfg>`, `python scripts/validation/validate_reward_config.py --config <cfg>`, `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` |
+| Checks | `python scripts/validation/validate_reward_config.py --config <cfg>`, `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` |
 | Train | `python scripts/train_ppo.py --config <md or cont cfg> --num-envs 12 --seed <s>` (`action_space.type` picks the track) |
 | Do-nothing bar | `python scripts/eval_baselines.py --config data/networks/morganfield/configs/h1_bar.yaml --output-dir <dir>` |
 | Evaluate | `python scripts/eval_policy.py --run-dir runs/morganfield/<run> --baseline <bar> [--checkpoint step_<N>.pkl] [--force]` |
