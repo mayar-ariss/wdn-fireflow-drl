@@ -112,13 +112,14 @@ The shipped corpus is this hazard's (2026-12-10); the sensitivity runs predate i
 flowchart TB
     SC(["<b>Fire scenario</b>: one day from the train corpus"])
 
-    subgraph ENV["Environment · wds/envs"]
+    %% subgraphs are declared bottom-up: Mermaid lays them out in reverse order,
+    %% so this keeps the environment on top when the two loops are drawn
+    subgraph LEARN["PPO learner · scripts/train_ppo.py"]
         direction LR
-        SIM["<b>EPANET step</b><br/>5 min, up to 288 a day<br/>fire flow, leaks, outages"]
-        OBS["<b>Observation s</b><br/>pressures, tank levels,<br/>actuators, time, fire"]
-        REW["<b>Reward r</b><br/>minus the demand-<br/>weighted deficit<br/>outside 25-55 m"]
-        SIM --> OBS
-        SIM --> REW
+        BUF["<b>Rollout buffer</b><br/>12 days × 512 steps"]
+        GAE["<b>Advantages</b><br/>GAE"]
+        UPD["<b>PPO update</b><br/>clipped objective,<br/>epochs × minibatches"]
+        BUF --> GAE --> UPD
     end
 
     subgraph AGENT["Actor-critic · rl/"]
@@ -130,29 +131,33 @@ flowchart TB
         TRUNK --> CRITIC
     end
 
-    subgraph LEARN["PPO learner · scripts/train_ppo.py"]
+    subgraph ENV["Environment · wds/envs"]
         direction LR
-        BUF["<b>Rollout buffer</b><br/>12 days × 512 steps"]
-        GAE["<b>Advantages</b><br/>GAE"]
-        UPD["<b>PPO update</b><br/>clipped objective,<br/>epochs × minibatches"]
-        BUF --> GAE --> UPD
+        SIM["<b>EPANET step</b><br/>5 min, up to 288 a day<br/>fire flow, leaks, outages"]
+        OBS["<b>Observation s</b><br/>pressures, tank levels,<br/>actuators, time, fire"]
+        REW["<b>Reward r</b><br/>minus the demand-<br/>weighted deficit<br/>outside 25-55 m"]
+        SIM --> OBS
+        SIM --> REW
     end
 
     EVAL(["<b>Evaluation</b>: 300 eval days, paired with do-nothing"])
 
     SC --> ENV
-    ENV <-->|"↓ state s, reward r<br/>↑ action a"| AGENT
-    AGENT <-->|"↓ transitions<br/>↑ new weights"| LEARN
+    ENV -->|"state s, reward r"| AGENT
+    AGENT -->|"action a<br/>every 5 min"| ENV
+    AGENT -->|"transitions"| LEARN
+    LEARN -->|"new weights<br/>every 512 steps"| AGENT
     LEARN -.->|"checkpoints"| EVAL
 ```
 
-Each step the agent reads the state and sets every actuator it controls; EPANET advances the
-network 5 minutes under the scenario's fire demand and returns the next state and the
-reward. A day ends after 288 steps, or early when a consumer junction loses pressure
-(collapse, charged an absorbing penalty for every remaining step); a solver failure ends
-it as a truncation, valued by the critic. Twelve days run in parallel, and every 512
-steps their transitions feed one PPO update. Checkpoints are evaluated greedily on the
-eval split, paired scenario by scenario with the do-nothing baseline.
+Two feedback loops run. In the **control loop**, each step the agent reads the state and sets
+every actuator it controls; EPANET advances the network 5 minutes under the scenario's fire
+demand and returns the next state and the reward. A day ends after 288 steps, or early when
+a consumer junction loses pressure (collapse, charged an absorbing penalty for every
+remaining step); a solver failure ends it as a truncation, valued by the critic. In the
+**learning loop**, twelve days run in parallel, and every 512 steps their transitions feed
+one PPO update whose new weights act from the next step on. Checkpoints are evaluated
+greedily on the eval split, paired scenario by scenario with the do-nothing baseline.
 
 `wds.envs.env.make_env(cfg)` builds `WDSEnv`, a `gymnasium.Env` around `EpanetControlEnv`
 (`wds/envs/epanet_control.py`), which steps the EPANET toolkit through the day. The
