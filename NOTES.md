@@ -31,6 +31,8 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
   `../salhab_tunable`'s generator (never `salhab_data`'s zone templates) keyed to its id `Network-KY3`, seed 0,
   reallocated over every junction by pipe length with the total conserved.
   Nothing in this repo regenerates it: changing demand makes a new model and stales every bar, label and run.
+- The generator (`cl_wdn`) is a top-down cyclostationary NORTA model (Kossieris et al. 2019) with skewed-Gaussian
+  category shapes of SIMDEUM lineage, per-node phase jitter, log-normal AR(1) noise and a CV aggregation scaling law.
 - Categories (shape only, never magnitude) come from `data/fireflow/classes_morganfield.json`, flanges residential;
   `figures/fig1/make_fig1a.py` reads it to colour the demand traces. Level comes only from base demand and
   `[OPTIONS] DEMAND MULTIPLIER`.
@@ -68,6 +70,14 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
   `build_continuous_spec.py`; a new corpus if the `J-*` set or coordinates moved, then
   `compute_scenario_baselines.py`; new bars. Every bar, label, checkpoint and figure
   from the previous design is stale.
+  The regeneration commands:
+
+  ```bash
+  python scripts/data/export_graph_spec.py --inp data/networks/morganfield/morganfield.inp \
+      --obs-map data/networks/morganfield/specs/observation_map.json   # specs/graph_spec.json
+  python scripts/data/build_catalog.py             # specs/multi_discrete
+  python scripts/data/build_continuous_spec.py     # specs/continuous
+  ```
 
 ## 3. Fire scenarios
 
@@ -114,6 +124,7 @@ Data lives under `data/`; the trainers write to `runs/morganfield/` and create i
   growth duration 22-37 %, site hours and engine count about ±4 points, the damage parameters at most 1.5; a
   de-powered pump station collapses every do-nothing episode within 3 h. A 14 m PDA threshold instead of 25 m adds 6
   eval collapses and raises fire delivery from 0.943 to 0.956.
+- Each split also holds `scenarios.jsonl` and `fire_manifest.csv` (one row per scenario: fire and impact summary).
 - `generate_scenarios.py` writes `scenario_severity.json` per split, stamped with the split's `corpus_hash`, and
   `corpus.json` (config hash, library versions, split hashes); readers refuse a severity or `scenario_labels.json` of
   another corpus (`wds.scenarios.library.load_stamped`). Severity holds `peak_draw_lps` (from the per-step profile,
