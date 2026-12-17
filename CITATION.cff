@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "wdn-fireflow-drl"
+type: software
+abstract: >-
+  Deep reinforcement learning control of a Kentucky water distribution
+  network under wildfire fire-flow demand. A PPO agent sets pump speeds and
+  pressure-reducing-valve setpoints on an EPANET model to avoid pressure
+  collapse while keeping customer pressures inside the 25-55 m service band.
+authors:
+  - family-names: Ariss
+    given-names: Mayar
+    affiliation: "Massachusetts Institute of Technology"
+license: MIT
+repository-code: "https://github.com/mayar-ariss/wdn-fireflow-drl"
+keywords:
+  - deep reinforcement learning
+  - water distribution networks
+  - wildfire
+  - fire flow
+  - EPANET
+  - PPO
