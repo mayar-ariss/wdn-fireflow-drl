@@ -52,10 +52,12 @@ lines. `scripts.common.NETWORKS` is a closed set holding only `morganfield`, and
 config-resolution path rejects any other network name.
 
 - `data/networks/morganfield/morganfield.inp`: the actuated model the environment runs,
-  with its synthetic demand written in and 12 actuators described in `actuator_spec.yaml` beside it (5 pumps and 7 PRVs, two
-  of them held-closed isolators outside the action space; its `verified:` block records
-  the band check over the 24 h cycle). Episodes start with the tanks full. The actuator
-  design is produced outside this repository (see *Replacing the actuator design*).
+  with its synthetic demand written in. Its 12 actuators are described in
+  `actuator_spec.yaml` beside it: 5 pumps and 7 PRVs, two of which (`PRV_P-341` and
+  `PRV_P-342`) are isolators held closed outside the action space. The spec's `verified:`
+  block records the band check over the 24 h cycle. Episodes start with the tanks full.
+  The actuator design is produced outside this repository (see *Replacing the actuator
+  design*).
 
 Only the 259 consumer junctions (`J-*`) are scored and can burn; the other junctions of
 the actuated model are pump flanges (`I-Pump-*`) and the split nodes each actuator sits
@@ -66,12 +68,13 @@ between (`MA_*`, `MB_*`).
 The demand is fixed data: base demands and one 288-point, 5-minute pattern per junction,
 written into `data/networks/morganfield/morganfield.inp`. It is one realisation of the
 synthetic generator of the sibling research repository `salhab_tunable` (`cl_wdn`, keyed
-to `Network-KY3`, seed 0): a top-down cyclostationary NORTA model (Kossieris et al. 2019)
-with skewed-Gaussian category shapes of SIMDEUM lineage, per-node phase jitter,
-log-normal AR(1) noise and a CV aggregation scaling law, with base demand reallocated by
-pipe length over every junction and the system total conserved. The categories
-(residential, commercial, industrial) come from `data/fireflow/classes_morganfield.json`,
-the pump flanges residential. This repository does not regenerate the demand.
+to `Network-KY3`, seed 0). The generator is a top-down cyclostationary NORTA model
+(Kossieris et al. 2019) with skewed-Gaussian category shapes of SIMDEUM lineage, per-node
+phase jitter, log-normal AR(1) noise and a CV aggregation scaling law. Base demand is
+reallocated by pipe length over every junction, keeping the system total. The categories
+(residential, commercial, industrial) come from `data/fireflow/classes_morganfield.json`;
+the pump flanges are classed as residential. This repository does not regenerate the
+demand.
 
 ## Fire scenarios
 
@@ -79,18 +82,22 @@ the pump flanges residential. This repository does not regenerate the demand.
 where every parameter is marked SOURCED or ASSUMPTION. Each scenario is one fire through
 an impact chain (`wds/fire/`, `docs/fire_impact_chain.md`):
 
-- hazard: Behave surface spread (Rothermel, Scott & Burgan fuels) by minimum travel time over
-  the real ground, crops and buildings under a real day's hourly wind; tiers 1 / 2 / 3, drawn with probability
-  0.50 / 0.35 / 0.15, are the day's fire-danger class (moisture and wind), not fire size;
+- hazard: Behave surface spread (Rothermel, Scott & Burgan fuels) by minimum travel time
+  over the real ground, crops and buildings, under the hourly wind of a real day from a
+  fire-season record. The fire runs on 40 m pixels of land cover, fuels, crops and
+  terrain, with every building footprint a node, and passes from building to building by
+  Hamada (`wds/fire/landscape.py`). Tiers 1 / 2 / 3, drawn with probability
+  0.50 / 0.35 / 0.15, are the day's fire-danger class (moisture and wind), not fire size.
 - exposure and damage: services along each junction's pipe catchment are exposed as the
-  front passes; a lost structure leaves a meter-limited leak until crews isolate it and stops
-  consuming; pumps lose power near the front;
+  front passes. When a structure is lost, it stops consuming water and leaks, at a rate
+  limited by its meter, until crews isolate it. Pumps lose power near the front.
 - response: engines draw the ISO needed fire flow (31.5451 L/s = 500 US gpm) at reached
   consumer junctions, at most `n_engines` at once, drawn per scenario from 3 to 12
-  (local department up to mutual aid), skipping sites already burned out; ignitions fall
-  anywhere in the day;
-- the per-step fire profile is authoritative, and the env applies `fire.impacts` (leaks,
-  pump outages) every step.
+  (local department up to mutual aid), skipping sites already burned out. Ignitions fall
+  anywhere in the day.
+- environment: the per-step profile (`per_step_requested_lps`) sets each step's fire
+  draw, and a step the profile doesn't list has no fire, even though every burst carries
+  `t_end_step: 288`. The env applies `fire.impacts` (leaks, pump outages) every step.
 
 `data/networks/morganfield/scenarios/{train,eval,stress}/` holds 5000 / 300 / 50
 scenarios (seed 42): `scenarios.jsonl`, `fire_manifest.csv` (one row per scenario, fire and
@@ -100,11 +107,10 @@ hash, library versions, split hashes). Training and evaluation refuse a severity
 file computed from another corpus. The stress
 split is a worse fire day than any in training (`generation.stress_overrides`: top danger
 class, 12-16 m/s wind, 8-16 h of growth); do-nothing collapses on 27 of its 50 scenarios
-against 69 of the 300 eval ones. `docs/fire_impact_chain.md` brackets every assumption's
-effect on that rate (`scripts/validation/scenario_sensitivity.py`).
-The hazard is a minimum-travel-time fire on 40 m pixels of land cover, fuels, crops and terrain,
-under hourly wind from a real fire-season record, with every building footprint a node, building to building by Hamada (`wds/fire/landscape.py`); `docs/fire_spread_model.md` plans the next engine.
-The shipped corpus is this hazard's (2026-12-10); the sensitivity runs predate it.
+(54%) against 69 of the 300 eval ones (23%). `docs/fire_impact_chain.md` brackets every
+assumption's effect on that rate (`scripts/validation/scenario_sensitivity.py`). Those
+sensitivity runs predate the current hazard model, which produced the shipped corpus
+(2026-12-10); `docs/fire_spread_model.md` plans the next engine.
 
 ## RL framework
 
@@ -175,13 +181,14 @@ directory's `observation_map.json` and checked against the loaded model at the f
   `target = clip(design + a * scale, lo, hi)`, approached by at most one rate-limit step
   per interval, so `a = 0` holds the design. `specs/continuous/` covers the PRVs only.
 
+Policies use an MLP or a sum-aggregation GNN trunk (`rl/model_factory.py`); with the GNN,
+each actuator's head also reads the two junctions it sits between.
+
 The reward (`configs/env_hinge.yaml`) is the negative demand-weighted band deficit in
 metres: how far each consumer junction sits outside [25, 55] m, weighted by its base plus
 fire demand, under pressure-dependent analysis and on normalised observations. Artifacts
 carry reward, design, corpus and code fingerprints, and the paired comparison against
 do-nothing warns when they disagree.
-Policies use an MLP or a sum-aggregation GNN trunk (`rl/model_factory.py`); with the GNN,
-each actuator's head also reads the two junctions it sits between.
 
 ## Installation
 
