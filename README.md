@@ -258,6 +258,8 @@ python -m pytest -q                              # add -m "not slow" to skip smo
 
 ## Acknowledgements
 
+This work was supported by OpenAI through the MIT Generative AI Impact Consortium (MGAIC).
+
 This project builds on the following open-source software:
 
 - **EPANET** for hydraulic simulation: Rossman, L., Woo, H., Tryby, M., Shang, F., Janke, R.,
