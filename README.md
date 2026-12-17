@@ -56,8 +56,8 @@ config-resolution path rejects any other network name.
   `actuator_spec.yaml` beside it: 5 pumps and 7 PRVs, two of which (`PRV_P-341` and
   `PRV_P-342`) are isolators held closed outside the action space. The spec's `verified:`
   block records the band check over the 24 h cycle. Episodes start with the tanks full.
-  The actuator design is produced outside this repository (see *Replacing the actuator
-  design*).
+  The actuator design is produced outside this repository;
+  [NOTES.md §2](NOTES.md#2-network-model-and-data) covers replacing it.
 
 Only the 259 consumer junctions (`J-*`) are scored and can burn; the other junctions of
 the actuated model are pump flanges (`I-Pump-*`) and the split nodes each actuator sits
@@ -66,15 +66,11 @@ between (`MA_*`, `MB_*`).
 ## Demand
 
 The demand is fixed data: base demands and one 288-point, 5-minute pattern per junction,
-written into `data/networks/morganfield/morganfield.inp`. It is one realisation of the
-synthetic generator of the sibling research repository `salhab_tunable` (`cl_wdn`, keyed
-to `Network-KY3`, seed 0). The generator is a top-down cyclostationary NORTA model
-(Kossieris et al. 2019) with skewed-Gaussian category shapes of SIMDEUM lineage, per-node
-phase jitter, log-normal AR(1) noise and a CV aggregation scaling law. Base demand is
-reallocated by pipe length over every junction, keeping the system total. The categories
-(residential, commercial, industrial) come from `data/fireflow/classes_morganfield.json`;
-the pump flanges are classed as residential. This repository does not regenerate the
-demand.
+written into `data/networks/morganfield/morganfield.inp`. It is one synthetic realisation
+from the sibling research repository `salhab_tunable` (`cl_wdn`, keyed to `Network-KY3`,
+seed 0); [NOTES.md §2](NOTES.md#2-network-model-and-data) describes the generator. The
+categories (residential, commercial, industrial) come from
+`data/fireflow/classes_morganfield.json`. This repository does not regenerate the demand.
 
 ## Fire scenarios
 
@@ -100,17 +96,12 @@ an impact chain (`wds/fire/`, `docs/fire_impact_chain.md`):
   `t_end_step: 288`. The env applies `fire.impacts` (leaks, pump outages) every step.
 
 `data/networks/morganfield/scenarios/{train,eval,stress}/` holds 5000 / 300 / 50
-scenarios (seed 42): `scenarios.jsonl`, `fire_manifest.csv` (one row per scenario, fire and
-impact summary) and `scenario_severity.json` (tier, peak draw and a volume-feasibility
-certificate per scenario, stamped with the split's `corpus_hash`), plus `corpus.json` (config
-hash, library versions, split hashes). Training and evaluation refuse a severity or label
-file computed from another corpus. The stress
-split is a worse fire day than any in training (`generation.stress_overrides`: top danger
-class, 12-16 m/s wind, 8-16 h of growth); do-nothing collapses on 27 of its 50 scenarios
-(54%) against 69 of the 300 eval ones (23%). `docs/fire_impact_chain.md` brackets every
-assumption's effect on that rate (`scripts/validation/scenario_sensitivity.py`). Those
-sensitivity runs predate the current hazard model, which produced the shipped corpus
-(2026-12-10); `docs/fire_spread_model.md` plans the next engine.
+scenarios (seed 42). The stress split is a worse fire day than any in training (top
+danger class, 12-16 m/s wind, 8-16 h of growth); do-nothing collapses on 27 of its 50
+scenarios (54%) against 69 of the 300 eval ones (23%). [NOTES.md §3](NOTES.md#3-fire-scenarios)
+lists the files in each split and the corpus checks, and `docs/fire_impact_chain.md` brackets
+each assumption's effect on the collapse rate. Those sensitivity runs predate the current
+hazard model, which produced the shipped corpus (2026-12-10).
 
 ## RL framework
 
@@ -204,12 +195,9 @@ pip install -r requirements-lock.txt && pip install -e . --no-deps
 
 Core dependencies: JAX, Flax, Optax, Orbax, Gymnasium, WNTR (which bundles the EPANET
 toolkit), NumPy, SciPy, pandas, PyYAML, Matplotlib; the `figures` extra adds svgpath2mpl,
-pyproj and pillow. Run every command from the repository root; scripts that import the
-repository packages put the root first on `sys.path`, so another installed checkout cannot
-shadow `scripts`, `wds` or `rl`. On Windows, set `PYTHONIOENCODING=utf-8 PYTHONUTF8=1` for
-the data scripts. When several trainers
-share a machine, cap their thread pools with `OMP_NUM_THREADS=2` and
-`XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=2"`.
+pyproj and pillow. Run every command from the repository root. NOTES.md covers the
+Windows encoding settings ([§7](NOTES.md#7-operational-pitfalls)) and thread caps for
+trainers sharing a machine ([§5](NOTES.md#5-training)).
 
 ## Repository layout
 
@@ -267,24 +255,6 @@ python figures/anim/make_zoned_animation.py      # -> figures/anim/morganfield_c
 python -m pytest -q                              # add -m "not slow" to skip smoke runs
                                                  # (slow includes the corpus reproduction check)
 ```
-
-## Replacing the actuator design
-
-A replacement drops in as `data/networks/morganfield/morganfield.inp` plus an
-`actuator_spec.yaml` with `isolat` in the role of every isolator and a `verified:` block.
-`specs/observation_map.json` and `specs/customer_junctions*.json` are committed; edit them
-by hand if the actuator counts or the junction set change (the onboarding script that wrote
-them is in git history). Then regenerate, with `PYTHONIOENCODING=utf-8 PYTHONUTF8=1`:
-
-```bash
-python scripts/data/export_graph_spec.py --inp data/networks/morganfield/morganfield.inp \
-    --obs-map data/networks/morganfield/specs/observation_map.json   # specs/graph_spec.json
-python scripts/data/build_catalog.py             # specs/multi_discrete
-python scripts/data/build_continuous_spec.py     # specs/continuous
-```
-
-Then regenerate the corpus and re-run `compute_scenario_baselines.py` and the
-baselines: they belong to the design they measure.
 
 ## Acknowledgements
 
