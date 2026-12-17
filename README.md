@@ -18,18 +18,18 @@ scripts. Project rules and conventions are in [NOTES.md](NOTES.md).
 flowchart LR
     subgraph P1["Data"]
         direction TB
-        s1["<b>Network model</b><br/>Morganfield, KY<br/>5 pumps · 7 PRVs"]
-        s2["<b>Wildfire scenarios</b><br/>5000 train<br/>300 eval · 50 stress"]
+        s1["<b>Network model</b><br/>Morganfield, KY<br/>5 pumps, 7 PRVs"]
+        s2["<b>Wildfire scenarios</b><br/>5000 train<br/>300 eval<br/>50 stress"]
         s1 --> s2
     end
     subgraph P2["Learning"]
         direction TB
-        s3["<b>Hydraulic model</b><br/>EPANET, pressure-<br/>dependent demand<br/>reward: 25-55 m band"]
-        s4["<b>PPO agent</b><br/>sets pumps and PRVs<br/>288 steps a day"]
+        s3["<b>Hydraulic model</b><br/>EPANET (PDA)<br/>reward: 25-55 m<br/>pressure band"]
+        s4["<b>PPO agent</b><br/>pump speeds<br/>PRV setpoints<br/>288 steps/day"]
         s3 --> s4
     end
     subgraph P3["Evaluation"]
-        s5["<b>Paired comparison</b><br/>agent vs do-nothing<br/>on each scenario"]
+        s5["<b>Paired comparison</b><br/>agent vs<br/>do-nothing<br/>per scenario"]
     end
     P1 --> P2 --> P3
 ```
