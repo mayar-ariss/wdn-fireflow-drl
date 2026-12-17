@@ -16,29 +16,25 @@ scripts. Project rules and conventions are in [NOTES.md](NOTES.md).
 
 ```mermaid
 flowchart LR
-    subgraph P1["Data preparation"]
+    subgraph P1["Data"]
         direction TB
-        s1["<b>1. Network model</b><br/>WDSRD model with<br/>5 pumps, 7 PRVs,<br/>synthetic demand<br/><code>morganfield.inp</code>"]
-        s2["<b>2. Fire scenarios</b><br/>5000 train · 300 eval<br/>50 stress<br/><code>generate_scenarios.py</code>"]
-        s3["<b>3. Config check</b><br/><code>validate_reward_config.py</code>"]
-        s1 --> s2 --> s3
+        s1["<b>Network model</b><br/>Morganfield, KY:<br/>5 pumps, 7 PRVs,<br/>synthetic demand"]
+        s2["<b>Wildfire scenarios</b><br/>fire spread, damage<br/>and fire-flow draw;<br/>5000 train · 300 eval<br/>· 50 stress"]
+        s1 --> s2
     end
     subgraph P2["Learning"]
         direction TB
-        s4["<b>4. Train PPO agent</b><br/>pump speeds and<br/>PRV setpoints<br/>over a 288-step day<br/><code>train_ppo.py</code>"]
-        s5["<b>5. Baseline</b><br/>design setpoints<br/>held (do-nothing)<br/><code>eval_baselines.py</code>"]
-        s4 ~~~ s5
+        s3["<b>Hydraulic environment</b><br/>EPANET, pressure-dependent<br/>analysis; penalty for<br/>pressure outside 25-55 m,<br/>weighted by demand"]
+        s4["<b>PPO agent</b><br/>sets pump speeds and<br/>PRV setpoints at each<br/>of 288 daily steps"]
+        s3 --> s4
     end
-    subgraph P3["Results"]
-        direction TB
-        s6["<b>6. Evaluation</b><br/>agent vs baseline<br/>on each scenario<br/><code>eval_policy.py</code>"]
-        s7["<b>7. Figures</b><br/><code>figures/</code>"]
-        s6 --> s7
+    subgraph P3["Evaluation"]
+        s5["<b>Paired comparison</b><br/>agent vs do-nothing<br/>on the same eval<br/>and stress scenarios"]
     end
     P1 --> P2 --> P3
 ```
 
-Commands for each step are in [Quick start](#quick-start).
+[Quick start](#quick-start) has the commands for each stage.
 
 ## Network
 
