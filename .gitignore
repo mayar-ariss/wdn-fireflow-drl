@@ -14,5 +14,7 @@ temp.bin
 /cmp_*.inp
 /r_*.inp
 /wn_*.inp
-# full texts whose licence does not allow redistribution (kept on this machine only)
-references/papers/*/local/
+# kept on this machine only: literature notes (some full texts may not be
+# redistributed) and network data
+references/
+data/networks/

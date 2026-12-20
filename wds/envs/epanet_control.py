@@ -470,18 +470,18 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         """Build the full observation vector with all 9 segments, normalized.
 
         Layout and sizes come from ``observation_map.json``
-        (``validate_observation_contract`` raises on a mismatch). For example,
-        with obs_dim 628:
+        (``validate_observation_contract`` raises on a mismatch). With J junctions,
+        T tanks, P pumps and V PRVs, obs_dim = 2J + 2T + 2P + 2V + 2:
 
-          1. junction_service      [0:298]     pressures, m
-          2. tank_levels           [298:301]   m
-          3. tank_level_deltas     [301:304]   m per control interval
-          4. time_features         [304:306]   sin/cos of the hour
-          5. pump_speeds           [306:311]   relative speed
-          6. pump_status           [311:316]   binary 0/1
-          7. valve_settings        [316:323]   PRV setpoint, normalised
-          8. valve_status          [323:330]   binary 0/1
-          9. junction_fire_request [330:628]   L/s
+          1. junction_service      J   pressures, m
+          2. tank_levels           T   m
+          3. tank_level_deltas     T   m per control interval
+          4. time_features         2   sin/cos of the hour
+          5. pump_speeds           P   relative speed
+          6. pump_status           P   binary 0/1
+          7. valve_settings        V   PRV setpoint, normalised
+          8. valve_status          V   binary 0/1
+          9. junction_fire_request J   L/s
 
         Segments are raw unless ``env.observation_norm`` maps them onto [-1, 1]
         via ``wds.envs.env.OBS_SEGMENT_RANGES``.
