@@ -108,16 +108,15 @@ class ActorCriticOutputMD(NamedTuple):
 class ActorCriticMD(nn.Module):
     """Actor-critic with one categorical head per actuator.
 
-    When ``action_nvec`` is given, actuators are grouped by their level count
-    and each group gets its own Dense layer (``policy_logits_nv<n>``), padded
-    to ``max_levels`` with ``finfo.min``; with ``action_nvec=None`` a single
-    ``Dense(K*L)`` (``policy_logits``) is used -- the flat parameter layout.
+    Actuators are grouped by their level count (``action_nvec``) and each group
+    gets its own Dense layer (``policy_logits_nv<n>``), padded to ``max_levels``
+    with ``finfo.min``.
     """
 
     encoder_fn: nn.Module
     n_actuators: int
     max_levels: int
-    action_nvec: Tuple[int, ...] | None = None
+    action_nvec: Tuple[int, ...]
     actor_hidden: Sequence[int] = ()
     critic_hidden: Sequence[int] = ()
     critic_obs_compress_dim: int = 64
@@ -137,39 +136,27 @@ class ActorCriticMD(nn.Module):
         # leaving a healthy logit range for gradients (~[-0.9, 0.9]).
         logit_init = nn.initializers.variance_scaling(0.09, "fan_in", "truncated_normal")
 
-        if self.action_nvec is not None:
-            logit_slices = [None] * self.n_actuators
-            groups: dict[int, list[int]] = {}
-            for k, nv in enumerate(self.action_nvec):
-                groups.setdefault(nv, []).append(k)
-            for nv, indices in groups.items():
-                if z is None:
-                    raw = nn.Dense(len(indices) * nv, kernel_init=logit_init, bias_init=nn.initializers.zeros,
-                                   name=f"policy_logits_nv{nv}")(actor)
-                    raw = raw.reshape(raw.shape[0], len(indices), nv)
-                else:  # shared by the actuators with this level count
-                    raw = nn.Dense(nv, kernel_init=logit_init, bias_init=nn.initializers.zeros,
-                                   name=f"policy_logits_nv{nv}")(z[:, jnp.asarray(indices)])
-                if nv < self.max_levels:
-                    raw = jnp.pad(
-                        raw,
-                        ((0, 0), (0, 0), (0, self.max_levels - nv)),
-                        constant_values=jnp.finfo(raw.dtype).min,
-                    )
-                for local_idx, global_idx in enumerate(indices):
-                    logit_slices[global_idx] = raw[:, local_idx, :]
-            logits = jnp.stack(logit_slices, axis=1)
-        elif z is not None:
-            logits = nn.Dense(self.max_levels, kernel_init=logit_init, bias_init=nn.initializers.zeros,
-                              name="policy_logits")(z)
-        else:
-            logits_flat = nn.Dense(
-                self.n_actuators * self.max_levels,
-                kernel_init=logit_init,
-                bias_init=nn.initializers.zeros,
-                name="policy_logits",
-            )(actor)
-            logits = logits_flat.reshape(logits_flat.shape[0], self.n_actuators, self.max_levels)
+        logit_slices = [None] * self.n_actuators
+        groups: dict[int, list[int]] = {}
+        for k, nv in enumerate(self.action_nvec):
+            groups.setdefault(nv, []).append(k)
+        for nv, indices in groups.items():
+            if z is None:
+                raw = nn.Dense(len(indices) * nv, kernel_init=logit_init, bias_init=nn.initializers.zeros,
+                               name=f"policy_logits_nv{nv}")(actor)
+                raw = raw.reshape(raw.shape[0], len(indices), nv)
+            else:  # shared by the actuators with this level count
+                raw = nn.Dense(nv, kernel_init=logit_init, bias_init=nn.initializers.zeros,
+                               name=f"policy_logits_nv{nv}")(z[:, jnp.asarray(indices)])
+            if nv < self.max_levels:
+                raw = jnp.pad(
+                    raw,
+                    ((0, 0), (0, 0), (0, self.max_levels - nv)),
+                    constant_values=jnp.finfo(raw.dtype).min,
+                )
+            for local_idx, global_idx in enumerate(indices):
+                logit_slices[global_idx] = raw[:, local_idx, :]
+        logits = jnp.stack(logit_slices, axis=1)
 
         value = critic_head(
             embedding,

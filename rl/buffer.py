@@ -112,7 +112,7 @@ class RolloutBufferMD:
         value: np.ndarray,
         log_prob: np.ndarray,
         mask: np.ndarray,
-        per_head_log_prob: np.ndarray | None = None,
+        per_head_log_prob: np.ndarray,
     ) -> None:
         """Store one transition per env (all arguments have leading dim ``n_envs``)."""
         if self._full:
@@ -124,8 +124,7 @@ class RolloutBufferMD:
         self.values[self.ptr] = value
         self.log_probs[self.ptr] = log_prob
         self.masks[self.ptr] = mask
-        if per_head_log_prob is not None:
-            self.per_head_log_probs[self.ptr] = per_head_log_prob
+        self.per_head_log_probs[self.ptr] = per_head_log_prob
         self.ptr += 1
         if self.ptr >= self.rollout_steps:
             self._full = True

@@ -2,7 +2,6 @@
 landscape, and the env applying ``fire.impacts``."""
 from __future__ import annotations
 
-import copy
 import csv
 import math
 from pathlib import Path
@@ -62,7 +61,7 @@ def test_non_burnable_fuel_does_not_spread():
 def test_service_flow_and_needed_fire_flow():
     c = meter_coef_si(20.0, 15.0)
     assert c * math.sqrt(15.0 * 0.70307) * 1000.0 == pytest.approx(20.0 * 0.0630901964, rel=1e-9)
-    assert iso_needed_fire_flow_lps(150.0) == pytest.approx(31.5451, rel=1e-5)
+    assert iso_needed_fire_flow_lps(150.0) == pytest.approx(500 * 0.0630901964)
     assert iso_needed_fire_flow_lps(5.0) == pytest.approx(1500 * 0.0630901964)
 
 
@@ -79,11 +78,10 @@ def chain_setup():
     return cfg, geo, _landscape(CFG.parent, cfg["landscape"])
 
 
-def test_chain_scenario_is_deterministic_and_consistent(chain_setup):
+def test_chain_scenario_is_consistent(chain_setup):
+    # determinism: test_corpus_reproducible.py regenerates the corpus byte for byte
     cfg, geo, land = chain_setup
-    a = build_chain_fire(np.random.default_rng(7), cfg, 2, geo, land, 288, 5)
-    b = build_chain_fire(np.random.default_rng(7), cfg, 2, geo, land, 288, 5)
-    assert a == b
+    a = build_chain_fire(np.random.default_rng(0), cfg, 3, geo, land, 288, 5)
     # the ignition burns and the front reaches a consumer junction in time
     h = a["metadata"]["hazard"]
     (r,), (c,) = land.rowcol((h["x0"], h["y0"]))
@@ -94,23 +92,26 @@ def test_chain_scenario_is_deterministic_and_consistent(chain_setup):
     t = fire.arrival_s(np.vstack([geo.catch_pts[i] for i in np.flatnonzero(geo.consumer)])).min()
     assert t < 288 * 300.0 - (math.ceil(max(cfg["response"]["response_minutes"]) / 5) + 1) * 300.0
     junctions = set(geo.junctions)
+    assert a["impacts"]["leaks"] and a["impacts"]["pumps"]          # so the loops below check something
     lost = {}
     for lk in a["impacts"]["leaks"]:
-        assert lk["junction"] in junctions and 0 <= lk["start_step"] < 288 < lk["end_step"] + 288
+        assert lk["junction"] in junctions and 0 <= lk["start_step"] < min(288, lk["end_step"])
         lost[lk["junction"]] = lost.get(lk["junction"], 0) + lk["n_services_lost"]
         assert lost[lk["junction"]] <= lk["n_services"]
     for p in a["impacts"]["pumps"]:
         assert p["pump"] in geo.pumps and p["start_step"] < p["end_step"]
     meta = a["metadata"]
-    assert meta["n_reached_junctions"] >= 1 and meta["fire_model"] == "chain"
+    assert meta["fire_model"] == "chain"
     engines = meta["n_engines"]
     eng = cfg["response"]["engines"]
     assert (eng[0] <= engines <= eng[1]) if isinstance(eng, list) else engines == eng
-    for row in a["bursts"][0]["per_step_requested_lps"].values():
-        assert len(row) <= engines
+    # this fire reaches more junctions than there are engines, so the cap binds
+    assert meta["n_reached_junctions"] > engines
+    assert max(map(len, a["bursts"][0]["per_step_requested_lps"].values())) == engines
 
 
-def test_services_add_up_to_the_sdwis_connection_count(chain_setup):
+def test_inp_demands_round_to_the_sdwis_connection_count(chain_setup):
+    # build_chain_fire's per-junction service count, over every consumer
     cfg, geo, _ = chain_setup
     base = geo.base_lps[geo.consumer]
     per = base.sum() / cfg["damage"]["service_connections"]
@@ -241,7 +242,7 @@ def test_env_reuse_after_impacts_leaks_nothing():
         env_fresh.close()
     env = _env()
     try:
-        dirty = copy.deepcopy(burst_scenario("A", 3.0))
+        dirty = burst_scenario("A", 3.0)
         dirty["fire"]["impacts"] = {
             "leaks": [{"junction": "J-53", "start_step": 0, "end_step": 288, "coef_si": 0.01,
                        "n_services_lost": 3, "n_services": 10}],

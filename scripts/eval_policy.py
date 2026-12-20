@@ -29,14 +29,14 @@ import json
 import pickle
 import re
 import time
-from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 import numpy as np
 
 from scripts import ROOT
-from scripts.paired_stats import (do_nothing_strata, horizon_endpoints, mean_ci,
-                                  paired_delta_stats, paired_endpoints, severity_strata)
+from scripts.episodes import play_episode
+from scripts.paired_stats import (do_nothing_strata, mean_ci, paired_delta_stats,
+                                  paired_endpoints, severity_strata)
 from scripts.common import configure_logging
 from scripts.provenance import (
     design_fingerprint, design_mismatch, reward_fingerprint, code_fingerprint, code_mismatch,
@@ -53,79 +53,12 @@ from wds.paths import (
 _CODE_FILES = eval_stack_files()
 
 
-# =============================================================================
-# Results
-# =============================================================================
-
-
-@dataclass
-class EpisodeTracker:
-    """Per-step metric accumulation for one evaluation episode."""
-
-    ep_return: float = 0.0
-    ep_len: int = 0
-    violation_steps: int = 0
-    min_pressure: float = float("inf")
-    tank_min_frac: float = 1.0
-    fire_ratios: List[float] = field(default_factory=list)
-    band_fractions: List[float] = field(default_factory=list)
-    band_quiet: List[float] = field(default_factory=list)
-    termination_reason: str = ""
-    # objective endpoints: the demand-weighted band deficit per step
-    # (metres, >= 0), the cap a dead step is scored at, and the horizon.
-    deficits: List[float] = field(default_factory=list)
-    hinge_cap_m: float = 25.0
-    horizon: int = 288
-
-    def record_step(self, reward: float, info: dict) -> None:
-        self.ep_return += reward
-        self.ep_len += 1
-        if not isinstance(info, dict):
-            return
-        _d = info.get("band_deficit_m")
-        if _d is not None:
-            self.deficits.append(float(_d))
-        if info.get("hinge_cap_m") is not None:
-            self.hinge_cap_m = float(info["hinge_cap_m"])
-        min_p = info.get("service_min_pressure_m")
-        if min_p is not None:
-            self.min_pressure = min(self.min_pressure, float(min_p))
-        if int(info.get("service_violation_count", 0) or 0) > 0:
-            self.violation_steps += 1
-        tank_min = info.get("tank_min_level_frac")
-        if tank_min is not None:
-            self.tank_min_frac = min(self.tank_min_frac, float(tank_min))
-        fire_ratio = info.get("fire_flow_served_ratio")
-        fire_req = info.get("fire_injected_total_lps", 0)
-        if fire_ratio is not None and fire_req and float(fire_req) > 0:
-            self.fire_ratios.append(float(fire_ratio))
-        bf = info.get("band_fraction")
-        if bf is not None:
-            self.band_fractions.append(float(bf))
-            # quiet steps only: over fire steps the band mean mostly measures
-            # whether the fire was servable
-            if not (fire_req and float(fire_req) > 0):
-                self.band_quiet.append(float(bf))
-        if info.get("termination_reason"):
-            self.termination_reason = str(info["termination_reason"])
-
-    def to_dict(self) -> Dict[str, Any]:
-        reason = self.termination_reason or "horizon"
-        return {
-            "episode_return": self.ep_return,
-            "episode_length": self.ep_len,
-            "min_pressure_m": self.min_pressure if self.min_pressure < float("inf") else None,
-            "violation_steps": self.violation_steps,
-            "total_steps": self.ep_len,
-            "fire_flow_ratio": float(np.mean(self.fire_ratios)) if self.fire_ratios else None,
-            "has_fire": len(self.fire_ratios) > 0,
-            "band_full": float(np.mean(self.band_fractions)) if self.band_fractions else None,
-            "band_quiet": float(np.mean(self.band_quiet)) if self.band_quiet else None,
-            **horizon_endpoints(self.band_fractions, self.deficits, self.ep_len,
-                                self.horizon, self.hinge_cap_m, reason),
-            "termination_reason": reason,
-            "tank_min_frac": self.tank_min_frac,
-        }
+#: The episode fields `eval_md_<set>.json` keeps per scenario, and the severity
+#: fields joined beside them.
+_PER_EPISODE_KEYS = ("scenario_id", "episode_return", "episode_length", "band_full", "band_quiet",
+                     "band_horizon", "band_deficit_live", "band_deficit_horizon", "survived",
+                     "zero_violation_day", "termination_reason", "min_pressure_m", "fire_ratio")
+_SEVERITY_KEYS = ("peak_draw_lps", "tier", "supply_ratio", "conveyance_limited")
 
 
 def default_baseline_path(cfg: Dict[str, Any]):
@@ -314,15 +247,14 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
 
 
 def aggregate_episode_results(episode_results: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Summary statistics over ``EpisodeTracker.to_dict()`` rows."""
+    """Summary statistics over :func:`scripts.episodes.play_episode` rows."""
     if not episode_results:
         return {}
     returns = [r["episode_return"] for r in episode_results]
     lengths = [r["episode_length"] for r in episode_results]
-    total_steps = sum(r["total_steps"] for r in episode_results)
-    min_pressures = [r["min_pressure_m"] for r in episode_results if r["min_pressure_m"] is not None]
-    fire_ratios = [r["fire_flow_ratio"] for r in episode_results if r["fire_flow_ratio"] is not None]
-    tank_fracs = [r["tank_min_frac"] for r in episode_results]
+    total_steps = sum(lengths)
+    of = lambda k: [r[k] for r in episode_results if r[k] is not None]
+    min_pressures, fire_ratios, tank_fracs = of("min_pressure_m"), of("fire_ratio"), of("tank_min_frac")
     return {
         "n_episodes": len(episode_results),
         "n_steps_total": total_steps,
@@ -336,6 +268,7 @@ def aggregate_episode_results(episode_results: List[Dict[str, Any]]) -> Dict[str
         "fire_delivery_ratio": float(np.mean(fire_ratios)) if fire_ratios else float("nan"),
         "fire_episodes_with_demand": len(fire_ratios),
         "tank_min_level_frac": float(np.min(tank_fracs)) if tank_fracs else float("nan"),
+        "mean_actions_changed_per_step": float(np.mean(of("actuators_changed_per_step"))),
         "length_mean": float(np.mean(lengths)),
         "per_episode_returns": [float(r) for r in returns],
     }
@@ -458,50 +391,23 @@ def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog):
 def evaluate(scenarios: list, env, params, apply_fn, action_fn):
     """Greedy rollouts of ``params`` on every scenario (one env, sequential).
 
-    Returns ``(aggregate, episodes)``: :func:`aggregate_episode_results` plus
-    ``mean_actions_changed_per_step``, and the ``EpisodeTracker.to_dict()`` rows.
+    Returns ``(aggregate, episodes)``: :func:`aggregate_episode_results` and the
+    :func:`scripts.episodes.play_episode` rows.
     """
     import jax.numpy as jnp
 
-    episode_results: List[Dict[str, Any]] = []
-    actions_changed_counts: List[float] = []
-
-    for idx, spec in enumerate(scenarios):
-        spec_dict = spec.to_dict(include_hash=True) if hasattr(spec, "to_dict") else spec
-        obs, info = env.reset(options={"scenario": spec_dict})
+    def act(obs, info):
+        output = apply_fn(params, jnp.asarray(obs[None, :]))
         mask = info.get("action_mask")          # None on the continuous track
-        tracker = EpisodeTracker(horizon=int(spec_dict.get("horizon_steps", 288)))
-        ep_actions_changed: List[int] = []
+        return np.asarray(action_fn(output, mask[None, :, :]) if mask is not None
+                          else action_fn(output))[0]
 
-        for _ in range(int(spec_dict.get("horizon_steps", 1000))):
-            output = apply_fn(params, jnp.asarray(obs[None, :]))
-            action_np = np.asarray(
-                action_fn(output, mask[None, :, :]) if mask is not None
-                else action_fn(output))[0]  # (K,)
-            obs, reward, terminated, truncated, info = env.step(action_np)
-            # MD: level index 0 is hold. Continuous: the env reports how many
-            # settings actually moved (a sub-threshold delta is not an
-            # actuation), which is the same quantity.
-            ep_actions_changed.append(int(info["n_actuators_changed"])
-                                      if "n_actuators_changed" in info
-                                      else int(np.sum(action_np != 0)))
-            mask = info.get("action_mask")
-            tracker.record_step(float(reward), info)
-            if terminated or truncated:
-                break
-
-        _row = tracker.to_dict()
-        _row["scenario_id"] = str(spec_dict.get("scenario_id", idx))
-        episode_results.append(_row)
-        if ep_actions_changed:
-            actions_changed_counts.append(float(np.mean(ep_actions_changed)))
+    episodes: List[Dict[str, Any]] = []
+    for idx, spec in enumerate(scenarios):
+        episodes.append(play_episode(env, act, spec))
         if (idx + 1) % 5 == 0 or idx == len(scenarios) - 1:
-            print(f"  Episode {idx + 1}/{len(scenarios)}: return={tracker.ep_return:.2f}")
-
-    agg = aggregate_episode_results(episode_results)
-    if actions_changed_counts:
-        agg["mean_actions_changed_per_step"] = float(np.mean(actions_changed_counts))
-    return agg, episode_results
+            print(f"  Episode {idx + 1}/{len(scenarios)}: return={episodes[-1]['episode_return']:.2f}")
+    return aggregate_episode_results(episodes), episodes
 
 
 def main(argv=None) -> None:
@@ -684,26 +590,10 @@ def main(argv=None) -> None:
         "provenance_drift": _drift,
         "results": results,
         "paired_vs_do_nothing": paired,
-        # per-episode endpoints, so band and survival are recoverable from this file
-        "per_episode": [{"scenario_id": r.get("scenario_id"),
-                         "episode_return": r.get("episode_return"),
-                         "episode_length": r.get("episode_length"),
-                         "band_full": r.get("band_full"),
-                         "band_quiet": r.get("band_quiet"),
-                         # objective endpoints
-                         "band_horizon": r.get("band_horizon"),
-                         "band_deficit_live": r.get("band_deficit_live"),
-                         "band_deficit_horizon": r.get("band_deficit_horizon"),
-                         "survived": r.get("survived"),
-                         "zero_violation_day": r.get("zero_violation_day"),
-                         "termination_reason": r.get("termination_reason"),
-                         "min_pressure_m": r.get("min_pressure_m"),
-                         "fire_flow_ratio": r.get("fire_flow_ratio"),
-                         # Continuous severity beside the tier; see above.
-                         "peak_draw_lps": _sev.get(str(r.get("scenario_id")), {}).get("peak_draw_lps"),
-                         "tier": _sev.get(str(r.get("scenario_id")), {}).get("tier"),
-                         "supply_ratio": _sev.get(str(r.get("scenario_id")), {}).get("supply_ratio"),
-                         "conveyance_limited": _sev.get(str(r.get("scenario_id")), {}).get("conveyance_limited")}
+        # per-episode endpoints, so band and survival are recoverable from this file;
+        # severity beside the tier, since the draw still varies within a tier
+        "per_episode": [{**{k: r.get(k) for k in _PER_EPISODE_KEYS},
+                         **{k: _sev.get(str(r.get("scenario_id")), {}).get(k) for k in _SEVERITY_KEYS}}
                         for r in episodes],
         "severity_strata": severity_strata(episodes, _sev),
     }

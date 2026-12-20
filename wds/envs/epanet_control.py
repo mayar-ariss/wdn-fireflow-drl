@@ -321,8 +321,8 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
 
         pressures = self._read_junction_pressures()
         obs = self._build_observation(pressures)
-        # Score the t = 0 solve, without charging a reward: eval_baselines.record_step_metrics
-        # consumes the reset info as a real step, so defaults would misreport it.
+        # Score the t = 0 solve, without charging a reward, so the reset info
+        # reports real metrics rather than defaults.
         if pressures.size and self._customer_idx is not None and self._customer_idx.size:
             self._compute_reward_from_pressures(pressures)
         info = self._build_info(obs_pressures=pressures)

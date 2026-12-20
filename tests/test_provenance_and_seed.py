@@ -32,22 +32,26 @@ def _cfg_pinning_nothing():
 
 
 @pytest.mark.parametrize("factory", [_cfg_pinning_base_seed, _cfg_pinning_nothing])
-def test_seed_override_varies_hash_and_name(factory):
+def test_seed_override_varies_hash_and_name(factory, tmp_path):
     """Every distinct --seed yields a distinct hashed config AND a distinct run name.
 
     Otherwise a config pinning ``base_seed`` gets ONE ``train_hash`` for every
-    seed, so ``should_skip`` finds the first seed's checkpoints and the second
+    seed, so the skip check finds the first seed's run and the second
     seed silently no-ops; and a config pinning neither varies the hash but not
     the NAME, so ``resolve_run_dir`` forks to ``<name>_1``.
     """
-    import hashlib
+    from argparse import Namespace
+
+    from scripts.train_common import prepare_run
 
     hashes, names = set(), set()
     for seed in (42, 7, 13, 21):
         cfg = factory()
-        name, master = apply_seed_override(cfg, seed, "default")
+        cfg.update(env={"inp_path": f"data/networks/{NET}/{NET}.inp"})
+        cfg["run"]["output_dir"] = str(tmp_path)
+        name, master, _out, train_hash = prepare_run(cfg, Namespace(seed=seed, force=False), "default")
         assert master == seed
-        hashes.add(hashlib.sha256(json.dumps(cfg, sort_keys=True, default=str).encode()).hexdigest())
+        hashes.add(train_hash)
         names.add(name)
     assert len(hashes) == 4, "seeds must not collide on train_hash"
     assert len(names) == 4, "seeds must not collide on the run directory name"
@@ -67,28 +71,17 @@ def test_seed_override_is_a_noop_without_a_seed():
     assert json.dumps(cfg, sort_keys=True) == before
 
 
-def test_seed_override_is_idempotent():
-    """Applying the same seed twice must not double-suffix the run name."""
-    cfg = _cfg_pinning_base_seed()
-    a, _ = apply_seed_override(cfg, 7, "default")
-    b, _ = apply_seed_override(cfg, 7, "default")
-    assert a == b == "arm_e12_s42_s7"
-
-
-def test_seed_override_suffixes_even_when_the_name_already_claims_that_seed():
+def test_seed_override_suffixes_unless_the_pinned_seed_already_matches():
     """``endswith`` alone is not enough to decide the override is a no-op.
 
     ``arm_e12_s42`` pins ``base_seed 242``, so ``--seed 42`` DOES change the run
     while the name claims otherwise. The suffix is skipped only when the pinned
-    seed already equals the override.
+    seed already equals the override, so applying the same seed twice does not
+    double-suffix.
     """
     cfg = _cfg_pinning_base_seed()
-    name, _ = apply_seed_override(cfg, 42, "default")
-    assert name == "arm_e12_s42_s42"
-
-    already = {"seed": 7, "collection": {"scenario_seed": 7}, "run": {"name": "arm_s7"}}
-    name2, _ = apply_seed_override(already, 7, "default")
-    assert name2 == "arm_s7"
+    assert apply_seed_override(cfg, 42, "default")[0] == "arm_e12_s42_s42"
+    assert apply_seed_override(cfg, 42, "default")[0] == "arm_e12_s42_s42"
 
 
 # ---------------------------------------------------------------------------
@@ -107,18 +100,12 @@ def test_training_provenance_stamps_the_design():
     assert "eval_scenarios_path" in p
 
 
-def test_provenance_drift_detects_a_changed_design():
-    cur = training_provenance(_shipped_cfg())
-    recorded = dict(cur, design_fingerprint="inp:0000000000000000")
-    msgs = provenance_drift(recorded, cur)
-    assert any("DESIGN DRIFT" in m for m in msgs)
-
-
-def test_provenance_drift_detects_a_changed_corpus():
+@pytest.mark.parametrize("key,msg", [("design_fingerprint", "DESIGN DRIFT"),
+                                     ("eval_corpus_hash", "CORPUS DRIFT (eval)")])
+def test_provenance_drift_detects_a_changed_input(key, msg):
     cur = dict(training_provenance(_shipped_cfg()), eval_corpus_hash="sha256:aaaa")
-    recorded = dict(cur, eval_corpus_hash="sha256:bbbb")
-    msgs = provenance_drift(recorded, cur)
-    assert any("CORPUS DRIFT (eval)" in m for m in msgs)
+    recorded = dict(cur, **{key: "sha256:bbbb"})
+    assert any(msg in m for m in provenance_drift(recorded, cur))
 
 
 def test_provenance_drift_never_passes_silently_on_a_missing_comparand():
@@ -136,8 +123,9 @@ def test_provenance_drift_never_passes_silently_on_a_missing_comparand():
 
 
 def test_provenance_drift_reports_absence_rather_than_matching():
-    assert provenance_drift(None, {})
-    assert any("UNVERIFIED" in m for m in provenance_drift({}, {}))
+    assert any("UNVERIFIED" in m for m in provenance_drift(None, {}))
+    # a provenance block that lacks only the design stamp
+    assert any("design fingerprint absent" in m for m in provenance_drift({"inp_path": "x.inp"}, {}))
 
 
 def test_train_and_corpus_hashes_are_distinct_quantities():
@@ -147,11 +135,11 @@ def test_train_and_corpus_hashes_are_distinct_quantities():
     hash against a corpus hash reports spurious drift. Only ``*_corpus_hash``
     may drive the drift check.
     """
-    cur = {"train_corpus_hash": "sha256:same", "eval_corpus_hash": "sha256:same"}
-    rec = {"train_scenarios_hash": "sha256:sampled", "eval_scenarios_hash": "sha256:other"}
-    msgs = provenance_drift(rec, cur)
-    assert not any("CORPUS DRIFT" in m for m in msgs), \
-        "*_scenarios_hash must never be read as a corpus hash"
+    rec = {"design_fingerprint": "inp:d", "train_scenarios_hash": "sha256:sampled",
+           "train_corpus_hash": "sha256:corpus"}
+    # eval_policy stamps a re-hashed split with the corpus hash under BOTH keys
+    cur = dict(rec, train_scenarios_hash="sha256:corpus")
+    assert provenance_drift(rec, cur) == [], "*_scenarios_hash must never be read as a corpus hash"
 
 
 # ---------------------------------------------------------------------------
@@ -159,17 +147,18 @@ def test_train_and_corpus_hashes_are_distinct_quantities():
 # ---------------------------------------------------------------------------
 
 def test_scenario_severity_reads_the_profile_not_the_metadata_plateau():
-    from wds.scenarios.library import load_scenarios
+    """Every burst is written with t_end_step = 288 and a metadata peak; the
+    per-step profile is authoritative, summed over bursts step by step."""
     from wds.scenarios.severity import scenario_severity
 
-    specs = load_scenarios(ROOT / "data" / "networks" / NET / "scenarios" / "eval")[:25]
-    for sp in specs:
-        s = scenario_severity(sp)
-        assert s["peak_draw_lps"] > 0
-        assert s["fire_active_steps"] > 0
-        # t_end_step is written as 288 on every burst; the profile is
-        # authoritative and shorter.
-        assert s["fire_end_step"] is None or s["fire_end_step"] <= 288
+    bursts = [{"t_end_step": 288, "per_step_requested_lps": {
+                  "1": {"J-53": 3.0}, "2": {"J-53": 3.0}, "3": {"J-53": 3.0}, "4": {"J-53": 1.0}}},
+              {"t_end_step": 288, "per_step_requested_lps": {"2": {"J-1": 2.0}}}]
+    s = scenario_severity({"dt_minutes": 5, "fire": {
+        "metadata": {"tier": 2, "peak_fire_demand_lps": 31.5}, "bursts": bursts}})
+    assert (s["fire_start_step"], s["fire_end_step"], s["fire_active_steps"]) == (1, 4, 4)
+    assert (s["peak_draw_lps"], s["n_fire_sites"]) == (5.0, 2)       # step 2: 3 + 2 L/s
+    assert s["nominal_peak_lps"] == 31.5
 
 
 def test_conveyance_label_is_a_volume_certificate_not_a_posture():
@@ -177,18 +166,27 @@ def test_conveyance_label_is_a_volume_certificate_not_a_posture():
 
     Opening every PRV is not maximum deliverability on this design (it can kill
     scenarios that holding survives), so a posture cannot certify
-    infeasibility; the label is a volume certificate instead.
+    infeasibility; the label is a volume certificate instead: storage covers a
+    burst the sources cannot follow instantaneously.
     """
-    from wds.scenarios.library import load_scenarios
-    from wds.scenarios.severity import conveyance_labels
+    from wds.scenarios.severity import conveyance_labels, supply_capacity
 
-    specs = load_scenarios(ROOT / "data" / "networks" / NET / "scenarios" / "eval")
-    lab = conveyance_labels(specs, ROOT / "data" / "networks" / NET / f"{NET}.inp")
-    for sid, r in lab["scenarios"].items():
-        if r["conveyance_limited"]:
-            assert r["available_volume_m3"] < r["required_volume_m3"], sid
-        else:
-            assert r["available_volume_m3"] >= r["required_volume_m3"], sid
+    inp = ROOT / "data" / "networks" / NET / f"{NET}.inp"
+    cap = supply_capacity(inp)
+    window_s = 12 * 300                                   # 12 five-minute steps
+
+    def burst(sid, storage_share):
+        # the sources' surplus over base demand plus `storage_share` of the usable
+        # tank volume over the window: supplied by volume iff storage_share <= 1
+        lps = (cap["pump_runout_lps"] - cap["base_demand_lps"]
+               + storage_share * cap["tank_usable_m3"] * 1000.0 / window_s)
+        return {"scenario_id": sid, "dt_minutes": 5, "fire": {"bursts": [
+            {"per_step_requested_lps": {str(t): {"J-53": lps} for t in range(12)}}]}}
+
+    lab = conveyance_labels([burst("stored", 0.5), burst("short", 2.0)], inp)["scenarios"]
+    assert lab["stored"]["supply_ratio_flow"] < 1.0, "the sources alone cannot follow this burst"
+    assert not lab["stored"]["conveyance_limited"]
+    assert lab["short"]["conveyance_limited"]
 
 
 def test_conveyance_labels_load_for_the_shipped_corpus():
@@ -197,20 +195,32 @@ def test_conveyance_labels_load_for_the_shipped_corpus():
     d = load_conveyance_labels(_shipped_cfg(), "train", scenario_list_hash(train))
     assert d, "regenerate the corpus: scripts/data/generate_scenarios.py writes scenario_severity.json"
     assert all("conveyance_limited" in v for v in d.values())
-    with pytest.raises(ValueError, match="rebuild it"):
-        load_conveyance_labels(_shipped_cfg(), "train", "sha256:another-corpus")
 
 
 # ---------------------------------------------------------------------------
 # 6. the smaller ones
 # ---------------------------------------------------------------------------
 
-def test_absent_stamps_are_notes_and_real_mismatches_are_warnings():
+@pytest.mark.parametrize("stamps,where,expect", [
+    ({}, "notes", ("design fingerprint absent", "code fingerprint absent")),
+    ({"design_fingerprint": "inp:0000000000000000", "code_fingerprint": "code:0000000000000000"},
+     "warnings", ("DESIGN MISMATCH", "CODE MISMATCH"))])
+def test_absent_stamps_are_notes_and_real_mismatches_are_warnings(tmp_path, stamps, where, expect):
     """"Cannot check" must not print like "checked and differs".
 
     An absent stamp is common, so routing absence to `warnings` would fire on
     nearly every pairing and train readers to skip the line that matters.
     """
-    src = (ROOT / "scripts" / "eval_policy.py").read_text(encoding="utf-8")
-    assert "(notes if not _got_df else warnings).append(dm)" in src
-    assert "(notes if not _got_cf else warnings).append(cm)" in src
+    from scripts.eval_policy import paired_vs_do_nothing
+
+    cfg = _shipped_cfg()
+    ids = [f"e{i}" for i in range(5)]                    # the pairing needs 5 matched episodes
+    bar = tmp_path / "do_nothing.json"
+    bar.write_text(json.dumps({**stamps, "policies": {"do_nothing": {"episode_details": [
+        {"scenario_id": i, "episode_return": -1.0} for i in ids]}}}), encoding="utf-8")
+    out = paired_vs_do_nothing([{"scenario_id": i, "episode_return": 0.0} for i in ids],
+                               cfg, str(bar), env_cfg=cfg["env"])
+    other = out["warnings" if where == "notes" else "notes"]
+    for text in expect:
+        assert any(text in m for m in out[where]), (text, out[where])
+        assert not any(text in m for m in other), (text, other)

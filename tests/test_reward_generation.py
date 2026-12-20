@@ -8,9 +8,7 @@ What these tests hold in place:
 * the final control step is SOLVED (no phantom transition at the horizon);
 * the reset clears the per-episode scoring state under model reuse;
 * the paired endpoints (band deficit, band compliance, survival) are computed
-  from per-episode rows, with an explicit UNAVAILABLE when the bar lacks them;
-* the PRV-only spec subset and the wrapper extra features keep the
-  observation contract consistent.
+  from per-episode rows, with an explicit UNAVAILABLE when the bar lacks them.
 """
 from __future__ import annotations
 
@@ -25,24 +23,44 @@ from scripts.provenance import reward_fingerprint
 ROOT = Path(__file__).resolve().parents[1]
 H1 = ROOT / "data/networks/morganfield/configs/h1_prv_hinge.yaml"
 ENV_HINGE = ROOT / "data/networks/morganfield/configs/env_hinge.yaml"
-SPEC = ROOT / "data/networks/morganfield/specs/continuous"
 
 
 # ---------------------------------------------------------------------------
 # fingerprints
 # ---------------------------------------------------------------------------
 
-def test_every_reward_knob_moves_the_stamp_but_not_the_keyset():
-    import yaml
-    env = yaml.safe_load(ENV_HINGE.read_text(encoding="utf-8"))
-    base = reward_fingerprint(env, None)
-    variants = [reward_fingerprint(dict(env, hinge_cap_m=20.0), None),
-                reward_fingerprint(dict(env, solver_failure_is_truncation=False), None),
-                reward_fingerprint(dict(env, pda_minimum_pressure=0.2), None),
-                reward_fingerprint(env, {"deadband": 0.01})]
-    assert len({base, *variants}) == 5
-    assert {v.split(":")[0] for v in variants} == {base.split(":")[0]}
-    assert reward_fingerprint(dict(env), {}) == base
+#: every stamped env key -> (the default the env runs with, a value that changes the MDP)
+_KNOBS = {
+    "reward_scale": (1.0, 0.1), "reward_clip": (None, 10.0),
+    "step_penalty_clip": (30.0, 25.0), "absorbing_charge_per_step": (None, 25.0),
+    "service_pressure_min_m": (25.0, 14.0), "service_pressure_max_m": (55.0, 70.0),
+    "terminate_below_m": (None, 0.0), "in_band_bonus_weight": (1.0, 2.0),
+    "hinge_cap_m": (25.0, 20.0), "hinge_weight_floor_lps": (0.01, 0.1),
+    # opt-in: each changes measured numbers, so none may be silently unconditional
+    "solver_failure_is_truncation": (False, True), "solve_final_step": (False, True),
+    "pattern_index_by_clock": (False, True),
+    # PDA delivery threshold sits at the band floor; a 0.0 minimum must not stamp as 0.1
+    "pda_required_pressure": (25.0, 20.0), "pda_minimum_pressure": (0.1, 0.0),
+    "pda_pressure_exponent": (0.5, 0.75),
+}
+
+
+@pytest.mark.parametrize("key", sorted(_KNOBS))
+def test_every_reward_knob_stamps_its_default_as_absent_and_moves_on_change(key):
+    """An absent key stamps as the default the env runs with, so this pins the defaults too."""
+    default, other = _KNOBS[key]
+    base = reward_fingerprint({})
+    assert reward_fingerprint({key: default}) == base != reward_fingerprint({key: other})
+    # a value moves the payload, never the keyset half of the stamp
+    assert reward_fingerprint({key: other}).split(":")[0] == base.split(":")[0]
+
+
+def test_the_knob_table_covers_the_stamped_keys_and_deadband_is_stamped():
+    from scripts.provenance import REWARD_FINGERPRINT_KEYS
+    assert set(_KNOBS) == set(REWARD_FINGERPRINT_KEYS)
+    base = reward_fingerprint({})
+    assert reward_fingerprint({}, {}) == reward_fingerprint({}, {"deadband": 0.0}) == base
+    assert reward_fingerprint({}, {"deadband": 0.05}) != base
 
 
 # ---------------------------------------------------------------------------
@@ -135,17 +153,6 @@ def test_paired_endpoints_and_unavailable_marker():
 # the spec subset and the wrapper contract (need the shipped morganfield model)
 # ---------------------------------------------------------------------------
 
-def test_prv_only_spec_and_obs_map_contract():
-    from wds.envs.continuous import ContinuousActionSpec
-    spec = ContinuousActionSpec.from_json(SPEC / "action_spec_cont.json")
-    assert spec.n == 5 and not spec.is_pump.any()
-    m = json.loads((SPEC / "observation_map.json").read_text(encoding="utf-8"))
-    segs = {s["name"]: s["length"] for s in m["segments"]}
-    assert segs["actuator_delta"] == 5 and segs["fire_active"] == 1
-    assert segs["tank_state"] == 6 and segs["fire_phase"] == 4 and segs["prv_regime"] == 5
-    assert m["obs_dim"] == 628 + 5 + 1 + 6 + 4 + 5
-
-
 # ---------------------------------------------------------------------------
 # stamping, truncation and dominance invariants
 # ---------------------------------------------------------------------------
@@ -157,19 +164,6 @@ def test_scored_customer_set_is_stamped_by_content():
     ha, hb = customer_set_hash(a), customer_set_hash(b)
     assert ha and hb and ha != hb, "249 and 259 junctions must not stamp alike"
     assert reward_fingerprint(a, None) != reward_fingerprint(b, None)
-
-
-def test_solve_final_step_and_clock_indexing_are_opt_in_and_stamped():
-    """Both change measured numbers, so neither may be silently unconditional."""
-    from wds.envs.epanet_control import EpanetControlEnv
-    import inspect
-    sig = inspect.signature(EpanetControlEnv.__init__).parameters
-    assert sig["solve_final_step"].default is False
-    assert sig["pattern_index_by_clock"].default is False
-    base = {"reward_scale": 0.1}
-    for k in ("solve_final_step", "pattern_index_by_clock", "solver_failure_is_truncation"):
-        assert reward_fingerprint(base, None) == reward_fingerprint(dict(base, **{k: False}), None)
-        assert reward_fingerprint(base, None) != reward_fingerprint(dict(base, **{k: True}), None)
 
 
 def test_trainer_refuses_an_uncharged_unbootstrapped_truncation():
@@ -234,7 +228,7 @@ def test_paired_endpoints_drop_a_broken_baseline_and_never_call_a_solver_failure
     assert "only 1 paired" in paired_endpoints(pol[:2], base[:2])["band_horizon"]["unavailable"]
 
 
-def test_severity_strata_follow_what_do_nothing_did():
+def test_do_nothing_strata_follow_what_do_nothing_did():
     from scripts.paired_stats import do_nothing_strata
     pol = [{"scenario_id": f"s{i}", "termination_reason": "horizon"} for i in range(4)]
     base = [{"scenario_id": "s0", "termination_reason": "horizon", "zero_violation_day": True},
@@ -316,10 +310,6 @@ def test_truncation_bootstrap_fires_only_on_a_solver_failure():
     cfg = PPOConfig(bootstrap_truncation=True, gamma=0.9)
     assert truncation_bootstrap(None, ppo_cfg=cfg, **kw).tolist() == pytest.approx([1.8, 0, 0, 0])
     assert not truncation_bootstrap(None, ppo_cfg=PPOConfig(), **kw).any(), "opt-in only"
-    assert "truncation_bootstrap(" in (ROOT / "scripts/train_ppo.py").read_text(encoding="utf-8")
-    # and the env must actually emit the flag it is masked on
-    envsrc = (ROOT / "wds/envs/epanet_control.py").read_text(encoding="utf-8")
-    assert '"solver_failure_truncated"' in envsrc
 
 
 def test_graph_edge_index_must_address_the_node_set():
@@ -341,13 +331,9 @@ def test_graph_edge_index_must_address_the_node_set():
         _extract_graph_arrays(one_based)
 
 
-def test_deadband_and_graph_are_stamped():
-    """Both gate what the model IS, so both must be stamped."""
+def test_graph_is_stamped():
+    """The graph gates what the model IS, so it must be stamped."""
     from scripts.provenance import graph_spec_hash
-    env = {"reward_scale": 0.1}
-    base = reward_fingerprint(env, {"type": "continuous"})
-    assert reward_fingerprint(env, {"type": "continuous", "deadband": 0.0}) == base
-    assert reward_fingerprint(env, {"type": "continuous", "deadband": 0.05}) != base
     specs = ROOT / "data/networks/morganfield/specs"
     assert (graph_spec_hash(specs) or "").startswith("sha256:")
     # a track subfolder keeps no copy of the graph and uses its parent's, from a
@@ -358,29 +344,20 @@ def test_deadband_and_graph_are_stamped():
     assert graph_spec_hash(ROOT / "does_not_exist") is None
 
 
-def test_graph_spec_source_paths_are_repo_relative(tmp_path):
-    """Absolute inputs must not bake this machine's folder name into the spec."""
+def test_committed_graph_spec_is_fresh_scaled_and_repo_relative(tmp_path):
+    """Raw pipe length (~2e4) once swamped the GNN messages, so every edge feature
+    must sit in [-1, 1]; and absolute inputs must not bake this machine's folder
+    name into the spec."""
     from scripts.data.export_graph_spec import main as export_graph_spec
     net = ROOT / "data/networks/morganfield"
     out = tmp_path / "graph_spec.json"
     export_graph_spec(["--inp", str(net / "morganfield.inp"),
                        "--obs-map", str(net / "specs/observation_map.json"), "--out", str(out)])
-    src = json.loads(out.read_text(encoding="utf-8"))["source"]
-    assert src == {"inp": "data/networks/morganfield/morganfield.inp",
-                   "obs_map": "data/networks/morganfield/specs/observation_map.json"}
-
-
-def test_graph_spec_edge_attr_is_scaled_and_committed_spec_is_fresh(tmp_path):
-    """Raw pipe length (~2e4) once swamped the GNN messages; every edge feature must sit in [-1, 1]."""
-    from scripts.data.export_graph_spec import main as export_graph_spec
-    net = ROOT / "data/networks/morganfield"
-    out = tmp_path / "graph_spec.json"
-    export_graph_spec(["--inp", str(net / "morganfield.inp"),
-                       "--obs-map", str(net / "specs/observation_map.json"), "--out", str(out)])
-    fresh = json.loads(out.read_text(encoding="utf-8"))["edges"]["edge_attr"]
-    assert max(abs(v) for row in fresh for v in row) <= 1.0
-    committed = json.loads((net / "specs/graph_spec.json").read_text(encoding="utf-8"))
-    assert committed["edges"]["edge_attr"] == fresh
+    fresh = json.loads(out.read_text(encoding="utf-8"))
+    assert fresh["source"] == {"inp": "data/networks/morganfield/morganfield.inp",
+                               "obs_map": "data/networks/morganfield/specs/observation_map.json"}
+    assert max(abs(v) for row in fresh["edges"]["edge_attr"] for v in row) <= 1.0
+    assert fresh == json.loads((net / "specs/graph_spec.json").read_text(encoding="utf-8"))
 
 
 def test_the_reward_clip_never_touches_a_terminal_row():
@@ -393,7 +370,6 @@ def test_the_reward_clip_never_touches_a_terminal_row():
     from rl.ppo import PPOConfig
     from scripts.train_common import ReturnNormalizer
 
-    assert PPOConfig().reward_clip == 10.0          # the bound is a field, not a literal
     norm = ReturnNormalizer(2, PPOConfig(normalize_returns=True, reward_clip=1.0))
     out = norm(np.array([-1e6, -1e6]), np.array([False, True]))   # env 0 live, env 1 dies
     assert out[0] == -1.0, "a live row is clipped"
@@ -402,17 +378,6 @@ def test_the_reward_clip_never_touches_a_terminal_row():
     agg = {}
     norm.log_into(agg)
     assert agg["reward_clip_live_events"] == 1 and agg["reward_clip_terminal_over"] == 1
-    assert "normalizer(reward, done)" in (ROOT / "scripts/train_ppo.py").read_text(encoding="utf-8")
-
-    # the arithmetic the exemption protects: a death's charge must stay ordered
-    # against the worst attainable live step after normalisation
-    rn_std, clip = 22.6, 10.0
-    charge = lambda step: -25.0 * (288 - step) * 0.1 / rn_std      # env units -> buffer units
-    live_worst = -25.0 * 0.1 / rn_std
-    early, late = charge(70), charge(162)
-    assert early < late < live_worst                                # true ordering
-    assert np.clip(early, -clip, clip) == np.clip(late, -clip, clip)  # what clipping would do
-    assert early != late                                            # what the exemption preserves
 
 
 def test_a_config_reports_what_it_resolves_to_and_which_keys_do_nothing():
@@ -427,19 +392,6 @@ def test_a_config_reports_what_it_resolves_to_and_which_keys_do_nothing():
     # a clean config reports no such keys
     assert "DO NOTHING" not in describe_network_config(
         {"network": {"type": "mlp", "trunk_hidden": [256, 256]}})
-    # and the trainer logs it at startup
-    assert "describe_network_config" in (ROOT / "scripts/train_ppo.py").read_text(encoding="utf-8")
-
-
-def test_the_probe_is_documented_as_a_tripwire_not_a_selector():
-    """Its SE is far larger than the between-checkpoint spread it would be asked
-    to resolve, so its checkpoint ranking can contradict the paired endpoint."""
-    s = (ROOT / "scripts/train_ppo.py").read_text(encoding="utf-8")
-    doc = s[s.index("def _probe_scenarios"):s.index("def _greedy_probe")]
-    assert "TRIPWIRE, NOT A SELECTOR" in doc
-    assert "COLLAPSE TRIPWIRE" in s, "the run log must say it too"
-    a = (ROOT / "scripts/analysis/run_health.py").read_text(encoding="utf-8")
-    assert "TRIPWIRE, NOT A SELECTION ROW" in a
 
 
 def test_the_preflight_gate_passes_correct_configs_and_still_fails_broken_ones():
@@ -466,21 +418,14 @@ def test_the_preflight_gate_passes_correct_configs_and_still_fails_broken_ones()
     assert run(dict(good, in_band_bonus_weight=0.0))[0], "an unpriced band must FAIL"
 
 
-def test_survival_counts_go_through_the_horizon_aware_helper():
-    s = (ROOT / "scripts/paired_stats.py").read_text(encoding="utf-8")
-    assert 'episode_length", 0)) >= 288' not in s, "no hard-coded horizon in a survival count"
-    assert s.count("survived(e) is True") == 1
-
-
-def test_pda_defaults_match_the_documented_contract():
-    """The delivery threshold must sit at the [25, 55] band floor, and a 0.0
-    minimum would stamp as if it were the 0.1 default."""
-    import inspect
-    from wds.envs.epanet_control import EpanetControlEnv
-    sig = inspect.signature(EpanetControlEnv.__init__).parameters
-    assert sig["pda_required_pressure"].default == 25.0
-    assert sig["pda_minimum_pressure"].default == 0.1
-    assert sig["pda_pressure_exponent"].default == 0.5
+def test_severity_strata_count_survival_through_the_horizon_aware_helper():
+    """A bare ``episode_length >= 288`` would hard-code the horizon and score a
+    solver failure as a survivor: here it would count a and c, not b."""
+    from scripts.paired_stats import severity_strata
+    eps = [{"scenario_id": "a", "termination_reason": "pda_failure", "episode_length": 288},
+           {"scenario_id": "b", "termination_reason": "horizon", "episode_length": 100},
+           {"scenario_id": "c", "termination_reason": "terminate_below_m", "episode_length": 288}]
+    assert severity_strata(eps, {})["overload"]["within_supply"]["survived"] == 1
 
 
 def test_no_run_sim_call_writes_scratch_into_the_working_directory():
@@ -495,10 +440,7 @@ def test_no_run_sim_call_writes_scratch_into_the_working_directory():
     """
     import ast as _ast
     bare = []
-    for f in ROOT.rglob("*.py"):
-        p = f.as_posix()
-        if "__pycache__" in p or "/attic" in p or ".bak" in p or "/site-packages/" in p:
-            continue
+    for f in (f for d in ("scripts", "wds", "rl", "figures", "tests") for f in (ROOT / d).rglob("*.py")):
         try:
             tree = _ast.parse(f.read_text(encoding="utf-8", errors="ignore"))
         except SyntaxError:

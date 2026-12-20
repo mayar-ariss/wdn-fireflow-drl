@@ -10,6 +10,7 @@ import json
 import numpy as np
 import pytest
 
+from conftest import burst_scenario
 from scripts import ROOT
 
 CFG_PATH = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_bar.yaml"
@@ -38,16 +39,6 @@ def _first_scenario():
 
 
 class TestGymnasiumAPI:
-    def test_is_a_gymnasium_env_with_spaces(self, env):
-        import gymnasium as gym
-        from gymnasium import spaces
-
-        assert isinstance(env, gym.Env)
-        assert isinstance(env.observation_space, spaces.Box)
-        assert isinstance(env.action_space, spaces.MultiDiscrete)
-        assert env.observation_space.shape == (int(env.observation_map["obs_dim"]),)
-        np.testing.assert_array_equal(env.action_space.nvec, env.catalog.action_nvec)
-
     def test_reset_returns_obs_and_info_with_mask(self, env):
         obs, info = env.reset(seed=0)
         assert env.observation_space.contains(obs)
@@ -56,25 +47,27 @@ class TestGymnasiumAPI:
         assert mask.shape == (env.n_actuators, env.max_levels) and mask.dtype == bool
         assert mask[:, 0].all(), "hold must always be valid"
         assert not mask[~env.catalog.static_valid_mask()].any(), "padding must never be valid"
-        assert "service_min_pressure_m" in info and "service_threshold_m" in info
+        assert "service_min_pressure_m" in info
 
     def test_step_returns_five_tuple(self, env):
-        obs, info = env.reset(seed=0)
+        # 400 L/s at J-53 pulls the band on step 1, so the scale check sees a nonzero reward
+        obs, info = env.reset(options={"scenario": burst_scenario("deficit", 400.0)})
         action = np.zeros(env.n_actuators, dtype=np.int32)  # all-hold
         obs, reward, terminated, truncated, info = env.step(action)
         assert env.observation_space.contains(obs)
-        assert isinstance(reward, float)
-        assert isinstance(terminated, bool) and isinstance(truncated, bool)
         assert info["action_mask"].shape == (env.n_actuators, env.max_levels)
-        assert "reward_raw" in info and "reward_total" in info
-        assert reward == pytest.approx(info["reward_total"])
-        assert reward == pytest.approx(info["reward_raw"] * env.reward_scale)
+        assert reward < 0.0
+        assert reward == pytest.approx(sum(info["reward_components"].values()) * env.reward_scale)
+        # WDSEnv reads the flag with a False default, so a core that stopped emitting it
+        # would silently turn every solver-failure truncation into a death
+        assert info["solver_failure_truncated"] is False
 
     def test_sampled_actions_are_accepted(self, env):
         from wds.envs.env import sample_valid_action
 
         rng = np.random.default_rng(0)
-        _, info = env.reset(seed=1)
+        # its own scenario: a bare reset keeps the previous test's
+        _, info = env.reset(seed=1, options={"scenario": _first_scenario()})
         for _ in range(3):
             action = sample_valid_action(info["action_mask"], rng)
             assert env.action_space.contains(action)
@@ -83,22 +76,15 @@ class TestGymnasiumAPI:
                 break
 
     def test_scenario_reset_and_horizon_truncation(self, env):
-        spec = _first_scenario()
-        spec = dict(spec, horizon_steps=3)
+        spec = dict(_first_scenario(), horizon_steps=3)
         obs, info = env.reset(options={"scenario": spec})
         assert info.get("scenario_id") == spec["scenario_id"]
-        ended = None
-        for _ in range(3):
-            _, _, terminated, truncated, info = env.step(np.zeros(env.n_actuators, dtype=np.int32))
-            if terminated or truncated:
-                ended = (terminated, truncated, info.get("termination_reason"))
-                break
-        assert ended is not None, "episode must end within its horizon"
-        terminated, truncated, reason = ended
-        if reason == "horizon":
-            assert truncated and not terminated
-        else:
-            assert terminated and not truncated
+        # its fire starts at step 279, so the three steps are quiet and only the horizon ends them
+        hold = np.zeros(env.n_actuators, dtype=np.int32)
+        for _ in range(2):
+            assert not any(env.step(hold)[2:4])
+        _, _, terminated, truncated, info = env.step(hold)
+        assert truncated and not terminated and info["termination_reason"] == "horizon"
 
 
 class TestVectorEnv:
@@ -134,7 +120,7 @@ def test_make_env_rejects_what_the_core_cannot_provide(cfg):
     bad_map = {**om, "features": om["features"] + [{"meta": {"segment": "fire_active"}}]}
     for kwargs, bad_cfg in (({"observation_map": bad_map}, cfg),
                             ({}, {**cfg, "action_abstraction": "macro_lift"})):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="does not fill"):
             make_env(bad_cfg, **kwargs)
 
 

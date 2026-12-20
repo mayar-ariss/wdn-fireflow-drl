@@ -267,7 +267,8 @@ flags, obs norm on.
 - `paired_vs_do_nothing` compares `reward_fingerprint` (`<keyset>:<payload>`: a keyset difference means not comparable,
   a payload difference a different reward; the scored junction set enters by content), `design_fingerprint`
   (model bytes), `code_fingerprint` (`eval_stack_files()`:
-  `common.py`, `provenance.py`, `paired_stats.py`, `eval_policy.py`, `eval_baselines.py`; not `wds/` or `rl/`) and
+  `common.py`, `provenance.py`, `paired_stats.py`, `episodes.py`, `eval_policy.py`, `eval_baselines.py`; not `wds/` or
+  `rl/`) and
   `scenario_corpus_hash`;
   the eval JSON also carries `provenance_drift`. A mismatch is a warning; an absent stamp is an UNVERIFIED note, never
   a match. The reward fingerprint hashes `REWARD_FINGERPRINT_KEYS` plus the deadband; an absent key stamps as the

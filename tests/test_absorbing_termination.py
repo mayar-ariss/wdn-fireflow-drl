@@ -11,6 +11,8 @@ With ``step_penalty_clip = C``:
     of the horizon at the worst representable state;
   * the reward_components invariant (sum == reward) still holds.
 """
+import pytest
+
 from conftest import burst_scenario, core_env
 
 
@@ -26,23 +28,19 @@ def _make_env(clip, fire_lps, **kw):
 
 def test_live_step_is_clipped_and_invariant_holds():
     # Hinge reward: a live step earns in [-w_b x cap, 0], so with a tiny clip
-    # a deficit step clips to -C; guard exits still charge the absorbing
-    # penalty. A 30 m ceiling puts the design over the band, so the clip binds.
+    # a deficit step clips to -C. A 30 m ceiling puts the quiet design ~12 m
+    # over the band, so the clip binds without a fire.
     CLIP = 1.0
-    env = _make_env(CLIP, fire_lps=60.0, service_pressure_max_m=30.0)   # no terminate_below_m
+    env = _make_env(CLIP, fire_lps=0.0, service_pressure_max_m=30.0)   # no terminate_below_m
     try:
         out = env.step()
         reward, done, info = float(out[1]), bool(out[2]), out[-1]
         comps = info["reward_components"]
+        assert not done
         assert abs(sum(comps.values()) - reward) < 1e-6, "component-sum invariant broken"
-        if not done:
-            assert abs(reward + CLIP) < 1e-9, (
-                f"a deficit step beyond the clip must clip to -{CLIP}, got {reward}")
-            assert comps["step_clip_correction"] > 0.0, "clip did not bind"
-        else:
-            remaining = 288 - 1
-            assert reward <= -CLIP * remaining + CLIP, (
-                f"guard-terminated step {reward} did not carry the absorbing charge")
+        assert abs(reward + CLIP) < 1e-9, (
+            f"a deficit step beyond the clip must clip to -{CLIP}, got {reward}")
+        assert comps["step_clip_correction"] > 0.0, "clip did not bind"
     finally:
         env.close()
 
@@ -65,22 +63,16 @@ def test_collapse_costs_the_remaining_horizon():
         assert done, "the 5000 L/s fire did not terminate the episode"
         comps = info["reward_components"]
         assert abs(sum(comps.values()) - reward) < 1e-6, "component-sum invariant broken"
-        remaining = 288 - steps
-        expected_floor = -CLIP * (remaining + 1)   # absorbing penalty alone
-        # The terminal step = clipped live income (in [-C, +C]) + absorbing
-        # penalty: within one clip-unit either side of -C x remaining.
-        assert reward <= -CLIP * remaining + CLIP + 1e-6, (
-            f"terminal reward {reward} cheaper than -C x remaining + C")
-        assert reward >= expected_floor - CLIP - 1e-6, (
-            f"terminal reward {reward} below the absorbing floor {expected_floor} - C")
-        # exactly ONE absorbing charge, on whichever guard fired
+        # exactly ONE absorbing charge, on whichever guard fired, of exactly C x remaining
         terminal_comps = [comps.get("pressure_invalid", 0.0),
                           comps.get("pda_convergence_failure", 0.0),
                           comps.get("early_termination", 0.0)]
         charged = [c for c in terminal_comps if c < -1.0]
         assert len(charged) == 1, f"absorbing penalty applied {len(charged)} times: {terminal_comps}"
-        print(f"collapse at step {steps}: terminal reward {reward:.1f} "
-              f"(absorbing floor {expected_floor:.1f}), reason {info.get('termination_reason')}")
+        assert charged[0] == pytest.approx(-CLIP * (288 - steps)), (
+            f"absorbing charge {charged[0]} != -C x remaining ({288 - steps} steps)")
+        # the rest of the terminal step is the clipped live income, in [-C, 0]
+        assert -CLIP - 1e-6 <= reward - charged[0] <= 1e-6, reward
     finally:
         env.close()
 

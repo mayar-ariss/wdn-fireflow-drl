@@ -11,40 +11,16 @@ from scripts.eval_baselines import (
     MaxPumpsValvesPolicyMD,
 )
 
-MD_CAT_PATH = ROOT / "data" / "networks" / "morganfield" / "specs" / "multi_discrete" / "action_catalog_md.json"
-
-
-def _load_catalog():
-    from wds.envs.catalog import MultiDiscreteActionCatalog
-    return MultiDiscreteActionCatalog.from_json(str(MD_CAT_PATH))
-
-
 # =============================================================================
 # DoNothingPolicyMD
 # =============================================================================
 
 
 class TestDoNothingPolicyMD:
-    def test_returns_all_zeros(self):
-        policy = DoNothingPolicyMD(n_actuators=16)
-        obs = np.zeros(100, dtype=np.float32)
-        mask = np.ones((16, 16), dtype=bool)
-        action = policy.select_action(obs, mask)
-        np.testing.assert_array_equal(action, np.zeros(16, dtype=np.int32))
-
-    def test_shape_and_dtype(self):
-        policy = DoNothingPolicyMD(n_actuators=16)
-        action = policy.select_action(np.zeros(10), np.ones((16, 16), dtype=bool))
-        assert action.shape == (16,)
-        assert action.dtype == np.int32
-
-    def test_consistent_across_steps(self):
-        policy = DoNothingPolicyMD(n_actuators=16)
-        obs = np.zeros(10)
-        mask = np.ones((16, 16), dtype=bool)
-        for _ in range(10):
-            action = policy.select_action(obs, mask)
-            assert np.all(action == 0)
+    def test_holds_every_actuator(self, catalog):
+        action = DoNothingPolicyMD(catalog.n_actuators).select_action(None, {})
+        assert action.shape == (catalog.n_actuators,) and action.dtype == np.int32
+        assert not action.any()
 
 
 # =============================================================================
@@ -53,53 +29,15 @@ class TestDoNothingPolicyMD:
 
 
 class TestMaxPumpsValvesPolicyMD:
-    def test_step_0_returns_max_action(self):
-        catalog = _load_catalog()
+    def test_max_at_step_0_then_hold_until_reset(self, catalog):
+        """Step 0: every pump at its top speed, every PRV at its top setpoint."""
         policy = MaxPumpsValvesPolicyMD(catalog)
-        obs = np.zeros(100)
-        mask = catalog.static_valid_mask()
-
-        action = policy.select_action(obs, mask)
-        # Should be non-zero for most actuators
-        assert np.sum(action != 0) > 0
-
-    def test_step_1_returns_hold(self):
-        catalog = _load_catalog()
-        policy = MaxPumpsValvesPolicyMD(catalog)
-        obs = np.zeros(100)
-        mask = catalog.static_valid_mask()
-
-        _ = policy.select_action(obs, mask)  # Step 0
-        action = policy.select_action(obs, mask)  # Step 1
-        np.testing.assert_array_equal(action, np.zeros(catalog.n_actuators, dtype=np.int32))
-
-    def test_after_reset_step_0_returns_max_again(self):
-        catalog = _load_catalog()
-        policy = MaxPumpsValvesPolicyMD(catalog)
-        obs = np.zeros(100)
-        mask = catalog.static_valid_mask()
-
-        first_action = policy.select_action(obs, mask)  # Step 0
-        _ = policy.select_action(obs, mask)  # Step 1
-
+        first = policy.select_action(None, {})
+        top = [np.nanmax(catalog.values[k, 1:n]) for k, n in enumerate(catalog.action_nvec)]
+        np.testing.assert_array_equal(catalog.values[np.arange(catalog.n_actuators), first], top)
+        np.testing.assert_array_equal(policy.select_action(None, {}), np.zeros(catalog.n_actuators, np.int32))
         policy.reset()
-        action_after_reset = policy.select_action(obs, mask)  # Step 0 again
-        np.testing.assert_array_equal(action_after_reset, first_action)
-
-    def test_max_action_correctness(self):
-        """Verify max action: pumps at max speed, PRV at max setpoint."""
-        catalog = _load_catalog()
-        from wds.envs.catalog import make_max_action
-        max_action = make_max_action(catalog)
-
-        for k in range(catalog.n_actuators):
-            n_real = int(catalog.action_nvec[k])
-            idx = int(max_action[k])
-
-            if n_real <= 1:
-                continue
-
-            assert idx == n_real - 1, f"Actuator {k}: expected {n_real - 1}, got {idx}"
+        np.testing.assert_array_equal(policy.select_action(None, {}), first)
 
 
 # =============================================================================
@@ -113,28 +51,19 @@ class TestBaselineIntegration:
     def test_policy_runs_without_crash(self, name):
         """Run each POLICIES baseline on the real env for 3 episodes, verify no crashes."""
         from scripts.common import load_config
-        from scripts.eval_baselines import POLICIES, run_episode
-        from wds.envs.env import make_env
+        from scripts.eval_baselines import _worker_run_chunk
         from wds.scenarios.library import load_scenarios
 
         config_path = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_bar.yaml"
-
-        env = make_env(load_config(config_path))
-        policy = POLICIES[name](env.catalog)
-
-        # Load a few scenarios (multi-network layout)
         scenarios_path = ROOT / "data" / "networks" / "morganfield" / "scenarios" / "eval" / "scenarios.jsonl"
-        scenarios = [sp.to_dict() for sp in load_scenarios(scenarios_path)[:3]]
+        scenarios = load_scenarios(scenarios_path)[:3]
 
-        for scenario in scenarios:
-            # Read horizon from the scenario so the test reflects production dt/horizon.
-            max_steps = int(scenario.get("horizon_steps", 288))
-            result = run_episode(env, policy, scenario, max_steps=max_steps)
+        for result in _worker_run_chunk(load_config(config_path), name, scenarios):
             assert np.isfinite(result["episode_return"])
-            assert result["steps"] > 0
+            assert result["episode_length"] > 0
             if name == "max_pumps_valves":
                 # MaxPumps should have changed actions at step 0
-                assert result["mean_actions_changed_per_step"] > 0
+                assert result["actuators_changed_per_step"] > 0
 
 
 # =============================================================================
@@ -147,14 +76,11 @@ class TestAggregation:
         """Convergence failures should be separated in aggregation."""
         # Only the keys aggregate_baseline_results reads (a failed row: convergence_failure, episode_return).
         ok = {
-            "tier": 1, "episode_return": -5.0, "violation_frac": 0.1,
-            "fire_ratio": 0.9, "fire_ratio_when_active": 0.9,
-            "fire_active": True, "fire_curtailment": True,
-            "mean_pressure": 50.0, "min_pressure": 30.0,
-            "tank_final_level": 0.5, "tank_worst_level": 0.3,
-            "convergence_failure": False,
-            "deficit_auc": 10.0, "violation_duration": 0.2, "pressure_p5": 35.0,
-            "mean_actions_changed_per_step": 3.0,
+            "tier": 1, "episode_return": -5.0, "episode_length": 10, "violation_steps": 2,
+            "fire_ratio": 0.9, "min_pressure_m": 30.0, "mean_min_pressure_m": 50.0,
+            "pressure_p5_m": 35.0, "tank_min_frac": 0.3, "tank_final_frac": 0.5,
+            "convergence_failure": False, "deficit_auc": 10.0,
+            "actuators_changed_per_step": 3.0,
         }
         results = [ok, {**ok, "episode_return": -100.0, "convergence_failure": True}]
 
@@ -162,4 +88,7 @@ class TestAggregation:
         assert agg["n_episodes"] == 2
         assert agg["n_convergence_failures"] == 1
         assert agg["n_valid_episodes"] == 1
-        assert "mean_actions_changed_per_step" in agg
+        assert agg["mean_actions_changed_per_step"] == 3.0
+        assert agg["violation_mean"] == pytest.approx(0.2)
+        assert agg["return_all_mean"] == pytest.approx(-52.5)
+        assert agg["per_tier"][1]["n_episodes"] == 1

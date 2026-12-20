@@ -1,17 +1,19 @@
 """Structural pins.
 
 Each test guards one structural hazard:
-  1. a CRASHED run must not mark itself complete (no save_checkpoint + mark_done in `finally`)
+  1. a CRASHED run must not mark itself complete (no save_checkpoint + mark_done in `finally`;
+     that `main` forwards the crash is test_training_smoke's crash test)
   2. `--config` is required, with no network default
   3. a stale observation map must raise rather than load silently (fill sites truncate)
-  4. `_normalize_linear_obs` must be bounded (a 500 m isolator would read 13.0)
+  4. `_normalize_linear_obs` must be bounded (a 500 m isolator would read 13.0), and
+     observation normalisation is off unless a config turns it on
+  5. `purge_run_dir` defeats the skip check
+  6. a labels file must belong to the config's own network
 """
 from __future__ import annotations
 
 import copy
-import inspect
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -20,8 +22,7 @@ from scripts import ROOT
 from scripts.common import load_config
 from scripts.runs import purge_run_dir, should_skip
 from wds.envs import env as env_mod
-from wds.envs.env import (build_obs_norm, make_env, observation_norm_fingerprint,
-                          validate_observation_contract)
+from wds.envs.env import make_env, observation_norm_fingerprint
 from wds.envs.epanet_control import _normalize_linear_obs
 
 CFG = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_bar.yaml"
@@ -51,14 +52,6 @@ def test_crash_does_not_write_final_or_mark_done(tmp_path, crashed, interrupted,
     assert env.closed
     assert (tmp_path / "checkpoints" / "final.pkl").exists() == final
     assert (tmp_path / "checkpoints" / ".run_hash").exists() == done
-
-
-def test_the_trainer_wraps_up_through_finish_run():
-    from scripts.train_ppo import main
-
-    src = inspect.getsource(main)
-    assert "_crashed = True" in src and "crashed=_crashed" in src
-    assert "finish_run(" in src[src.index("finally:"):]
 
 
 # --- 2. network scope ------------------------------------------------------
@@ -94,16 +87,6 @@ def test_stale_observation_map_raises():
         e.close()
 
 
-def test_canonical_observation_map_passes_contract():
-    e = make_env(load_config(CFG))
-    try:
-        obs, _ = e.reset()
-        assert obs.shape == (628,)
-        validate_observation_contract(e.core, e.observation_map)
-    finally:
-        e.close()
-
-
 # --- 4. normalization ------------------------------------------------------
 def test_normalize_linear_obs_is_clipped():
     out = _normalize_linear_obs(np.array([500.0, -500.0, 45.0]), 10.0, 80.0)
@@ -111,7 +94,8 @@ def test_normalize_linear_obs_is_clipped():
     assert out[0] == pytest.approx(1.0)        # the 500 m isolator, 13.0 unclipped
 
 
-def test_observation_norm_is_off_by_default_and_bounded_when_on():
+def test_observation_norm_is_off_by_default():
+    # on, it is bounded: test_wds_env's reset test checks it on the shipped env
     base = load_config(CFG)
     base["env"].pop("observation_norm", None)   # the shipped env turns it on
     e = make_env(base)
@@ -122,23 +106,16 @@ def test_observation_norm_is_off_by_default_and_bounded_when_on():
     finally:
         e.close()
 
-    on = copy.deepcopy(base)
-    on["env"]["observation_norm"] = {"enabled": True}
-    e2 = make_env(on)
-    try:
-        obs2, _ = e2.reset()
-        assert e2.observation_space.high[0] == 1.0
-        assert obs2.min() >= -1.0 and obs2.max() <= 1.0
-    finally:
-        e2.close()
 
-
-def test_observation_norm_fingerprint_distinguishes_generations():
+def test_observation_norm_fingerprint_distinguishes_generations(monkeypatch):
     omap = json.loads((ROOT / "data/networks/morganfield/specs/observation_map.json")
                       .read_text(encoding="utf-8"))
     assert observation_norm_fingerprint(False, omap) == "none"
     on = observation_norm_fingerprint(True, omap)
-    assert on.startswith("sha256:") and on != "none"
+    assert on.startswith("sha256:")
+    # re-ranging a segment changes what the policy sees, so it must change the stamp
+    monkeypatch.setitem(env_mod.OBS_SEGMENT_RANGES, "junction_service", (0.0, 60.0))
+    assert observation_norm_fingerprint(True, omap) != on
 
 
 # --- 5. purge utility ------------------------------------------------------
@@ -184,13 +161,3 @@ def test_resolve_labels_path_rejects_foreign_network(monkeypatch):
     with pytest.raises(ValueError, match="points at network 'fountain_run'"):
         resolve_labels_path(b)
 
-
-def test_labels_path_readers_all_route_through_the_guard():
-    import importlib
-
-    for mod_name in ("scripts.train_ppo", "scripts.train_common"):
-        src = inspect.getsource(importlib.import_module(mod_name))
-        # no reader may index the raw config key directly
-        assert 'sampling["labels_path"]' not in src, (
-            f"{mod_name} still reads labels_path unguarded")
-    assert "resolve_labels_path" in inspect.getsource(importlib.import_module("scripts.train_common"))

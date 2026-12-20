@@ -1,18 +1,14 @@
-"""Shared pytest fixtures (the shipped morganfield catalog, a dummy graph) and two
+"""Shared pytest fixtures (the shipped morganfield action catalog, a dummy graph) and two
 plain helpers for bare-core env tests: ``core_env`` (an ``EpanetControlEnv`` on a
 shipped model) and ``burst_scenario``. Tests import them with ``from conftest import
 ...``, which needs pytest's default ``prepend`` import mode (not ``importlib``)."""
 from __future__ import annotations
 
 
-# Pin this repo's root to the front of sys.path so the package under test is
-# THIS checkout, never a pip-installed sibling (pyproject also sets pythonpath).
-import sys as _sys
 from pathlib import Path as _Path
 
+# pyproject's `pythonpath = ["."]` puts this checkout first on sys.path
 _REPO_ROOT = _Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in _sys.path:
-    _sys.path.insert(0, str(_REPO_ROOT))
 
 import numpy as np
 import pytest
@@ -53,7 +49,6 @@ def dummy_graph_spec():
         "nodes": {
             "node_ids": [f"J{i}" for i in range(n_nodes)],
             "node_attr": node_attr.tolist(),
-            "node_types": ["tank", "pump", "pump", "valve"] + ["junction"] * 6,
             "critical_mask": [True] * 4 + [False] * 6,
         },
         "edges": {
@@ -89,10 +84,12 @@ INP_PATH = str(_REPO_ROOT / "data" / "networks" / "morganfield" / "morganfield.i
 
 @pytest.fixture
 def catalog():
-    """Multi-discrete catalog built from the SHIPPED morganfield model (pumps + PRVs)."""
+    """The multi-discrete catalog training and evaluation load: morganfield's
+    ``action_catalog_md.json`` (10 actuators: 5 pumps at 0.85-1.0, 5 PRVs)."""
     from wds.envs.catalog import MultiDiscreteActionCatalog
 
-    return MultiDiscreteActionCatalog.build(INP_PATH)
+    return MultiDiscreteActionCatalog.from_json(
+        str(_REPO_ROOT / "data/networks/morganfield/specs/multi_discrete/action_catalog_md.json"))
 
 
 def core_env(net, inp_path=None, **kw):
@@ -105,9 +102,9 @@ def core_env(net, inp_path=None, **kw):
     """
     from wds.envs.epanet_control import EpanetControlEnv
 
-    specs = _Path(f"data/networks/{net}/specs")
+    specs = _REPO_ROOT / f"data/networks/{net}/specs"
     return EpanetControlEnv(
-        inp_path=inp_path or f"data/networks/{net}/{net}.inp",
+        inp_path=inp_path or str(_REPO_ROOT / f"data/networks/{net}/{net}.inp"),
         dt_minutes=5, horizon_steps=288,
         customer_junctions_path=str(specs / "customer_junctions.json"),
         **kw,

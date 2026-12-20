@@ -25,13 +25,6 @@ ACTUATOR_TYPE_PRV = 3
 
 HOLD_INDEX = 0
 
-# Pump speeds are relative to rated; overspeed (>1.0) is not a normal control mode.
-DEFAULT_PUMP_LEVELS: List[float] = [0.0, 0.25, 0.5, 0.75, 1.0]
-DEFAULT_PRV_SETPOINTS: List[float] = [
-    10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0,
-    50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0,
-]
-
 _TYPE_NAME = {ACTUATOR_TYPE_PUMP: "pump", ACTUATOR_TYPE_PRV: "prv"}
 _TYPE_CODE = {"pump": ACTUATOR_TYPE_PUMP, "prv": ACTUATOR_TYPE_PRV}
 
@@ -196,18 +189,15 @@ class MultiDiscreteActionCatalog:
         cls,
         inp_path: str,
         *,
-        pump_levels: Optional[List[float]] = None,
-        prv_setpoints: Optional[List[float]] = None,
-        prv_setpoints_by_id: Optional[Dict[str, List[float]]] = None,
+        pump_levels: List[float],
+        prv_setpoints_by_id: Dict[str, List[float]],
         exclude_ids: Optional[List[str]] = None,
     ) -> "MultiDiscreteActionCatalog":
         """Build from the pumps and PRVs in an EPANET INP file.
 
         Args:
             inp_path: Path to the EPANET ``.inp`` file.
-            pump_levels: Pump speed levels (default: ``[0.0, 0.25, 0.5, 0.75, 1.0]``).
-            prv_setpoints: Shared PRV setpoint levels (broadcast to all PRVs
-                if ``prv_setpoints_by_id`` is not supplied).
+            pump_levels: Pump speed levels, relative to rated.
             prv_setpoints_by_id: Per-PRV setpoint grids keyed by PRV id; lets each
                 PRV cap its grid at its own ``max_safe_pressure_m``. Raises
                 ValueError if a PRV is missing.
@@ -216,11 +206,6 @@ class MultiDiscreteActionCatalog:
         Returns:
             A :class:`MultiDiscreteActionCatalog` instance.
         """
-        if pump_levels is None:
-            pump_levels = list(DEFAULT_PUMP_LEVELS)
-        if prv_setpoints_by_id is None and prv_setpoints is None:
-            prv_setpoints = list(DEFAULT_PRV_SETPOINTS)
-
         pump_ids, valve_specs = _parse_actuators_from_inp(inp_path)
 
         # Isolator PRVs sit at sentinel setpoints, so any grid move would be drastic.
@@ -239,15 +224,12 @@ class MultiDiscreteActionCatalog:
             levels_per_actuator.append(pump_levels)
 
         for vid in prv_ids:
-            if prv_setpoints_by_id is not None:
-                if vid not in prv_setpoints_by_id:
-                    raise ValueError(
-                        f"PRV {vid} missing from prv_setpoints_by_id; expected a "
-                        f"per-PRV grid keyed on every PRV id in the INP."
-                    )
-                levels = prv_setpoints_by_id[vid]
-            else:
-                levels = prv_setpoints
+            if vid not in prv_setpoints_by_id:
+                raise ValueError(
+                    f"PRV {vid} missing from prv_setpoints_by_id; expected a "
+                    f"per-PRV grid keyed on every PRV id in the INP."
+                )
+            levels = prv_setpoints_by_id[vid]
             actuator_ids.append(vid)
             actuator_types_list.append(ACTUATOR_TYPE_PRV)
             levels_per_actuator.append(levels)
@@ -407,11 +389,6 @@ def decode_and_apply(
             write_setting(env, cmd["actuator_id"], int(atype), cmd["value"])
             n_changed += 1
     return n_changed
-
-
-def make_hold_action(n_actuators: int) -> np.ndarray:
-    """All-hold action: ``(n_actuators,)`` int zeros."""
-    return np.zeros(n_actuators, dtype=np.int32)
 
 
 def make_max_action(catalog: MultiDiscreteActionCatalog) -> np.ndarray:

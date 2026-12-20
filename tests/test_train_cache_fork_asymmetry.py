@@ -11,7 +11,7 @@ marks the new fork. The trainers therefore search the forks with
 """
 from __future__ import annotations
 
-from scripts.runs import find_completed_run, mark_done, should_skip
+from scripts.runs import find_completed_run, mark_done
 
 
 def _run(out, name, h):
@@ -25,35 +25,16 @@ def _run(out, name, h):
     return d
 
 
-def test_base_name_check_misses_a_completed_fork(tmp_path):
-    """Occupy the base with hash A, then complete hash B -- which forks -- and
-    the BASE-name check can never see B again."""
+def test_the_skip_check_finds_the_completed_fork(tmp_path):
+    """Occupy the base with hash A, then complete hash B -- which forks to r_1,
+    where a base-name check can never see it. The fork-aware search must find
+    both, and must not become a blanket 'always skip'."""
     out = tmp_path / "runs"
-    _run(out, "r", "AAA")                      # base dir, hash AAA
-    forked = _run(out, "r", "BBB")             # forks to r_1, marks r_1
-    assert forked.name == "r_1"
-
-    # a BASE-name check misses it:
-    assert should_skip(out / "r" / "checkpoints", "BBB") is False
-    # the fork-aware search the trainers use finds it:
+    base = _run(out, "r", "AAA")                  # run #1 writes the base dir
+    forked = _run(out, "r", "BBB")                # forks to r_1, marks r_1
+    assert (base.name, forked.name) == ("r", "r_1")
+    assert find_completed_run(out, "r", "AAA") == base
     assert find_completed_run(out, "r", "BBB") == forked
-
-
-def test_unforked_config_still_matches(tmp_path):
-    """Run #1 writes the BASE dir, so the common case matches on the base name
-    and must keep working."""
-    out = tmp_path / "runs"
-    d = _run(out, "r", "AAA")
-    assert d.name == "r"
-    assert find_completed_run(out, "r", "AAA") == d
-    assert should_skip(out / "r" / "checkpoints", "AAA") is True
-
-
-def test_a_genuinely_new_config_is_not_skipped(tmp_path):
-    """Control: the fork-aware search must not become a blanket 'always skip'."""
-    out = tmp_path / "runs"
-    _run(out, "r", "AAA")
-    _run(out, "r", "BBB")
     assert find_completed_run(out, "r", "CCC") is None
 
 

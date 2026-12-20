@@ -207,6 +207,7 @@ wds/fire/           wildfire impact chain: Behave fuels and surface spread, haza
                     exposure, damage and response
 rl/                 MLP/GNN actor-critics, PPO losses, rollout buffer and GAE
 scripts/            trainers (train_common.py holds what both share), evaluators,
+                    episodes.py (the one episode loop every evaluator plays),
                     paired_stats.py (the paired comparison against do-nothing),
                     provenance.py (fingerprints), runs.py (run cache), common.py
                     (logging, workers, config loading), config loader, EPS helpers

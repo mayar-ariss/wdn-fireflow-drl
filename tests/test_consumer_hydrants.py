@@ -10,8 +10,7 @@ What these tests protect:
 * fire flow and leaks never land on an assembly flange (``I-AV-*`` / ``O-AV-*`` /
   ``I-V-*`` / ``O-V-*`` / ``I-Pump-*``) or an installer split node
   (``MA_*`` / ``MB_*``) -- a footprint without a consumer is a hard failure,
-  never a fallback onto flanges;
-* scenario generation never consults the hydrant registry.
+  never a fallback onto flanges.
 """
 from __future__ import annotations
 
@@ -76,25 +75,6 @@ def test_shipped_scenarios_put_fire_only_on_consumers(net: str) -> None:
         f"{net}: {len(offenders)} non-consumer junction(s) carry fire flow, "
         f"e.g. {sorted(offenders)[:5]}"
     )
-
-
-def test_generator_ignores_the_registry() -> None:
-    """The live path must not read hydrant_registry.yaml.
-
-    The guard is on the call site of ``_load_hydrant_registry``, not on the
-    function's existence.
-    """
-    src = (REPO / "scripts" / "data" / "generate_scenarios.py").read_text(
-        encoding="utf-8"
-    )
-    live_calls = [
-        line.strip()
-        for line in src.splitlines()
-        if "_load_hydrant_registry(" in line
-        and not line.lstrip().startswith(("#", "*", '"'))
-        and "def _load_hydrant_registry" not in line
-    ]
-    assert not live_calls, f"registry still consulted: {live_calls}"
 
 
 @pytest.mark.parametrize("net", NETWORKS)

@@ -5,6 +5,7 @@ Each test case has documented expected values to catch off-by-one errors
 in the backwards iteration.
 """
 import numpy as np
+import pytest
 
 from rl.buffer import compute_gae
 
@@ -12,51 +13,20 @@ from rl.buffer import compute_gae
 class TestGAEBasic:
     """Basic GAE computation tests."""
 
-    def test_single_step_no_terminal(self):
-        """Single step, episode continues.
-
-        Setup:
-            - T=1, n_envs=1
-            - reward=1.0, value=0.5, done=False
-            - last_value=0.6
-
-        Expected (gamma=0.99, lambda=0.95):
-            delta = r + gamma * V' - V = 1.0 + 0.99 * 0.6 - 0.5 = 1.094
-            advantage = delta = 1.094 (single step, no recursion)
-            return = advantage + value = 1.094 + 0.5 = 1.594
-        """
+    @pytest.mark.parametrize("done, expected_delta", [
+        (0.0, 1.0 + 0.99 * 0.6 - 0.5),  # episode continues: bootstraps from last_value
+        (1.0, 1.0 + 0 - 0.5),           # episode ends: last_value ignored
+    ])
+    def test_single_step(self, done, expected_delta):
+        """T=1, n_envs=1, reward=1.0, value=0.5, last_value=0.6 (gamma=0.99, lambda=0.95):
+        advantage = delta (no recursion), return = advantage + value."""
         rewards = np.array([[1.0]], dtype=np.float32)
         values = np.array([[0.5]], dtype=np.float32)
-        dones = np.array([[0.0]], dtype=np.float32)
+        dones = np.array([[done]], dtype=np.float32)
         last_value = np.array([0.6], dtype=np.float32)
 
         advantages, returns = compute_gae(rewards, values, dones, last_value, gamma=0.99, gae_lambda=0.95)
 
-        expected_delta = 1.0 + 0.99 * 0.6 - 0.5
-        assert np.isclose(advantages[0, 0], expected_delta, atol=1e-5)
-        assert np.isclose(returns[0, 0], expected_delta + 0.5, atol=1e-5)
-
-    def test_single_step_terminal(self):
-        """Single step, episode ends.
-
-        Setup:
-            - T=1, n_envs=1
-            - reward=1.0, value=0.5, done=True
-            - last_value=0.6 (should be ignored due to done=True)
-
-        Expected (gamma=0.99, lambda=0.95):
-            delta = r + gamma * 0 - V = 1.0 + 0 - 0.5 = 0.5
-            advantage = delta = 0.5
-            return = 0.5 + 0.5 = 1.0
-        """
-        rewards = np.array([[1.0]], dtype=np.float32)
-        values = np.array([[0.5]], dtype=np.float32)
-        dones = np.array([[1.0]], dtype=np.float32)  # Terminal!
-        last_value = np.array([0.6], dtype=np.float32)
-
-        advantages, returns = compute_gae(rewards, values, dones, last_value, gamma=0.99, gae_lambda=0.95)
-
-        expected_delta = 1.0 + 0 - 0.5  # No bootstrap due to done
         assert np.isclose(advantages[0, 0], expected_delta, atol=1e-5)
         assert np.isclose(returns[0, 0], expected_delta + 0.5, atol=1e-5)
 
@@ -109,17 +79,18 @@ class TestGAEEpisodeBoundary:
 class TestGAELambdaExtremes:
     """Tests for lambda=0 (TD(0)) and lambda=1 (Monte Carlo)."""
 
+    rewards = np.array([[1.0], [2.0], [3.0]], dtype=np.float32)
+    values = np.array([[0.5], [1.0], [1.5]], dtype=np.float32)
+    dones = np.array([[0.0], [0.0], [0.0]], dtype=np.float32)
+    last_value = np.array([2.0], dtype=np.float32)
+
     def test_lambda_zero_is_td_zero(self):
         """When lambda=0, GAE reduces to TD(0) advantages.
 
         A_t = delta_t = r_t + gamma * V(s_{t+1}) - V(s_t)
         """
-        rewards = np.array([[1.0], [2.0], [3.0]], dtype=np.float32)
-        values = np.array([[0.5], [1.0], [1.5]], dtype=np.float32)
-        dones = np.array([[0.0], [0.0], [0.0]], dtype=np.float32)
-        last_value = np.array([2.0], dtype=np.float32)
-
-        advantages, _ = compute_gae(rewards, values, dones, last_value, gamma=0.99, gae_lambda=0.0)
+        advantages, _ = compute_gae(self.rewards, self.values, self.dones, self.last_value,
+                                    gamma=0.99, gae_lambda=0.0)
 
         # Each advantage is just the TD error, no trace
         delta_0 = 1.0 + 0.99 * 1.0 - 0.5
@@ -129,6 +100,18 @@ class TestGAELambdaExtremes:
         assert np.isclose(advantages[0, 0], delta_0, atol=1e-4)
         assert np.isclose(advantages[1, 0], delta_1, atol=1e-4)
         assert np.isclose(advantages[2, 0], delta_2, atol=1e-4)
+
+    def test_lambda_one_is_monte_carlo(self):
+        """When lambda=1, the return is the discounted reward sum, bootstrapped
+        from last_value after the final step: G_t = r_t + gamma * G_{t+1}.
+        """
+        _, returns = compute_gae(self.rewards, self.values, self.dones, self.last_value,
+                                 gamma=0.99, gae_lambda=1.0)
+
+        G_2 = 3.0 + 0.99 * 2.0
+        G_1 = 2.0 + 0.99 * G_2
+        G_0 = 1.0 + 0.99 * G_1
+        assert np.allclose(returns[:, 0], [G_0, G_1, G_2], atol=1e-4)
 
 
 class TestGAEVectorized:

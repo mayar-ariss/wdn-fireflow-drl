@@ -33,7 +33,8 @@ import numpy as np
 from scripts.common import (
     configure_logging, load_config, resolve_num_workers, silence_noisy_loggers
 )
-from scripts.paired_stats import horizon_endpoints, mean_ci
+from scripts.episodes import play_episode
+from scripts.paired_stats import mean_ci
 from scripts.provenance import (
     design_fingerprint, reward_fingerprint, code_fingerprint, eval_stack_files
 )
@@ -43,9 +44,6 @@ from wds.paths import network_name_from_config, resolve_scenario_path
 #: Stamped, never keyed; shared with eval_policy.py so paired stamps match.
 _CODE_FILES = eval_stack_files()
 
-# Pressures below this mean EPANET's PDA solve is numerically unreliable
-# ("stressed but broken" rather than merely stressed).
-CONVERGENCE_FAILURE_PRESSURE_THRESHOLD = -20.0  # metres
 # Episodes whose when-active fire ratio sits below this are convergence-adjacent
 # failures (non-physical PDA states) and are reported separately.
 FIRE_RATIO_OUTLIER_THRESHOLD = 0.05
@@ -62,7 +60,7 @@ class DoNothingPolicyMD:
     def __init__(self, n_actuators: int) -> None:
         self.n_actuators = n_actuators
 
-    def select_action(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    def select_action(self, obs: np.ndarray, info: Dict[str, Any]) -> np.ndarray:
         return np.zeros(self.n_actuators, dtype=np.int32)
 
     def reset(self) -> None:
@@ -79,7 +77,7 @@ class MaxPumpsValvesPolicyMD:
         self.max_action = make_max_action(catalog)
         self._step_count = 0
 
-    def select_action(self, obs: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    def select_action(self, obs: np.ndarray, info: Dict[str, Any]) -> np.ndarray:
         if self._step_count == 0:
             self._step_count += 1
             return self.max_action.copy()
@@ -102,216 +100,55 @@ def format_ci(mean: float, ci_low: float, ci_high: float, fmt: str = ".2f") -> s
     return f"{mean:{fmt}} [{ci_low:{fmt}}, {ci_high:{fmt}}]"
 
 
-_ACCUM_KEYS = (
-    # band_fractions is two-sided [floor, cap] compliance, what policy evals pair
-    # on; violation_fracs is one-sided (below the floor). Do not swap them.
-    "band_fractions", "band_fractions_quiet",
-    "violation_fracs", "fire_ratios", "tank_mean_fracs", "min_pressures", "fire_active_steps",
-    # demand-weighted band deficit per step, metres
-    "band_deficits",
-)
+def _ci(name: str, vals) -> Dict[str, float]:
+    m, lo, hi = mean_ci([v for v in vals if v is not None])
+    return {f"{name}_mean": m, f"{name}_ci_low": lo, f"{name}_ci_high": hi}
 
 
-def make_metric_accumulators() -> Dict[str, list]:
-    return {k: [] for k in _ACCUM_KEYS}
-
-
-def record_step_metrics(info: Dict[str, Any], accum: Dict[str, list]) -> None:
-    min_p = info.get("service_min_pressure_m", 100.0)
-    _bf = info.get("band_fraction")
-    if _bf is not None:
-        accum["band_fractions"].append(float(_bf))
-        if not info.get("fire_active", False):
-            accum["band_fractions_quiet"].append(float(_bf))
-    if info.get("band_deficit_m") is not None:
-        accum["band_deficits"].append(float(info["band_deficit_m"]))
-    accum["violation_fracs"].append(info.get("service_violation_frac", 0.0))
-    accum["fire_ratios"].append(info.get("fire_flow_served_ratio", 1.0))
-    accum["tank_mean_fracs"].append(info.get("tank_mean_level_frac", 1.0))
-    accum["min_pressures"].append(min_p)
-    accum["fire_active_steps"].append(info.get("fire_active", False))
-
-
-# =============================================================================
-# Episode runner
-# =============================================================================
-
-
-def run_episode(env, policy, scenario: Dict[str, Any] | None = None, max_steps: int | None = None) -> Dict[str, Any]:
-    """One episode of ``policy`` on ``scenario`` through a :class:`WDSEnv`; paper-quality metrics."""
-    policy.reset()
-    obs, info = env.reset(options={"scenario": scenario} if scenario is not None else None)
-    mask = info["action_mask"]
-    if max_steps is None:
-        max_steps = int(scenario.get("horizon_steps", 24)) if scenario else 24
-    tier = ((scenario or {}).get("fire") or {}).get("metadata", {}).get("tier", 1)
-
-    total_return = 0.0
-    step_count = 0
-    accum = make_metric_accumulators()
-    actions_changed_list: List[int] = []
-    deficit_auc_accum = 0.0
-    n_violation_steps = 0
-
-    record_step_metrics(info, accum)
-    deficit_auc_accum += info.get("service_deficit_sum_m", 0.0)
-    if info.get("service_violation_frac", 0.0) > 0:
-        n_violation_steps += 1
-    min_tank_mean_frac_seen = info.get("tank_mean_level_frac", 1.0)
-
-    done = False
-    while not done and step_count < max_steps:
-        action = policy.select_action(obs, mask)
-        actions_changed_list.append(int(np.sum(action != 0)))
-        obs, reward, terminated, truncated, info = env.step(action)
-        mask = info["action_mask"]
-        done = bool(terminated or truncated)
-        total_return += reward
-        step_count += 1
-        record_step_metrics(info, accum)
-        deficit_auc_accum += info.get("service_deficit_sum_m", 0.0)
-        if info.get("service_violation_frac", 0.0) > 0:
-            n_violation_steps += 1
-        min_tank_mean_frac_seen = min(min_tank_mean_frac_seen, info.get("tank_mean_level_frac", 1.0))
-
-    min_pressures = accum["min_pressures"]
-    tank_mean_fracs = accum["tank_mean_fracs"]
-    fire_ratios = accum["fire_ratios"]
-    fire_active_steps = accum["fire_active_steps"]
-    worst_pressure = float(np.min(min_pressures))
-    final_tank_frac = tank_mean_fracs[-1] if tank_mean_fracs else 1.0
-
-    fire_active_any = any(fire_active_steps)
-    fire_active_ratios = [r for r, active in zip(fire_ratios, fire_active_steps) if active]
-    fire_ratio_when_active = float(np.mean(fire_active_ratios)) if fire_active_any and fire_active_ratios else 1.0
-
-    valid_pressures = [p for p in min_pressures if p > CONVERGENCE_FAILURE_PRESSURE_THRESHOLD]
-    # The solver's own status decides a convergence failure, not the -20 m
-    # threshold, which would discard real collapses as solver failures.
-    termination_reason = str(info.get("termination_reason") or ("horizon" if step_count >= max_steps else "unknown"))
-    # The accumulators also hold the reset entry; drop it for the horizon forms
-    # so a survivor scores exactly `max_steps` steps.
-    _bf_steps = accum["band_fractions"][1:] if len(accum["band_fractions"]) > step_count else accum["band_fractions"]
-    _def_steps = accum["band_deficits"][1:] if len(accum["band_deficits"]) > step_count else accum["band_deficits"]
-    ends = horizon_endpoints(_bf_steps, _def_steps, step_count, max_steps,
-                             float(info.get("hinge_cap_m", 25.0) or 25.0), termination_reason)
-    band_full = float(np.mean(accum["band_fractions"])) if accum["band_fractions"] else float("nan")
+def _summary(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The 95 % CI block over :func:`scripts.episodes.play_episode` rows."""
+    fire = [r["fire_ratio"] for r in rows if r["fire_ratio"] is not None]
+    kept = [f for f in fire if f >= FIRE_RATIO_OUTLIER_THRESHOLD]
     return {
-        "scenario_id": scenario.get("scenario_id", "unknown") if scenario else "unknown",
-        "tier": tier,
-        "episode_return": float(total_return),
-        "steps": step_count,
-        "termination_reason": termination_reason,
-        "band_full": band_full,
-        "band_quiet": (float(np.mean(accum["band_fractions_quiet"]))
-                       if accum["band_fractions_quiet"] else float("nan")),
-        **ends,
-        "violation_frac": float(np.mean(accum["violation_fracs"])),
-        "fire_ratio": float(np.mean(fire_ratios)),
-        "fire_ratio_when_active": fire_ratio_when_active,
-        "fire_active": fire_active_any,
-        "fire_curtailment": fire_ratio_when_active < 0.99 if fire_active_any else False,
-        "mean_pressure": float(np.mean(valid_pressures)) if valid_pressures else worst_pressure,
-        "min_pressure": float(np.min(valid_pressures)) if valid_pressures else worst_pressure,
-        "worst_pressure_raw": worst_pressure,
-        "tank_final_level": float(final_tank_frac),
-        "tank_worst_level": float(min_tank_mean_frac_seen),
-        "early_termination": step_count < max_steps,
-        # solver status, not a pressure threshold (see above)
-        "convergence_failure": termination_reason == "pda_failure",
-        "deficit_auc": float(deficit_auc_accum),
-        "violation_duration": float(n_violation_steps / max(1, len(accum["min_pressures"]))),
-        "pressure_p5": float(np.percentile(accum["min_pressures"], 5)),
-        "mean_actions_changed_per_step": float(np.mean(actions_changed_list)) if actions_changed_list else 0.0,
+        "n_episodes": len(rows),
+        **_ci("return", [r["episode_return"] for r in rows]),
+        # fraction of steps with any junction below its floor
+        **_ci("violation", [r["violation_steps"] / max(r["episode_length"], 1) for r in rows]),
+        **_ci("fire_ratio_when_active", fire),
+        **_ci("fire_ratio_filtered", kept),
+        "n_fire_active_episodes": len(fire),
+        "n_fire_near_zero": len(fire) - len(kept),
+        "curtailment_rate": sum(f < 0.99 for f in fire) / len(fire) if fire else 0.0,
+        **_ci("deficit_auc", [r["deficit_auc"] for r in rows]),
+        **_ci("pressure_p5", [r["pressure_p5_m"] for r in rows]),
+        **_ci("mean_min_pressure", [r["mean_min_pressure_m"] for r in rows]),
     }
 
 
-# =============================================================================
-# Aggregation
-# =============================================================================
-
-
 def aggregate_baseline_results(episode_results: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Paper-quality aggregate with CIs, fire analysis, severity and per-tier breakdown."""
-    valid = [r for r in episode_results if not r["convergence_failure"]]
-    n_fail = len(episode_results) - len(valid)
-    if not valid:
-        valid = episode_results
-
-    returns = [r["episode_return"] for r in valid]
-    return_ci = mean_ci(returns)
-    # All-episode return, convergence failures included, as in the trainer's
-    # learning curves.
-    return_all_ci = mean_ci([r["episode_return"] for r in episode_results] or returns)
-    violation_ci = mean_ci([r["violation_frac"] for r in valid])
-    fire_ratio_ci = mean_ci([r["fire_ratio"] for r in valid])
-
-    fire_active = [r for r in valid if r["fire_active"]]
-    ratios_active = [r["fire_ratio_when_active"] for r in fire_active]
-    fire_ratio_active_ci = mean_ci(ratios_active) if ratios_active else (1.0, 1.0, 1.0)
-    ratios_filtered = [r for r in ratios_active if r >= FIRE_RATIO_OUTLIER_THRESHOLD]
-    fire_ratio_filtered_ci = mean_ci(ratios_filtered) if ratios_filtered else (1.0, 1.0, 1.0)
-    curtailed = [r for r in fire_active if r["fire_curtailment"]]
-
-    deficit_auc_ci = mean_ci([r["deficit_auc"] for r in valid])
-    violation_duration_ci = mean_ci([r["violation_duration"] for r in valid])
-    pressure_p5_ci = mean_ci([r["pressure_p5"] for r in valid])
-
-    tier_results: Dict[int, list] = defaultdict(list)
+    """CIs, fire delivery over the steps fire flows, and a per-tier breakdown.
+    Convergence failures are counted and left out of all but ``return_all``."""
+    valid = [r for r in episode_results if not r["convergence_failure"]] or episode_results
+    n_fail = sum(bool(r["convergence_failure"]) for r in episode_results)
+    by_tier: Dict[Any, list] = defaultdict(list)
     for r in valid:
-        tier_results[r["tier"]].append(r)
-    per_tier: Dict[int, Dict[str, Any]] = {}
-    for tier, eps in sorted(tier_results.items()):
-        t_fire = [r["fire_ratio_when_active"] for r in eps if r["fire_active"]]
-        t_fire_filtered = [r for r in t_fire if r >= FIRE_RATIO_OUTLIER_THRESHOLD]
-        per_tier[tier] = {
-            "n_episodes": len(eps),
-            "return_ci": mean_ci([r["episode_return"] for r in eps]),
-            "violation_ci": mean_ci([r["violation_frac"] for r in eps]),
-            "fire_ratio_ci": mean_ci(t_fire) if t_fire else (1.0, 1.0, 1.0),
-            "fire_ratio_filtered_ci": mean_ci(t_fire_filtered) if t_fire_filtered else (1.0, 1.0, 1.0),
-            "n_fire_active": len(t_fire),
-            "n_fire_near_zero": len(t_fire) - len(t_fire_filtered),
-            "mean_pressure": float(np.mean([r["mean_pressure"] for r in eps])) if eps else 0,
-            "deficit_auc_ci": mean_ci([r["deficit_auc"] for r in eps]),
-            "violation_duration_ci": mean_ci([r["violation_duration"] for r in eps]),
-            "pressure_p5_ci": mean_ci([r["pressure_p5"] for r in eps]),
-        }
-
-    mean_pressures = [r["mean_pressure"] for r in valid]
-    min_pressures = [r["min_pressure"] for r in valid]
+        by_tier[r["tier"]].append(r)
+    col = lambda k: [r[k] for r in valid if r[k] is not None]
     return {
+        **_summary(valid),
         "n_episodes": len(episode_results),
         "n_valid_episodes": len(valid),
         "n_convergence_failures": n_fail,
         "convergence_failure_rate": n_fail / len(episode_results) if episode_results else 0,
-        "return_mean": return_ci[0], "return_ci_low": return_ci[1], "return_ci_high": return_ci[2],
-        "return_std": float(np.std(returns)),
-        "return_mean_all": return_all_ci[0], "return_all_ci_low": return_all_ci[1], "return_all_ci_high": return_all_ci[2],
-        "violation_mean": violation_ci[0], "violation_ci_low": violation_ci[1], "violation_ci_high": violation_ci[2],
-        "fire_ratio_mean": fire_ratio_ci[0], "fire_ratio_ci_low": fire_ratio_ci[1], "fire_ratio_ci_high": fire_ratio_ci[2],
-        "n_fire_active_episodes": len(fire_active),
-        "fire_ratio_when_active_mean": fire_ratio_active_ci[0],
-        "fire_ratio_when_active_ci_low": fire_ratio_active_ci[1],
-        "fire_ratio_when_active_ci_high": fire_ratio_active_ci[2],
-        "fire_ratio_filtered_mean": fire_ratio_filtered_ci[0],
-        "fire_ratio_filtered_ci_low": fire_ratio_filtered_ci[1],
-        "fire_ratio_filtered_ci_high": fire_ratio_filtered_ci[2],
-        "n_fire_near_zero": len(ratios_active) - len(ratios_filtered),
+        # every episode, failures included, as in the trainer's learning curves
+        **_ci("return_all", [r["episode_return"] for r in episode_results]),
+        "return_std": float(np.std(col("episode_return"))),
+        "worst_min_pressure_m": min(col("min_pressure_m"), default=float("nan")),
+        "worst_tank_min_frac": min(col("tank_min_frac"), default=float("nan")),
+        "mean_tank_final_frac": float(np.mean(col("tank_final_frac"))),
+        "mean_actions_changed_per_step": float(np.mean(col("actuators_changed_per_step"))),
         "fire_ratio_outlier_threshold": FIRE_RATIO_OUTLIER_THRESHOLD,
-        "curtailment_rate": len(curtailed) / len(fire_active) if fire_active else 0,
-        "mean_curtailed_ratio": float(np.mean([r["fire_ratio_when_active"] for r in curtailed])) if curtailed else 1.0,
-        "mean_pressure": float(np.mean(mean_pressures)) if mean_pressures else 0,
-        "worst_min_pressure": float(np.min(min_pressures)) if min_pressures else -100,
-        "deficit_auc_mean": deficit_auc_ci[0], "deficit_auc_ci_low": deficit_auc_ci[1], "deficit_auc_ci_high": deficit_auc_ci[2],
-        "violation_duration_mean": violation_duration_ci[0],
-        "violation_duration_ci_low": violation_duration_ci[1],
-        "violation_duration_ci_high": violation_duration_ci[2],
-        "pressure_p5_mean": pressure_p5_ci[0], "pressure_p5_ci_low": pressure_p5_ci[1], "pressure_p5_ci_high": pressure_p5_ci[2],
-        "mean_tank_final": float(np.mean([r["tank_final_level"] for r in valid])) if valid else 0,
-        "worst_tank_level": float(np.min([r["tank_worst_level"] for r in valid])) if valid else 0,
-        "mean_actions_changed_per_step": float(np.mean([r.get("mean_actions_changed_per_step", 0) for r in valid])) if valid else 0.0,
-        "per_tier": per_tier,
+        "per_tier": {t: _summary(eps) for t, eps in sorted(by_tier.items())},
         "episode_details": episode_results,
     }
 
@@ -327,7 +164,7 @@ def print_comparison_table(results: Dict[str, Any]) -> None:
         p = policies[name]
         viol_str = f"{p['violation_mean'] * 100:.1f}% [{p['violation_ci_low'] * 100:.1f}, {p['violation_ci_high'] * 100:.1f}]"
         print(f"{name:<20} {format_ci(p['return_mean'], p['return_ci_low'], p['return_ci_high'], '.1f'):<22} "
-              f"{viol_str:<20} {p['fire_ratio_mean']:<12.3f} {p.get('deficit_auc_mean', 0):<12.1f} "
+              f"{viol_str:<20} {p['fire_ratio_when_active_mean']:<12.3f} {p['deficit_auc_mean']:<12.1f} "
               f"{p.get('mean_actions_changed_per_step', 0):<10.1f} {p['convergence_failure_rate'] * 100:>9.1f}%")
     print(f"{'=' * 160}")
 
@@ -337,28 +174,31 @@ def print_comparison_table(results: Dict[str, Any]) -> None:
 # =============================================================================
 
 
-def _worker_run_chunk(config, policy_name, scenarios_chunk, max_steps):
+def _worker_run_chunk(config, policy_name, scenarios_chunk):
     """One worker: its own env (EPANET is not thread-safe) + a fresh policy."""
     from wds.envs.env import make_env
 
     silence_noisy_loggers()
     env = make_env(config)
     policy = POLICIES[policy_name](env.catalog)
-    results = [run_episode(env, policy, scenario, max_steps) for scenario in scenarios_chunk]
+    results = []
+    for scenario in scenarios_chunk:
+        policy.reset()
+        results.append(play_episode(env, policy.select_action, scenario))
     env.close()
     return results
 
 
-def evaluate_policy(config, policy_name, scenarios, max_steps, num_workers) -> List[Dict[str, Any]]:
+def evaluate_policy(config, policy_name, scenarios, num_workers) -> List[Dict[str, Any]]:
     if num_workers <= 1:
-        return _worker_run_chunk(config, policy_name, scenarios, max_steps)
+        return _worker_run_chunk(config, policy_name, scenarios)
     from concurrent.futures import ProcessPoolExecutor, as_completed
 
     chunk_size = max(1, (len(scenarios) + num_workers - 1) // num_workers)
     chunks = [scenarios[i:i + chunk_size] for i in range(0, len(scenarios), chunk_size)]
     out: List[Dict[str, Any]] = []
     with ProcessPoolExecutor(max_workers=min(num_workers, len(chunks))) as pool:
-        futures = [pool.submit(_worker_run_chunk, config, policy_name, chunk, max_steps) for chunk in chunks]
+        futures = [pool.submit(_worker_run_chunk, config, policy_name, chunk) for chunk in chunks]
         for future in as_completed(futures):
             out.extend(future.result())
     return out
@@ -379,7 +219,6 @@ def main(argv=None) -> int:
     # reverse an unpaired comparison.
     parser.add_argument("--episodes", "-n", type=int, default=0,
                         help="Episodes per policy (0 = all scenarios, the default)")
-    parser.add_argument("--max-steps", type=int, default=None, help="Max steps per episode (default: scenario horizon)")
     parser.add_argument("--output-dir", default=None, help="Default: runs/<network>/baselines_md")
     parser.add_argument("--scenarios-path", type=str, default=None, help="Override scenarios.jsonl")
     parser.add_argument("--num-workers", type=int, default=0, help="Parallel workers (0=auto, 1=sequential)")
@@ -405,7 +244,7 @@ def main(argv=None) -> int:
     # invalidate the bar; episodes and the scenarios path are keyed too.
     input_hash = hashlib.sha256("|".join([
         json.dumps(config, sort_keys=True, default=str),
-        str(args.episodes), str(args.scenarios_path), str(args.max_steps),
+        str(args.episodes), str(args.scenarios_path),
     ]).encode("utf-8")).hexdigest()[:16]
     if not args.force and should_skip(results_file, input_hash, label="baselines_md"):
         print("  (pass --force to re-run anyway; the cache key does not cover the baseline CODE)")
@@ -435,12 +274,10 @@ def main(argv=None) -> int:
         "action_space_type": "multi_discrete",
         "action_catalog_md_hash": catalog.hash(),
         "n_episodes": n_eps,
-        "max_steps": args.max_steps,
         # None tells the paired reader to apply no pressure threshold: the
         # failure rule is the solver's own status.
         "convergence_failure_threshold": None,
         "convergence_failure_rule": "termination_reason == pda_failure",
-        "legacy_pressure_threshold_m": CONVERGENCE_FAILURE_PRESSURE_THRESHOLD,
         "reward_scale": env_cfg.get("reward_scale", 1.0),
         "reward_clip": env_cfg.get("reward_clip", None),
         # Reward stamp: a policy paired against this bar must carry the same
@@ -463,7 +300,7 @@ def main(argv=None) -> int:
     for name in POLICIES:
         print(f"\n{'=' * 60}\nEvaluating: {name}\n{'=' * 60}")
         t0 = time.time()
-        episode_results = evaluate_policy(config, name, scenarios[:n_eps], args.max_steps, num_workers)
+        episode_results = evaluate_policy(config, name, scenarios[:n_eps], num_workers)
         print(f"  {len(episode_results)} episodes in {time.time() - t0:.1f}s ({num_workers} workers)")
         pr = aggregate_baseline_results(episode_results)
         results["policies"][name] = pr

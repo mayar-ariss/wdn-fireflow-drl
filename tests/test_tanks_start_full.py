@@ -24,33 +24,34 @@ def test_non_full_tank_modes_are_refused() -> None:
             core_env("morganfield", initial_tank_mode=mode)
 
 
-def test_morganfield_env_starts_tanks_at_max() -> None:
-    """End-to-end: the env-written .inp must carry init_level == max_level.
+def test_env_starts_tanks_at_max_whatever_the_inp_says(tmp_path) -> None:
+    """On a copy whose tanks start at min_level, the env-written .inp must still
+    carry init_level == max_level. The shipped .inp already starts them full, so
+    on it a copy-through would pass too."""
+    from conftest import core_env
 
-    Seed-independent -- that is the point of the rule.
-    """
-    net = "morganfield"
-    inp = REPO / "data" / "networks" / net / f"{net}.inp"
-    cfg_path = REPO / "data" / "networks" / net / "configs" / "h1_bar.yaml"
+    lines = (REPO / "data/networks/morganfield/morganfield.inp").read_text(encoding="utf-8").splitlines()
+    for i in range(lines.index("[TANKS]") + 1, len(lines)):
+        tok = lines[i].split()
+        if not tok or tok[0].startswith("["):
+            break
+        if not tok[0].startswith(";"):
+            tok[2] = tok[3]  # Init Level := Min Level
+            lines[i] = " ".join(tok)
+    low = tmp_path / "morganfield_low_tanks.inp"
+    low.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    copy = wntr.network.WaterNetworkModel(str(low))
+    assert copy.tank_name_list, "morganfield is expected to ship tanks"
+    for tid in copy.tank_name_list:
+        assert copy.get_node(tid).init_level < copy.get_node(tid).max_level - 1.0, tid
 
-    import os
-
-    from wds.envs.env import make_env
-    from scripts.config_loader import load_config
-
-    shipped = wntr.network.WaterNetworkModel(str(inp))
-    assert shipped.tank_name_list, "morganfield is expected to ship tanks"
-
-    for seed in (0, 3):
-        env = make_env(load_config(str(cfg_path)))
-        env.reset(seed=seed)
-        base = env.core
-        written = [f for f in os.listdir(base._workdir) if f.endswith(".inp")]
-        model = wntr.network.WaterNetworkModel(
-            os.path.join(base._workdir, written[0])
-        )
-        for tid in shipped.tank_name_list:
+    env = core_env("morganfield", inp_path=str(low))
+    try:
+        env.reset()
+        model = wntr.network.WaterNetworkModel(env._tmp_inp)
+        for tid in copy.tank_name_list:
             tank = model.get_node(tid)
             assert tank.init_level == pytest.approx(tank.max_level, abs=1e-9), (
-                f"seed={seed} tank={tid}: init {tank.init_level} != max {tank.max_level}"
-            )
+                f"tank={tid}: init {tank.init_level} != max {tank.max_level}")
+    finally:
+        env.close()

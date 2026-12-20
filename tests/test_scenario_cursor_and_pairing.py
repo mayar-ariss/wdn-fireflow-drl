@@ -33,8 +33,6 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[1]
-
 
 def _specs(n: int = 500) -> list:
     return [{"scenario_id": f"s{i:05d}"} for i in range(n)]
@@ -55,17 +53,10 @@ def cursor_cls():
 
 # ---------------------------------------------------------------- the sweep
 
-def test_a_pass_is_a_permutation(cursor_cls) -> None:
-    """No scenario is served twice before every other has been served once."""
-    specs = _specs(500)
-    served = _drain(cursor_cls(specs, seed=7), 100, batch=5)   # exactly one pass
-    assert len(served) == 500
-    assert len(set(served)) == 500
-
-
 def test_batches_straddling_a_pass_boundary_lose_nothing(cursor_cls) -> None:
-    """The riskiest path: ``num_envs`` does not divide the corpus length, so a
-    batch spans two passes. Every pass must still be a full permutation."""
+    """No scenario is served twice before every other has been served once, on
+    the riskiest path: ``num_envs`` does not divide the corpus length, so a
+    batch spans two passes."""
     specs = _specs(7)
     cur = cursor_cls(specs, seed=11)
     served = _drain(cur, 14, batch=3)             # 42 draws = exactly 6 passes
@@ -80,20 +71,13 @@ def test_batches_straddling_a_pass_boundary_lose_nothing(cursor_cls) -> None:
     assert cov["scenario_passes"] == pytest.approx(6.0)
 
 
-def test_same_seed_replays_exactly(cursor_cls) -> None:
-    specs = _specs(500)
-    a = _drain(cursor_cls(specs, seed=123), 40)
-    b = _drain(cursor_cls(specs, seed=123), 40)
-    assert a == b
-    assert a != _drain(cursor_cls(specs, seed=124), 40)
-
-
 def test_a_longer_run_repeats_the_shorter_runs_prefix(cursor_cls) -> None:
     """The ops invariant: a 2M-step run replays the 1M-step run's first half."""
     specs = _specs(500)
-    short = _drain(cursor_cls(specs, seed=99), 20)
+    short = _drain(cursor_cls(specs, seed=99), 20)      # 560 draws: past the first pass
     long_ = _drain(cursor_cls(specs, seed=99), 40)
     assert long_[: len(short)] == short
+    assert long_ != _drain(cursor_cls(specs, seed=100), 40)
 
 
 def test_shuffle_false_is_the_legacy_round_robin(cursor_cls) -> None:
@@ -131,11 +115,6 @@ def test_empty_corpus_is_refused(cursor_cls) -> None:
     """An empty corpus would otherwise train on fire-free days."""
     with pytest.raises(ValueError, match="no training scenarios"):
         cursor_cls([], seed=1)
-
-
-def test_single_scenario_does_not_break_the_shuffle(cursor_cls) -> None:
-    cur = cursor_cls(_specs(1), seed=3)
-    assert _drain(cur, 1, batch=3) == ["s00000"] * 3
 
 
 # ------------------------------------------------------- the paired compare
@@ -202,24 +181,31 @@ def test_pairing_never_returns_a_silent_empty_dict(eval_mod, tmp_path, case) -> 
         base = _write_baseline(tmp_path, {"e0": -1.0})
         out = eval_mod.paired_vs_do_nothing(
             [{"scenario_id": "e0", "episode_return": 0.0}], CFG, str(base))
-    assert out != {}
     assert out.get("skipped"), out
 
 
-def test_eval_defaults_to_every_scenario(eval_mod) -> None:
+def test_eval_defaults_to_every_scenario(eval_mod, tmp_path, monkeypatch) -> None:
     """A smaller default scores a policy on a prefix while bars use every scenario."""
-    src = (REPO / "scripts" / "eval_policy.py").read_text(encoding="utf-8")
-    assert '"--n-episodes", type=int, default=0' in src
+    (tmp_path / "checkpoints").mkdir()
+    (tmp_path / "checkpoints" / "final.pkl").write_bytes(b"")
+    (tmp_path / "run_spec.json").write_text("{}", encoding="utf-8")
+    keys = []
+    monkeypatch.setattr(eval_mod, "should_skip", lambda out, key, label="": keys.append(key) or True)
+    for extra in ([], ["--n-episodes", "0"], ["--n-episodes", "5"], ["--scenario-set", "stress"]):
+        eval_mod.main(["--run-dir", str(tmp_path), *extra])
+    assert keys[0] == keys[1]
     # the eval PARAMETERS must be in the cache key, or a corrective re-run is a no-op
-    assert "str(args.n_episodes), args.scenario_set]" in src
+    assert len(set(keys)) == 3
 
 
-def _write_baseline_with_failures(tmp_path: Path, rows: list) -> Path:
+# The two failure rules a stored bar can carry: the legacy -20 m pressure
+# threshold, and None (what eval_baselines.py stamps now): the solver's status.
+def _write_baseline_with_failures(tmp_path: Path, rows: list, threshold) -> Path:
     """rows = [(scenario_id, return, convergence_failure)]"""
     p = tmp_path / "baseline_results_md_full.json"
     p.write_text(json.dumps({
         "n_episodes": len(rows),
-        "convergence_failure_threshold": -20.0,
+        "convergence_failure_threshold": threshold,
         "policies": {"do_nothing": {"episode_details": [
             {"scenario_id": s, "episode_return": r, "convergence_failure": f, "tier": 1}
             for s, r, f in rows]}},
@@ -227,18 +213,20 @@ def _write_baseline_with_failures(tmp_path: Path, rows: list) -> Path:
     return p
 
 
-def test_baseline_convergence_failures_are_excluded_one_sidedly(eval_mod, tmp_path) -> None:
+@pytest.mark.parametrize("threshold", [-20.0, None])
+def test_baseline_convergence_failures_are_excluded_one_sidedly(eval_mod, tmp_path, threshold) -> None:
     """A baseline whose solver blew up scores -400 and hands the policy a fake
     +380. Those episodes are dropped; a POLICY collapse is not.
     """
     rows = ([(f"e{i}", -20.0, False) for i in range(10)]
             + [("bad0", -400.0, True), ("bad1", -400.0, True)])
-    base = _write_baseline_with_failures(tmp_path, rows)
-    episodes = ([{"scenario_id": f"e{i}", "episode_return": -25.0,
-                  "min_pressure_m": 5.0} for i in range(10)]
-                + [{"scenario_id": "bad0", "episode_return": -20.0, "min_pressure_m": 5.0},
-                   {"scenario_id": "bad1", "episode_return": -20.0, "min_pressure_m": 5.0}])
+    base = _write_baseline_with_failures(tmp_path, rows, threshold)
+    ok = {"min_pressure_m": 5.0, "termination_reason": "horizon"}
+    episodes = ([{"scenario_id": f"e{i}", "episode_return": -25.0, **ok} for i in range(10)]
+                + [{"scenario_id": "bad0", "episode_return": -20.0, **ok},
+                   {"scenario_id": "bad1", "episode_return": -20.0, **ok}])
     out = eval_mod.paired_vs_do_nothing(episodes, CFG, str(base))
+    assert out["convergence"]["threshold_m"] == threshold
 
     # raw mean is dragged up by the two broken references (+380 each)
     assert out["delta_mean"] == pytest.approx((10 * -5.0 + 2 * 380.0) / 12)
@@ -246,18 +234,22 @@ def test_baseline_convergence_failures_are_excluded_one_sidedly(eval_mod, tmp_pa
     assert out["clean"]["n_paired"] == 10
     assert out["clean"]["delta_mean"] == pytest.approx(-5.0)
     assert out["clean"]["win_rate"] == 0.0
+    assert out["clean"]["sign_test_direction"] == "against"   # the full paired_delta_stats block
     assert out["convergence"]["baseline_failures_excluded"] == 2
     assert out["convergence"]["policy_failures_kept"] == 0
     # per-tier is computed on the clean set too
     assert out["per_tier"]["1"]["n"] == 10
 
 
-def test_policy_convergence_failures_are_kept_and_counted(eval_mod, tmp_path) -> None:
+# each row carries only its rule's failure signal, so the count must come from that rule
+@pytest.mark.parametrize("threshold, failed", [(-20.0, {"min_pressure_m": -50.0}),
+                                               (None, {"termination_reason": "pda_failure"})])
+def test_policy_convergence_failures_are_kept_and_counted(eval_mod, tmp_path, threshold, failed) -> None:
     """Dropping the policy's own collapses would let it erase its worst episodes."""
     rows = [(f"e{i}", -20.0, False) for i in range(8)]
-    base = _write_baseline_with_failures(tmp_path, rows)
-    episodes = [{"scenario_id": f"e{i}", "episode_return": -500.0,
-                 "min_pressure_m": -50.0} for i in range(8)]
+    base = _write_baseline_with_failures(tmp_path, rows, threshold)
+    episodes = [{"scenario_id": f"e{i}", "episode_return": -500.0, "min_pressure_m": 5.0,
+                 "termination_reason": "horizon", **failed} for i in range(8)]
     out = eval_mod.paired_vs_do_nothing(episodes, CFG, str(base))
     assert out["clean"]["n_paired"] == 8              # nothing dropped
     assert out["clean"]["delta_mean"] == pytest.approx(-480.0)

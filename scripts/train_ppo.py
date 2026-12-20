@@ -132,7 +132,7 @@ def _greedy_probe(cfg, obs_map, action_spec, network, params, scenarios, labels,
         def apply_jit(p, o, train=False):
             return network.apply(p, o, train=train)
 
-    def act(obs):
+    def act(obs, info):
         out = apply_jit(params, jnp.asarray(obs[None, :]), train=False)
         return np.asarray(eval_action_cont(out.mean))[0]
 
@@ -143,13 +143,13 @@ def _greedy_probe(cfg, obs_map, action_spec, network, params, scenarios, labels,
             # fallback: the labels' do-nothing return (measured under h1_bar)
             dn = labels.get(sid, {}).get("dn_return")
             if dn is not None:
-                deltas.append(row["return"] - float(dn))
+                deltas.append(row["episode_return"] - float(dn))
         elif sid in reference:
-            deltas.append(row["return"] - float(reference[sid]["return"]))
+            deltas.append(row["episode_return"] - float(reference[sid]["episode_return"]))
     mean_of = lambda k: float(np.mean([r[k] for r in rows.values()])) if rows else float("nan")
-    out = {"probe_return_mean": mean_of("return"),
-           "probe_len_mean": mean_of("length"),
-           "probe_actuators_changed_per_step": mean_of("moved"),
+    out = {"probe_return_mean": mean_of("episode_return"),
+           "probe_len_mean": mean_of("episode_length"),
+           "probe_actuators_changed_per_step": mean_of("actuators_changed_per_step"),
            "probe_n": len(rows)}
     if deltas:
         out["probe_delta_vs_dn"] = float(np.mean(deltas))
@@ -172,45 +172,22 @@ def _greedy_probe(cfg, obs_map, action_spec, network, params, scenarios, labels,
             out["probe_dn_survivors"] = int(rs)
             out["probe_survival_delta"] = int(ps - rs)
             out["probe_solver_truncations"] = int(
-                sum(1 for s in rows if rows[s].get("solver_truncated")))
+                sum(1 for s in rows if rows[s]["convergence_failure"]))
     return out
 
 
 def _probe_episodes(cfg, obs_map, action_spec, scenarios, act) -> Dict[str, Dict[str, Any]]:
-    """One episode per probe scenario under ``act(obs) -> action``, by scenario id:
-    return, length, actuator moves per step and the shared horizon endpoints.
-
-    A solver failure is flagged ``solver_truncated``: the reward may not charge it.
-    """
-    from scripts.paired_stats import horizon_endpoints
+    """One :func:`scripts.episodes.play_episode` row per probe scenario under
+    ``act(obs, info) -> action``, by scenario id."""
+    from scripts.episodes import play_episode
     from wds.envs.continuous import make_continuous_env
 
     env = make_continuous_env(cfg, observation_map=obs_map, spec=action_spec)
-    rows: Dict[str, Dict[str, Any]] = {}
     try:
-        for sp in scenarios:
-            spec = sp.to_dict(include_hash=True) if hasattr(sp, "to_dict") else sp
-            horizon = int(spec.get("horizon_steps", 288))
-            obs, info = env.reset(options={"scenario": spec})
-            ret, n_steps, changes, defs, bands = 0.0, 0, 0, [], []
-            for _ in range(horizon):
-                obs, r, term, trunc, info = env.step(act(obs))
-                ret += float(r)
-                n_steps += 1
-                changes += int(info.get("n_actuators_changed", 0))
-                defs.append(float(info.get("band_deficit_m", 0.0) or 0.0))
-                bands.append(float(info.get("band_fraction", 0.0) or 0.0))
-                if term or trunc:
-                    break
-            reason = str(info.get("termination_reason") or "horizon")
-            rows[str(spec.get("scenario_id"))] = {
-                "return": ret, "length": n_steps, "moved": changes / max(n_steps, 1),
-                "solver_truncated": reason == "pda_failure",
-                **horizon_endpoints(bands, defs, n_steps, horizon,
-                                    float(info.get("hinge_cap_m", 25.0) or 25.0), reason)}
+        rows = [play_episode(env, act, sp) for sp in scenarios]
     finally:
         env.close()
-    return rows
+    return {str(r["scenario_id"]): r for r in rows}
 
 
 def _probe_reference(cfg, obs_map, action_spec, scenarios, run_dir: Path) -> Dict[str, Dict[str, float]]:
@@ -221,7 +198,7 @@ def _probe_reference(cfg, obs_map, action_spec, scenarios, run_dir: Path) -> Dic
     reward-matched by construction.
     """
     rows = _probe_episodes(cfg, obs_map, action_spec, scenarios,
-                           lambda obs: np.zeros(action_spec.n))
+                           lambda obs, info: np.zeros(action_spec.n))
     (run_dir / "probe_reference.json").write_text(
         json.dumps({"policy": "do_nothing (a = 0)", "rows": rows}, indent=1), encoding="utf-8")
     return rows

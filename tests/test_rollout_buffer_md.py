@@ -1,6 +1,7 @@
 """Tests for multi-discrete rollout buffer."""
 from __future__ import annotations
 
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
@@ -17,11 +18,11 @@ K = 4  # n_actuators
 L = 6  # max_levels
 
 
-def _fill_buffer(buf: RolloutBufferMD, with_per_head: bool = True) -> None:
+def _fill_buffer(buf: RolloutBufferMD) -> None:
     """Fill buffer with synthetic data."""
     rng = np.random.default_rng(42)
     for t in range(buf.rollout_steps):
-        kwargs = dict(
+        buf.add(
             obs=rng.standard_normal((N, OBS_DIM)).astype(np.float32),
             action=rng.integers(0, L, size=(N, K)).astype(np.int32),
             reward=rng.standard_normal(N).astype(np.float32),
@@ -29,109 +30,37 @@ def _fill_buffer(buf: RolloutBufferMD, with_per_head: bool = True) -> None:
             value=rng.standard_normal(N).astype(np.float32),
             log_prob=rng.standard_normal(N).astype(np.float32),
             mask=rng.choice([True, False], size=(N, K, L)),
+            per_head_log_prob=rng.standard_normal((N, K)).astype(np.float32),
         )
-        if with_per_head:
-            kwargs["per_head_log_prob"] = rng.standard_normal((N, K)).astype(
-                np.float32
-            )
-        buf.add(**kwargs)
 
 
-class TestStoreAndRetrieve:
-    def test_fill_and_get_batch(self):
-        buf = RolloutBufferMD(T, N, OBS_DIM, K, L)
-        _fill_buffer(buf)
-        assert buf.is_full()
+def test_fill_flatten_minibatch_and_jax_conversion():
+    buf = RolloutBufferMD(T, N, OBS_DIM, K, L)
+    _fill_buffer(buf)
+    assert buf.is_full()
+    buf.compute_returns_and_advantages(np.zeros(N, dtype=np.float32), gamma=0.99, gae_lambda=0.95)
 
-        last_value = np.zeros(N, dtype=np.float32)
-        buf.compute_returns_and_advantages(last_value, gamma=0.99, gae_lambda=0.95)
+    batch = buf.get_all_data_flat()
+    assert isinstance(batch, PPOBatchMD)
+    assert len(batch) == T * N
+    assert batch.action.shape == (T * N, K) and batch.action.dtype == np.int32
+    assert batch.mask.shape == (T * N, K, L)
+    assert batch.old_log_prob.shape == batch.advantage.shape == (T * N,)  # joint, not per head
+    assert batch.old_per_head_log_prob.shape == (T * N, K)
 
-        batch = buf.get_all_data_flat()
-        assert isinstance(batch, PPOBatchMD)
-        assert len(batch) == T * N
+    mb_size = 2
+    for indices in buf.get_minibatch_indices(np.random.default_rng(0), mb_size):
+        mb = buf.get_batch(indices)
+        assert mb.action.shape == (mb_size, K)
+        assert mb.mask.shape == (mb_size, K, L)
+        assert mb.old_log_prob.shape == (mb_size,)
 
-    def test_action_shape(self):
-        buf = RolloutBufferMD(T, N, OBS_DIM, K, L)
-        _fill_buffer(buf)
-        buf.compute_returns_and_advantages(np.zeros(N), 0.99, 0.95)
-        batch = buf.get_all_data_flat()
-        # (T*N, K)
-        assert batch.action.shape == (T * N, K)
-        assert batch.action.dtype == np.int32
-
-    def test_mask_shape(self):
-        buf = RolloutBufferMD(T, N, OBS_DIM, K, L)
-        _fill_buffer(buf)
-        buf.compute_returns_and_advantages(np.zeros(N), 0.99, 0.95)
-        batch = buf.get_all_data_flat()
-        # (T*N, K, L)
-        assert batch.mask.shape == (T * N, K, L)
-
-    def test_log_prob_shape(self):
-        buf = RolloutBufferMD(T, N, OBS_DIM, K, L)
-        _fill_buffer(buf)
-        buf.compute_returns_and_advantages(np.zeros(N), 0.99, 0.95)
-        batch = buf.get_all_data_flat()
-        # (T*N,) - still scalar joint log prob
-        assert batch.old_log_prob.shape == (T * N,)
-
-    def test_advantage_shape(self):
-        buf = RolloutBufferMD(T, N, OBS_DIM, K, L)
-        _fill_buffer(buf)
-        buf.compute_returns_and_advantages(np.zeros(N), 0.99, 0.95)
-        batch = buf.get_all_data_flat()
-        # (T*N,) - scalar rewards -> scalar advantages
-        assert batch.advantage.shape == (T * N,)
-
-
-class TestMinibatchSampling:
-    def test_minibatch_preserves_actuator_dim(self):
-        buf = RolloutBufferMD(T, N, OBS_DIM, K, L)
-        _fill_buffer(buf)
-        buf.compute_returns_and_advantages(np.zeros(N), 0.99, 0.95)
-
-        rng = np.random.default_rng(0)
-        mb_size = 2
-        mb_indices = buf.get_minibatch_indices(rng, mb_size)
-
-        for indices in mb_indices:
-            batch = buf.get_batch(indices)
-            assert batch.action.shape == (mb_size, K)
-            assert batch.mask.shape == (mb_size, K, L)
-            assert batch.old_log_prob.shape == (mb_size,)
-
-
-class TestJAXConversion:
-    def test_ppo_batch_md_to_jax(self):
-        buf = RolloutBufferMD(T, N, OBS_DIM, K, L)
-        _fill_buffer(buf)
-        buf.compute_returns_and_advantages(np.zeros(N), 0.99, 0.95)
-        batch = buf.get_all_data_flat()
-        jax_batch = ppo_batch_md_to_jax(batch)
-
-        assert jax_batch["action"].shape == (T * N, K)
-        assert jax_batch["mask"].shape == (T * N, K, L)
-        assert jax_batch["old_log_prob"].shape == (T * N,)
-        assert jax_batch["old_per_head_log_prob"].shape == (T * N, K)
-
-
-class TestPerHeadLogProb:
-    def test_per_head_storage_shape(self):
-        buf = RolloutBufferMD(T, N, OBS_DIM, K, L)
-        _fill_buffer(buf, with_per_head=True)
-        buf.compute_returns_and_advantages(np.zeros(N), 0.99, 0.95)
-        batch = buf.get_all_data_flat()
-        assert batch.old_per_head_log_prob.shape == (T * N, K)
-        assert batch.old_per_head_log_prob.dtype == np.float32
-
-    def test_per_head_optional_default_zero(self):
-        """When per_head_log_prob is omitted, storage stays zeros."""
-        buf = RolloutBufferMD(T, N, OBS_DIM, K, L)
-        _fill_buffer(buf, with_per_head=False)
-        buf.compute_returns_and_advantages(np.zeros(N), 0.99, 0.95)
-        batch = buf.get_all_data_flat()
-        assert batch.old_per_head_log_prob.shape == (T * N, K)
-        assert np.all(batch.old_per_head_log_prob == 0.0)
+    # the conversion's only job: integer actions, boolean masks, float32 for the rest
+    jax_batch = ppo_batch_md_to_jax(batch)
+    assert jax_batch["action"].dtype == jnp.int32
+    assert jax_batch["mask"].dtype == jnp.bool_
+    for name in ("obs", "old_log_prob", "old_per_head_log_prob", "advantage", "returns", "value"):
+        assert jax_batch[name].dtype == jnp.float32, name
 
 
 class TestBufferLifecycle:
@@ -159,3 +88,30 @@ class TestBufferLifecycle:
                 mask=np.ones((N, K, L), dtype=bool),
                 per_head_log_prob=np.zeros((N, K), dtype=np.float32),
             )
+
+
+def test_ppo_epochs_compile_the_update_once():
+    """Every minibatch has one shape and dtype set, so the jitted update compiles
+    once per run. A ragged last minibatch would recompile it, and a run takes
+    thousands of updates."""
+    import jax
+    import optax
+
+    from rl.networks import ActorCriticMD, MLPTrunk
+    from rl.ppo import PPOConfig, make_ppo_update_step
+    from scripts.train_common import ppo_epochs
+
+    net = ActorCriticMD(encoder_fn=MLPTrunk(hidden_sizes=[16]), n_actuators=K, max_levels=L, action_nvec=(L,) * K)
+    params = jax.jit(net.init)(jax.random.PRNGKey(0), jnp.zeros((1, OBS_DIM)))  # eager init: 2.5 s
+    cfg = PPOConfig(n_epochs=2, minibatch_size=3)  # 8 rows: 2 minibatches of 3, 2 rows left over
+    opt = optax.adam(1e-3)
+    step = jax.jit(make_ppo_update_step(
+        ppo_cfg=cfg, apply_fn=lambda p, o, train: net.apply(p, o, train=train), optimizer=opt))
+    buf = RolloutBufferMD(T, N, OBS_DIM, K, L)
+    _fill_buffer(buf)
+    buf.masks[:] = True
+    buf.compute_returns_and_advantages(np.zeros(N, dtype=np.float32), gamma=0.99, gae_lambda=0.95)
+    *_, n_updates = ppo_epochs(params, jax.jit(opt.init)(params), jax.random.PRNGKey(1), buffer=buf, ppo_cfg=cfg,
+                               update_step_jit=step, to_jax=ppo_batch_md_to_jax)
+    assert step._cache_size() == 1
+    assert n_updates == 4

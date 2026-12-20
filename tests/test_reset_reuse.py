@@ -42,19 +42,7 @@ def _trajectory(env, scenario, n_steps=4):
     return out
 
 
-def test_signature_change_forces_rebuild():
-    env = _make_env()
-    try:
-        _trajectory(env, _scenario("A", 3.0), n_steps=1)
-        _trajectory(env, _scenario("B", 3.0), n_steps=1)
-        assert env._model_reuse, "expected reuse on identical signature"
-        _trajectory(env, _scenario("C", 3.0, dt=10), n_steps=1)
-        assert not env._model_reuse, "dt change must force a full rebuild"
-    finally:
-        env.close()
-
-
-def test_actuator_writes_do_not_leak_across_reuse():
+def test_actuator_writes_do_not_leak_across_reuse(catalog):
     """EN_STATUS/SETTING writes in episode N must not survive into episode N+1
     on the reuse fast path. A HOLD-only replay cannot expose such a leak,
     because hold never writes. Drive every actuator to a non-hold level for a
@@ -68,14 +56,11 @@ def test_actuator_writes_do_not_leak_across_reuse():
     env = _make_env()
     try:
         # dirty episode: repeatedly slam every actuator via the MD decode path
-        from wds.envs.catalog import MultiDiscreteActionCatalog, decode_and_apply
-        cat = MultiDiscreteActionCatalog.from_json(
-            "data/networks/morganfield/specs/multi_discrete/action_catalog_md.json")
+        from wds.envs.catalog import decode_and_apply, make_max_action
         env.reset_with_scenario(_scenario("A", 6.0))
-        a = np.array([int(np.flatnonzero(cat.valid_mask[k])[-1])
-                      for k in range(cat.n_actuators)])
+        a = make_max_action(catalog)
         for _ in range(4):
-            decode_and_apply(a, cat, env)
+            decode_and_apply(a, catalog, env)
             out = env.step()
             if out[2]:
                 break
@@ -119,5 +104,7 @@ def test_reused_reset_reinitializes_flows():
         assert env._model_reuse, "expected the reuse fast path to engage"
         assert calls == [10], (
             f"reused reset must re-initialize flows with ENinitH(10), saw {calls}")
+        env.reset_with_scenario(_scenario("flow_c", 0.0, dt=10))
+        assert not env._model_reuse, "a dt change must force a full rebuild"
     finally:
         env.close()

@@ -6,6 +6,7 @@ The ``catalog`` fixture is provided by ``tests/conftest.py``.
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from wds.envs.catalog import (
     ACTUATOR_TYPE_PUMP,
@@ -16,15 +17,19 @@ from wds.envs.catalog import (
 from wds.envs.mask import MultiDiscreteMasker
 
 
+def _real_levels(catalog: MultiDiscreteActionCatalog, k: int) -> np.ndarray:
+    """Indices of actuator k's valid non-hold levels (hold, padding and pruned values are NaN)."""
+    return np.flatnonzero(~np.isnan(catalog.values[k]))
+
+
 def _current_settings(catalog: MultiDiscreteActionCatalog) -> np.ndarray:
-    """Create plausible current settings: pumps at 0.5, PRV at 40.0."""
-    return np.where(catalog.actuator_types == ACTUATOR_TYPE_PUMP, 0.5, 40.0)
+    """Every actuator at a middle real level of its grid, so moves both ways exist."""
+    return np.array([catalog.values[k, (lv := _real_levels(catalog, k))[len(lv) // 2]]
+                     for k in range(catalog.n_actuators)])
 
 
-class TestStaticMask:
-    def test_equals_valid_mask(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Shape, hold and padding of ``valid_mask`` itself are pinned in test_catalog_md.py."""
-        np.testing.assert_array_equal(catalog.static_valid_mask(), catalog.valid_mask)
+def _grid_step(catalog: MultiDiscreteActionCatalog, k: int) -> float:
+    return float(np.diff(catalog.values[k, _real_levels(catalog, k)]).min())
 
 
 class TestDynamicMaskDisabled:
@@ -37,94 +42,54 @@ class TestDynamicMaskDisabled:
         np.testing.assert_array_equal(mask, catalog.static_valid_mask())
 
 
-class TestDynamicMaskShape:
-    def test_shape(self, catalog: MultiDiscreteActionCatalog) -> None:
+class TestInvalidAlwaysMasked:
+    def test_invalid_slots_stay_invalid_during_emergency(self, catalog: MultiDiscreteActionCatalog) -> None:
+        """Padding and screen-pruned slots must stay False even during emergency bypass."""
         masker = MultiDiscreteMasker(catalog, {
             "enabled": True,
             "pump_max_delta": 0.25,
             "valve_max_delta": 15.0,
-        })
-        settings = _current_settings(catalog)
-        masker.reset(settings)
-        mask = masker.apply(settings)
-        assert mask.shape == (catalog.n_actuators, catalog.max_levels)
-
-
-class TestHoldNeverMasked:
-    def test_hold_valid_under_rate_limit(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Hold (index 0) must be valid even under rate limiting."""
-        masker = MultiDiscreteMasker(catalog, {
-            "enabled": True,
-            "pump_max_delta": 0.01,  # very restrictive
-            "valve_max_delta": 0.01,
-        })
-        settings = _current_settings(catalog)
-        masker.reset(settings)
-        mask = masker.apply(settings)
-        assert mask[:, HOLD_INDEX].all()
-
-
-class TestPaddingAlwaysMasked:
-    def test_padding_invalid_during_emergency(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Padding slots must stay False even during emergency bypass."""
-        masker = MultiDiscreteMasker(catalog, {
-            "enabled": True,
-            "pump_max_delta": 0.25,
-            "valve_max_delta": 15.0,
-            "emergency_bypass_head_m": 50.0,
             "emergency_delta_multiplier": 100.0,
         })
         settings = _current_settings(catalog)
         masker.reset(settings)
         mask = masker.apply(settings, emergency=True)
-        for k in range(catalog.n_actuators):
-            n_real = int(catalog.action_nvec[k])
-            if n_real < catalog.max_levels:
-                assert not mask[k, n_real:].any(), (
-                    f"Padding should be False for {catalog.actuator_ids[k]} even in emergency"
-                )
+        assert not mask[~catalog.valid_mask].any()
 
 
 class TestDeltaConstraint:
-    def test_pump_delta_masking(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Pump levels beyond delta limit are masked out."""
+    @pytest.mark.parametrize("atype, key", [(ACTUATOR_TYPE_PUMP, "pump_max_delta"),
+                                            (ACTUATOR_TYPE_PRV, "valve_max_delta")])
+    def test_delta_masking(self, catalog: MultiDiscreteActionCatalog, atype, key) -> None:
+        """Levels further than the delta limit from the current setting are masked out."""
+        k = int(np.flatnonzero(catalog.actuator_types == atype)[0])
+        limit = 1.5 * _grid_step(catalog, k)  # mid-step, clear of float ties
         masker = MultiDiscreteMasker(catalog, {
-            "enabled": True,
-            "pump_max_delta": 0.25,
-            "valve_max_delta": 100.0,  # unrestricted valves
-        })
-        settings = _current_settings(catalog)  # pumps at 0.5
+            "enabled": True, "pump_max_delta": 1e6, "valve_max_delta": 1e6, key: limit})
+        settings = _current_settings(catalog)
         masker.reset(settings)
         mask = masker.apply(settings)
 
-        # For first pump (at 0.5), only levels within ±0.25 should be valid:
-        # hold(0), 0.25(idx=2), 0.5(idx=3), 0.75(idx=4) → valid
-        # 0.0(idx=1), 1.0(idx=5) → masked out
-        first_pump = 0
-        assert mask[first_pump, HOLD_INDEX]  # hold always valid
-        assert not mask[first_pump, 1]       # 0.0 → delta=0.5 > 0.25
-        assert mask[first_pump, 2]           # 0.25 → delta=0.25 ≤ 0.25
-        assert mask[first_pump, 3]           # 0.5 → delta=0.0 (same as current)
-        assert mask[first_pump, 4]           # 0.75 → delta=0.25 ≤ 0.25
-        assert not mask[first_pump, 5]       # 1.0 → delta=0.5 > 0.25
+        expected = np.abs(catalog.values[k] - settings[k]) <= limit  # NaN slots: False
+        expected[HOLD_INDEX] = True
+        np.testing.assert_array_equal(mask[k], expected)
+        assert 2 < expected.sum() < len(_real_levels(catalog, k)) + 1, "limit must bind both ways"
 
-    def test_valve_delta_masking(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Valve levels beyond delta limit are masked out."""
-        masker = MultiDiscreteMasker(catalog, {
-            "enabled": True,
-            "pump_max_delta": 100.0,
-            "valve_max_delta": 10.0,
-        })
-        settings = _current_settings(catalog)  # PRVs at 40.0
+    def test_delta_zero_freezes_negative_disables(self, catalog: MultiDiscreteActionCatalog) -> None:
+        """0.0 = freeze: only hold and the current level pass. A ``delta_limit > 0`` gate
+        would make 0.0 silently disable the constraint and leave every head fully open.
+        Negative = disabled."""
+        settings = _current_settings(catalog)
+        masker = MultiDiscreteMasker(catalog, {"enabled": True, "pump_max_delta": 0.0, "valve_max_delta": 0.0})
         masker.reset(settings)
         mask = masker.apply(settings)
+        for k in range(catalog.n_actuators):
+            current = int(np.flatnonzero(catalog.values[k] == settings[k])[0])
+            assert np.flatnonzero(mask[k]).tolist() == [HOLD_INDEX, current], catalog.actuator_ids[k]
 
-        # First PRV, at 40.0 with valve_max_delta=10.0: valid levels are 30.0-50.0 (within ±10.0)
-        prv_k = int(np.flatnonzero(catalog.actuator_types == ACTUATOR_TYPE_PRV)[0])
-        for j in range(1, int(catalog.action_nvec[prv_k])):
-            val = float(catalog.values[prv_k, j])
-            delta = abs(val - 40.0)
-            assert mask[prv_k, j] == (delta <= 10.0), f"Level {val}: delta {delta} vs limit 10.0"
+        masker = MultiDiscreteMasker(catalog, {"enabled": True, "pump_max_delta": -1.0, "valve_max_delta": -1.0})
+        masker.reset(settings)
+        np.testing.assert_array_equal(masker.apply(settings), catalog.static_valid_mask())
 
 
 class TestDwellConstraint:
@@ -132,28 +97,24 @@ class TestDwellConstraint:
         """After a change, non-hold levels are blocked for dwell_steps."""
         masker = MultiDiscreteMasker(catalog, {
             "enabled": True,
-            "pump_max_delta": 1.0,  # unrestricted delta
-            "valve_max_delta": 100.0,
+            "pump_max_delta": 1e6,  # unrestricted delta
+            "valve_max_delta": 1e6,
             "pump_dwell_steps": 3,
         })
-        # Start at 0.5
         settings = _current_settings(catalog)
         masker.reset(settings)
 
-        # Simulate a change: pump 0 moves to 0.75
+        # pump 0 moves to its top level; the first apply registers the change
         changed_settings = settings.copy()
-        changed_settings[0] = 0.75
-        mask = masker.apply(changed_settings)
+        changed_settings[0] = np.nanmax(catalog.values[0])
+        masker.apply(changed_settings)
 
-        # After the change, dwell counter resets to 0.
-        # Next apply should block non-hold levels for pump 0
         mask2 = masker.apply(changed_settings)
-        # Hold must still be valid
         assert mask2[0, HOLD_INDEX]
         # Non-hold non-current levels should be blocked by dwell
-        for j in range(1, int(catalog.action_nvec[0])):
+        for j in _real_levels(catalog, 0):
             val = float(catalog.values[0, j])
-            if abs(val - 0.75) <= 1e-6:
+            if abs(val - changed_settings[0]) <= 1e-6:
                 continue  # same as current, not subject to dwell
             assert not mask2[0, j], f"Level {val} should be blocked by dwell"
 
@@ -161,27 +122,24 @@ class TestDwellConstraint:
 class TestEmergencyBypass:
     def test_emergency_relaxes_delta(self, catalog: MultiDiscreteActionCatalog) -> None:
         """Emergency bypass multiplies delta limits."""
+        pumps = np.flatnonzero(catalog.actuator_types == ACTUATOR_TYPE_PUMP)
+        limit = 1.5 * _grid_step(catalog, pumps[0])
+        span = np.nanmax(catalog.values[pumps]) - np.nanmin(catalog.values[pumps])
         masker = MultiDiscreteMasker(catalog, {
             "enabled": True,
-            "pump_max_delta": 0.25,
-            "valve_max_delta": 10.0,
-            "emergency_delta_multiplier": 4.0,
+            "pump_max_delta": limit,
+            "valve_max_delta": 1e6,
+            "emergency_delta_multiplier": span / limit + 1.0,  # relaxed limit covers the whole grid
         })
-        settings = _current_settings(catalog)  # pumps at 0.5
+        settings = _current_settings(catalog)
         masker.reset(settings)
 
         normal_mask = masker.apply(settings, emergency=False)
-        masker.reset(settings)  # re-reset to clear dwell state
         emergency_mask = masker.apply(settings, emergency=True)
 
-        # Emergency should allow more levels than normal
-        assert emergency_mask.sum() >= normal_mask.sum()
-
-        # In emergency, pump delta = 0.25 × 4 = 1.0 (unrestricted for [0,1] range)
-        # So all pump levels should be valid in emergency
-        for k in range(catalog.n_actuators):
-            if catalog.actuator_types[k] == ACTUATOR_TYPE_PUMP:
-                n_real = int(catalog.action_nvec[k])
-                assert emergency_mask[k, :n_real].all(), (
-                    f"All pump levels should be valid in emergency for {catalog.actuator_ids[k]}"
-                )
+        for k in pumps:
+            real = _real_levels(catalog, k)
+            assert not normal_mask[k, real].all(), "the normal limit must bind"
+            assert emergency_mask[k, real].all(), (
+                f"All pump levels should be valid in emergency for {catalog.actuator_ids[k]}"
+            )

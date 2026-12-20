@@ -15,41 +15,25 @@ K, L = 5, 4
 SPECS = "data/networks/morganfield/specs"
 
 
-def _trunk(dummy_graph_spec, n_nodes=10, gnn_hidden=32):
-    from rl.gnn import HEAGNNTrunk
-
-    return HEAGNNTrunk(
-        segment_starts=[0, n_nodes],
-        segment_lengths=[n_nodes, n_nodes],
-        n_nodes=n_nodes,
-        senders=jnp.array(dummy_graph_spec["edges"]["senders"]),
-        receivers=jnp.array(dummy_graph_spec["edges"]["receivers"]),
-        edge_attr=jnp.array(dummy_graph_spec["edges"]["edge_attr"]),
-        node_attr=jnp.array(dummy_graph_spec["nodes"]["node_attr"]),
-        gnn_hidden=gnn_hidden,
-        message_passing_steps=2,
-    )
-
-
 class TestActorCriticWithGNN:
-    def test_gnn_trunk_output_shape(self, dummy_graph_spec, dummy_obs_map):
-        trunk = _trunk(dummy_graph_spec)
-        rng = jax.random.PRNGKey(42)
-        obs = jax.random.normal(rng, (4, 20))
-        params = trunk.init(rng, obs)
-        embedding, local = trunk.apply(params, obs, train=False)
-        assert embedding.shape == (4, 2 * 32) and local is None  # mean pool + attention pool
-
-    def test_readout_nodes_add_their_own_slots(self, dummy_graph_spec, dummy_obs_map):
+    def test_readout_nodes_add_their_own_slots(self, dummy_graph_spec):
         """Each readout node keeps its own slot, so a change at one of them is
         not averaged away by the pool."""
-        trunk = _trunk(dummy_graph_spec).clone(readout_nodes=(0, 3))
+        from rl.gnn import HEAGNNTrunk
+
+        e = dummy_graph_spec["edges"]
+        trunk = HEAGNNTrunk(
+            segment_starts=[0, 10], segment_lengths=[10, 10], n_nodes=10,
+            senders=jnp.array(e["senders"]), receivers=jnp.array(e["receivers"]), edge_attr=jnp.array(e["edge_attr"]),
+            node_attr=jnp.array(dummy_graph_spec["nodes"]["node_attr"]), gnn_hidden=32, message_passing_steps=2,
+            readout_nodes=(0, 3), actuator_nodes=jnp.array(list(e["actuator_ends"].values())))
         rng = jax.random.PRNGKey(42)
         obs = jax.random.normal(rng, (4, 20))
-        params = trunk.init(rng, obs)
-        out = trunk.apply(params, obs)[0]
-        assert out.shape == (4, 64 + 2 * trunk.readout_dim)
-        moved = trunk.apply(params, obs.at[:, 10].add(5.0))[0]  # fire request at node 0
+        params = jax.jit(trunk.init)(rng, obs)  # jitted: eagerly every op compiles on its own
+        apply = jax.jit(trunk.apply)
+        out = apply(params, obs)[0]
+        assert out.shape == (4, 2 * 32 + 2 * trunk.readout_dim)  # mean + attention pools, 2 readouts
+        moved = apply(params, obs.at[:, 10].add(5.0))[0]  # fire request at node 0
         assert not jnp.allclose(out[:, 64:], moved[:, 64:])
 
     def test_attention_pool_finds_a_fire_far_from_every_readout_node(self):
@@ -66,11 +50,12 @@ class TestActorCriticWithGNN:
             segment_starts=[0, n], segment_lengths=[n, n], n_nodes=n,
             senders=jnp.asarray(np.r_[chain, chain + 1]), receivers=jnp.asarray(np.r_[chain + 1, chain]),
             edge_attr=None, node_attr=jnp.linspace(0, 1, n)[:, None],
-            gnn_hidden=H, message_passing_steps=2, readout_nodes=(0,))
+            gnn_hidden=H, message_passing_steps=2, readout_nodes=(0,), actuator_nodes=jnp.array([[0, 1]]))
         obs = jnp.zeros((1, 2 * n))
-        params = unfreeze(trunk.init(jax.random.PRNGKey(0), obs))
+        params = unfreeze(jax.jit(trunk.init)(jax.random.PRNGKey(0), obs))
         params["params"]["attn"]["kernel"] = jnp.zeros_like(params["params"]["attn"]["kernel"]).at[1, 0].set(50.0)
-        d = jnp.abs(trunk.apply(params, obs.at[0, n + 40].set(1.0))[0] - trunk.apply(params, obs)[0])[0]
+        apply = jax.jit(trunk.apply)
+        d = jnp.abs(apply(params, obs.at[0, n + 40].set(1.0))[0] - apply(params, obs)[0])[0]
         mean_d, attn_d, readout_d = d[:H].max(), d[H:2 * H].max(), d[2 * H:].max()
         assert readout_d == 0.0
         assert attn_d > 5 * mean_d
@@ -91,8 +76,9 @@ class TestActorCriticWithGNN:
              "obs_map_path": str(tmp_path / "observation_map.json")}),
             actuator_ids=list(dummy_graph_spec["edges"]["actuator_ends"]))
         obs = jax.random.normal(jax.random.PRNGKey(0), (4, 22))
-        params = trunk.init(jax.random.PRNGKey(1), obs)
-        (emb, local), (emb2, _) = trunk.apply(params, obs), trunk.apply(params, obs.at[:, 20].add(1.0))
+        params = jax.jit(trunk.init)(jax.random.PRNGKey(1), obs)
+        apply = jax.jit(trunk.apply)
+        (emb, local), (emb2, _) = apply(params, obs), apply(params, obs.at[:, 20].add(1.0))
         assert not jnp.allclose(emb[:, :64], emb2[:, :64])
         assert local.shape == (4, K, 2 * 32 + 2)  # end junctions + status + its has-status flag
 
@@ -104,28 +90,7 @@ class TestActorCriticWithGNN:
         (tmp_path / "observation_map.json").write_text(json.dumps(dummy_obs_map))
         with pytest.raises(ValueError, match="critical_mask"):
             build_actor_critic_md({"type": "gnn"}, n_actuators=K, max_levels=L,
-                                  action_nvec=None, spec_dir=tmp_path)
-
-    def test_actor_critic_with_gnn(self, dummy_graph_spec, dummy_obs_map):
-        from rl.networks import ActorCriticMD
-
-        network = ActorCriticMD(encoder_fn=_trunk(dummy_graph_spec), n_actuators=K, max_levels=L)
-        rng = jax.random.PRNGKey(42)
-        obs = jax.random.normal(rng, (4, 20))
-        params = network.init(rng, obs)
-        out = network.apply(params, obs, train=False)
-        assert out.logits.shape == (4, K, L)
-        assert out.value.shape == (4, 1)
-
-    def test_actor_critic_jittable(self, dummy_graph_spec, dummy_obs_map):
-        from rl.networks import ActorCriticMD
-
-        network = ActorCriticMD(encoder_fn=_trunk(dummy_graph_spec), n_actuators=K, max_levels=L)
-        rng = jax.random.PRNGKey(42)
-        obs = jax.random.normal(rng, (4, 20))
-        params = network.init(rng, obs)
-        out = jax.jit(lambda p, o: network.apply(p, o, train=False))(params, obs)
-        assert jnp.all(jnp.isfinite(out.logits)) and jnp.all(jnp.isfinite(out.value))
+                                  action_nvec=[L] * K, spec_dir=tmp_path)
 
 
 class TestBuildActorCriticMD:
@@ -138,7 +103,7 @@ class TestBuildActorCriticMD:
         assert isinstance(network.encoder_fn, MLPTrunk)
         rng = jax.random.PRNGKey(42)
         obs = jax.random.normal(rng, (4, 50))
-        out = network.apply(network.init(rng, obs), obs, train=False)
+        out = jax.jit(network.apply)(jax.jit(network.init)(rng, obs), obs)
         assert out.logits.shape == (4, K, L) and out.value.shape == (4, 1)
 
     @pytest.mark.parametrize("retired", [{"activation": "tanh"}, {"layer_norm": True}, {"use_node_attr": False}])
@@ -151,24 +116,25 @@ class TestBuildActorCriticMD:
             normalize_network_config({"type": "mlp", **retired})
         normalize_network_config({"type": "mlp", "activation": "ReLU", "layer_norm": False, "use_node_attr": True})
 
-    @pytest.mark.parametrize("type_name", ["graph_gnn", "gnn"])
-    def test_build_gnn_network_with_files(self, tmp_path, dummy_graph_spec, dummy_obs_map, type_name):
+    def test_build_gnn_network_with_files(self, tmp_path, dummy_graph_spec, dummy_obs_map):
         from rl.gnn import HEAGNNTrunk
         from rl.model_factory import build_actor_critic_md
 
         (tmp_path / "graph_spec.json").write_text(json.dumps(dummy_graph_spec))
         (tmp_path / "observation_map.json").write_text(json.dumps(dummy_obs_map))
         network = build_actor_critic_md(
-            {"type": type_name, "gnn_hidden": 32, "gnn_layers": 2, "gnn_type": "sum_agg", "gnn_skip": True},
-            n_actuators=K, max_levels=L, action_nvec=None, spec_dir=tmp_path,
+            {"type": "gnn", "gnn_hidden": 32, "gnn_layers": 2},
+            n_actuators=K, max_levels=L, action_nvec=[4, 4, 3, 2, 4], spec_dir=tmp_path,
             actuator_ids=list(dummy_graph_spec["edges"]["actuator_ends"]),
         )
         assert isinstance(network.encoder_fn, HEAGNNTrunk)
         assert network.encoder_fn.message_passing_steps == 2
         rng = jax.random.PRNGKey(42)
         obs = jax.random.normal(rng, (4, 20))
-        out = network.apply(network.init(rng, obs), obs, train=False)
+        # jitted, as the trainer runs it (rollout step, PPO update)
+        out = jax.jit(network.apply)(jax.jit(network.init)(rng, obs), obs)
         assert out.logits.shape == (4, K, L) and out.value.shape == (4, 1)
+        assert jnp.all(jnp.isfinite(out.logits)) and jnp.all(jnp.isfinite(out.value))
 
     def test_actuators_share_the_policy_head(self, tmp_path, dummy_graph_spec, dummy_obs_map):
         """The GNN's policy head is one set of weights applied per actuator: its
@@ -182,9 +148,9 @@ class TestBuildActorCriticMD:
         shapes = []
         for k in (K, 2):
             net = build_actor_critic_md({"type": "gnn", "gnn_hidden": 32}, n_actuators=k, max_levels=L,
-                                        action_nvec=None, spec_dir=tmp_path, actuator_ids=ids[:k])
-            params = net.init(jax.random.PRNGKey(0), obs)
-            assert net.apply(params, obs).logits.shape == (1, k, L)
+                                        action_nvec=[L] * k, spec_dir=tmp_path, actuator_ids=ids[:k])
+            params = jax.eval_shape(net.init, jax.random.PRNGKey(0), obs)  # shapes only, nothing runs
+            assert jax.eval_shape(net.apply, params, obs).logits.shape == (1, k, L)
             shapes.append(jax.tree_util.tree_map(jnp.shape, params))
         assert shapes[0] == shapes[1]
 
@@ -209,5 +175,6 @@ def test_gnn_builds_on_the_shipped_network(track):
     linked = (np.asarray(net.encoder_fn.edge_obs_index) >= 0).any(axis=1)
     assert linked.sum() == 2 * (5 + 7)  # 5 pumps and 7 PRVs, both directions
     obs = jnp.zeros((2, obs_dim))
-    out = net.apply(net.init(jax.random.PRNGKey(0), obs), obs)
+    # jitted: eager init + apply on the 298-junction graph takes ~3x as long as compiling
+    out = jax.jit(net.apply)(jax.jit(net.init)(jax.random.PRNGKey(0), obs), obs)
     assert all(bool(jnp.all(jnp.isfinite(x))) for x in jax.tree_util.tree_leaves(out))

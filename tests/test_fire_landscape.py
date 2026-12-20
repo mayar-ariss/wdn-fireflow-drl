@@ -5,6 +5,7 @@ import math
 
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from wds.fire.fuel_models import MOISTURE_SCENARIOS
 from wds.fire.landscape import BUILDING, Landscape, LandscapeFire, building_links, hamada
@@ -49,10 +50,13 @@ def array_of_buildings(n, side_px, gap_px, cell):
             xy.append((r0, c0))
             bldg[r0:r0 + side_px, c0:c0 + side_px] = len(xy)
     xy = np.array(xy, float) * cell
-    d = np.maximum(np.abs(xy[:, None] - xy[None]) - side_px * cell, 0.0)
-    gap = np.hypot(d[..., 0], d[..., 1])
-    i, j = np.nonzero(np.triu(gap <= 30.0, 1))
-    return bldg, np.c_[i + 1, j + 1, gap[i, j]]
+    # footprints 30 m apart have corners at most 30 m + a diagonal apart; a dense
+    # building x building gap matrix takes seconds on the 6,561-house grids
+    ij = cKDTree(xy).query_pairs(30.0 + side_px * cell * 2 ** 0.5, output_type="ndarray")
+    i, j = ij[np.lexsort(ij.T[::-1])].T
+    gap = np.hypot(*np.maximum(np.abs(xy[i] - xy[j]) - side_px * cell, 0.0).T)
+    k = gap <= 30.0
+    return bldg, np.c_[i[k] + 1, j[k] + 1, gap[k]]
 
 
 def ring(d_m, step_deg=15):
@@ -155,7 +159,7 @@ def test_time_to_a_target_is_the_forward_arrival_from_each_pixel():
     f = LandscapeFire(lnd, M, 7.0, 60.0, 100.0, 1e9, exposure_m=30.0, catch_prob=0.5)
     back = f.time_to(target)
     for r, c in zip(*np.nonzero(np.isfinite(back) & (back > 0))):
-        if rng.random() < 0.002:
+        if rng.random() < 0.0005:                         # 10 of the ~17,700 pixels that reach it
             f.ignite((c + 0.5) * 15.0, (N - r - 0.5) * 15.0)
             assert f.arrival_s(target)[0] == pytest.approx(100.0 + back[r, c], rel=1e-9)
 

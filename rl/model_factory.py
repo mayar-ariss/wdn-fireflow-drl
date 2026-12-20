@@ -304,7 +304,7 @@ def build_actor_critic_md(
     *,
     n_actuators: int,
     max_levels: int,
-    action_nvec: Sequence[int] | None,
+    action_nvec: Sequence[int],
     spec_dir: Path | None = None,
     actuator_ids: Sequence[str] | None = None,
 ) -> ActorCriticMD:
@@ -324,7 +324,7 @@ def build_actor_critic_md(
         encoder_fn=trunk,
         n_actuators=int(n_actuators),
         max_levels=int(max_levels),
-        action_nvec=tuple(int(x) for x in action_nvec) if action_nvec is not None else None,
+        action_nvec=tuple(int(x) for x in action_nvec),
         actor_hidden=cfg["actor_hidden"],
         critic_hidden=cfg["critic_hidden"],
         critic_obs_compress_dim=cfg["critic_obs_compress_dim"],

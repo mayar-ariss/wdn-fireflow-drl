@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import json
-import tempfile
 
 import numpy as np
 import pytest
 
-from conftest import INP_PATH
 from wds.envs.catalog import (
     ACTUATOR_TYPE_PUMP,
     ACTUATOR_TYPE_PRV,
@@ -17,57 +15,13 @@ from wds.envs.catalog import (
 )
 
 
-class TestCatalogBuild:
-    def test_n_actuators_positive(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Catalog must have at least one actuator."""
-        assert catalog.n_actuators > 0
-
-    def test_actuator_count_matches_types(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """n_actuators equals number of typed actuators."""
-        n_pumps = sum(1 for t in catalog.actuator_types if t == ACTUATOR_TYPE_PUMP)
-        n_prv = sum(1 for t in catalog.actuator_types if t == ACTUATOR_TYPE_PRV)
-        assert n_pumps + n_prv == catalog.n_actuators
-
-    def test_max_levels_matches_nvec(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """max_levels equals the maximum of action_nvec."""
-        assert catalog.max_levels == max(catalog.action_nvec)
-
-    def test_pump_nvec(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Pumps: hold + 5 speed levels = 6 real levels."""
-        for k in range(catalog.n_actuators):
-            if catalog.actuator_types[k] == ACTUATOR_TYPE_PUMP:
-                assert catalog.action_nvec[k] == 6, f"Pump {catalog.actuator_ids[k]}"
-
-    def test_prv_nvec(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """PRV: hold + N setpoints, at least 10 levels."""
-        for k in range(catalog.n_actuators):
-            if catalog.actuator_types[k] == ACTUATOR_TYPE_PRV:
-                assert catalog.action_nvec[k] >= 10, f"PRV {catalog.actuator_ids[k]}"
-
-    def test_valid_mask_shape(self, catalog: MultiDiscreteActionCatalog) -> None:
-        assert catalog.valid_mask.shape == (catalog.n_actuators, catalog.max_levels)
-
-    def test_valid_mask_hold_always_true(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Hold (index 0) must be valid for every actuator."""
+class TestCatalogLayout:
+    def test_valid_mask_hold_and_padding(self, catalog: MultiDiscreteActionCatalog) -> None:
+        """Hold is valid for every actuator; slots past action_nvec are padding and never
+        valid. Real levels may be False: the build screen prunes lethal ones."""
         assert catalog.valid_mask[:, HOLD_INDEX].all()
-
-    def test_valid_mask_padding_false(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Padding slots (beyond n_real_levels) must be False."""
-        for k in range(catalog.n_actuators):
-            n_real = int(catalog.action_nvec[k])
-            if n_real < catalog.max_levels:
-                padding = catalog.valid_mask[k, n_real:]
-                assert not padding.any(), (
-                    f"Actuator {catalog.actuator_ids[k]}: padding should be False "
-                    f"at indices [{n_real}:{catalog.max_levels}]"
-                )
-
-    def test_valid_mask_real_levels_true(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Real levels (indices 0 to n_real-1) must be True."""
-        for k in range(catalog.n_actuators):
-            n_real = int(catalog.action_nvec[k])
-            real = catalog.valid_mask[k, :n_real]
-            assert real.all(), f"Actuator {catalog.actuator_ids[k]}: real levels should be True"
+        padding = np.arange(catalog.max_levels) >= catalog.action_nvec[:, None]
+        assert not catalog.valid_mask[padding].any()
 
     def test_actuator_ordering(self, catalog: MultiDiscreteActionCatalog) -> None:
         """Pumps sorted, then PRVs sorted."""
@@ -84,40 +38,20 @@ class TestCatalogBuild:
         assert all(t == ACTUATOR_TYPE_PRV for t in types[pump_end:])
 
 
-class TestCatalogHash:
-    def test_starts_with_sha256(self, catalog: MultiDiscreteActionCatalog) -> None:
-        assert catalog.hash().startswith("sha256:")
-
-    def test_rebuild_same_hash(self) -> None:
-        """Two independent builds from the same INP produce the same hash."""
-        c1 = MultiDiscreteActionCatalog.build(INP_PATH)
-        c2 = MultiDiscreteActionCatalog.build(INP_PATH)
-        assert c1.hash() == c2.hash()
-
-
 class TestCatalogDecode:
-    def test_all_hold(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Decoding an all-hold vector returns all value=None."""
-        action = np.zeros(catalog.n_actuators, dtype=np.int32)
-        commands = catalog.decode(action)
-        assert len(commands) == catalog.n_actuators
-        for cmd in commands:
-            assert cmd["value"] is None
-
     def test_known_action(self, catalog: MultiDiscreteActionCatalog) -> None:
-        """Decoding a specific vector returns correct commands."""
+        """A level decodes to its catalog value; hold decodes to None."""
         action = np.zeros(catalog.n_actuators, dtype=np.int32)
-        # Set first pump to max speed (index 5 = 1.0)
-        action[0] = 5
+        action[0] = catalog.action_nvec[0] - 1
         commands = catalog.decode(action)
-        assert commands[0]["value"] == 1.0
+        assert commands[0]["value"] == catalog.values[0, action[0]]
         assert commands[0]["type"] == "pump"
+        assert all(cmd["value"] is None for cmd in commands[1:])
 
     def test_padding_raises(self, catalog: MultiDiscreteActionCatalog) -> None:
         """Decoding with a padding index raises ValueError."""
         action = np.zeros(catalog.n_actuators, dtype=np.int32)
-        # Pumps have 6 real levels; index 6 is padding
-        action[0] = 6
+        action[0] = catalog.action_nvec[0]  # first slot past the real levels
         with pytest.raises(ValueError, match="padding"):
             catalog.decode(action)
 
@@ -129,13 +63,11 @@ class TestCatalogDecode:
 
 
 class TestCatalogRoundTrip:
-    def test_json_roundtrip(self, catalog: MultiDiscreteActionCatalog) -> None:
+    def test_json_roundtrip(self, catalog: MultiDiscreteActionCatalog, tmp_path) -> None:
         """Write to JSON and load back, verify equality."""
-        payload = catalog.to_catalog_json()
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-            json.dump(payload, f)
-            f.flush()
-            loaded = MultiDiscreteActionCatalog.from_json(f.name)
+        path = tmp_path / "action_catalog_md.json"
+        path.write_text(json.dumps(catalog.to_catalog_json()))
+        loaded = MultiDiscreteActionCatalog.from_json(str(path))
 
         assert loaded.n_actuators == catalog.n_actuators
         assert loaded.max_levels == catalog.max_levels

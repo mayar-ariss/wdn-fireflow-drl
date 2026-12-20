@@ -60,6 +60,7 @@ def _worker(args):
     network, arm, delta, chunk = args
     import numpy as np
 
+    from scripts.episodes import play_episode
     from wds.envs.catalog import MultiDiscreteActionCatalog
     from wds.envs.env import make_env
 
@@ -69,21 +70,11 @@ def _worker(args):
     env = make_env(cfg, catalog=catalog)
     action = (np.zeros(catalog.n_actuators, dtype=np.int64) if arm == "do_nothing"
               else _posture_action(catalog, network, delta))
-    out = []
-    for spec in chunk:
-        env.reset(options={"scenario": spec})
-        ret, reason = 0.0, "horizon"
-        for _ in range(spec.horizon_steps):
-            _, r, term, trunc, info = env.step(action)
-            ret += float(r)
-            if term or trunc:
-                reason = info.get("termination_reason", "")
-                break
-        # a solver failure is undecidable (None): neither a death nor a rescue
-        out.append({"scenario_id": spec.scenario_id, "return": ret,
-                    "survived": survived({"termination_reason": reason})})
+    rows = [play_episode(env, lambda obs, info: action, spec) for spec in chunk]
     env.close()
-    return out
+    # a solver failure is undecidable (None): neither a death nor a rescue
+    return [{"scenario_id": r["scenario_id"], "return": r["episode_return"], "survived": survived(r)}
+            for r in rows]
 
 
 def sweep(network: str, arm: str, delta: float, scenarios, workers: int):

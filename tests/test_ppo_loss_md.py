@@ -1,77 +1,57 @@
-"""Tests for multi-discrete PPO loss."""
+"""Multi-discrete PPO loss: JIT, gradients, the clipped surrogate, masking, metrics."""
 from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import optax
 import pytest
 
-from rl.ppo import PPOConfig
-from rl.ppo import ppo_loss_md
-from rl.networks import MLPTrunk
-from rl.networks import (
-    ActorCriticMD,
-    collect_action_md,
-)
+from rl.networks import ActorCriticMD, MLPTrunk, collect_action_md
+from rl.ppo import PPOConfig, _ppo_core_loss, ppo_loss_md
 
 OBS_DIM = 20
 K = 4  # n_actuators
 L = 6  # max_levels
 BATCH = 32
+NET = ActorCriticMD(encoder_fn=MLPTrunk(hidden_sizes=[32, 32]), n_actuators=K, max_levels=L, action_nvec=(L,) * K)
 
 
-def _make_network():
-    trunk = MLPTrunk(hidden_sizes=[32, 32])
-    return ActorCriticMD(
-        encoder_fn=trunk,
-        n_actuators=K,
-        max_levels=L,
-    )
+def apply_fn(p, obs, train):
+    return NET.apply(p, obs, train=train)
 
 
-def _make_batch(params, network, rng):
-    """Create a synthetic PPO batch."""
-    obs = jax.random.normal(rng, (BATCH, OBS_DIM))
+# Jitted (one compile per PPOConfig): eagerly every primitive compiles on its own,
+# which made the gradient test take ~18 s instead of ~1 s.
+loss_fn = jax.jit(ppo_loss_md, static_argnames=("cfg", "apply_fn"))
+
+
+@pytest.fixture(scope="module")
+def setup():
+    """Params and a batch sampled from them, so every ratio starts at 1."""
+    params = jax.jit(NET.init)(jax.random.PRNGKey(0), jnp.zeros((1, OBS_DIM)))
+    obs_rng, action_rng, adv_rng, ret_rng = jax.random.split(jax.random.PRNGKey(1), 4)
+    obs = jax.random.normal(obs_rng, (BATCH, OBS_DIM))
     mask = jnp.ones((BATCH, K, L), dtype=bool)
-
-    output = network.apply(params, obs)
-    rng, action_rng = jax.random.split(rng)
-    actions, log_probs, per_head_log_probs = collect_action_md(
-        action_rng, output.logits, mask
-    )
-
-    value = output.value.squeeze(-1)
-
-    return {
+    output = jax.jit(NET.apply)(params, obs)
+    actions, log_probs, per_head_log_probs = jax.jit(collect_action_md)(action_rng, output.logits, mask)
+    batch = {
         "obs": obs,
         "action": actions,
         "old_log_prob": log_probs,
         "old_per_head_log_prob": per_head_log_probs,
-        "advantage": jax.random.normal(rng, (BATCH,)),
-        "returns": jax.random.normal(rng, (BATCH,)),
+        "advantage": jax.random.normal(adv_rng, (BATCH,)),
+        "returns": jax.random.normal(ret_rng, (BATCH,)),
         "mask": mask,
-        "value": value,
+        "value": output.value.squeeze(-1),
     }
-
-
-def _setup():
-    net = _make_network()
-    rng = jax.random.PRNGKey(0)
-    params = net.init(rng, jnp.zeros((1, OBS_DIM)))
-    batch = _make_batch(params, net, jax.random.PRNGKey(1))
-    apply_fn = lambda p, o, train: net.apply(p, o, train=train)
-    return net, params, batch, apply_fn
+    return params, batch
 
 
 class TestLossBasics:
-    def test_loss_is_scalar(self):
-        _, params, batch, apply_fn = _setup()
-        loss, metrics = ppo_loss_md(params, batch, PPOConfig(), apply_fn=apply_fn)
-        assert loss.shape == ()
-        assert jnp.isfinite(loss)
-
-    def test_metrics_keys(self):
-        _, params, batch, apply_fn = _setup()
-        _, metrics = ppo_loss_md(params, batch, PPOConfig(), apply_fn=apply_fn)
+    def test_jit_loss_and_metrics(self, setup):
+        params, batch = setup
+        loss, metrics = loss_fn(params, batch, PPOConfig(), apply_fn=apply_fn)
+        assert loss.shape == () and jnp.isfinite(loss)
         required_keys = {
             "loss", "policy_loss", "value_loss", "entropy",
             "clip_fraction", "approx_kl", "explained_variance",
@@ -83,63 +63,69 @@ class TestLossBasics:
             "advantage_mean", "advantage_std",
             "per_head_ratio_mean", "per_head_ratio_std", "per_head_ratio_max",
         }
-        assert required_keys.issubset(set(metrics.keys())), (
-            f"Missing keys: {required_keys - set(metrics.keys())}"
-        )
-
-    def test_entropy_per_head_shape(self):
-        _, params, batch, apply_fn = _setup()
-        _, metrics = ppo_loss_md(params, batch, PPOConfig(), apply_fn=apply_fn)
+        assert required_keys.issubset(metrics), f"Missing keys: {required_keys - set(metrics)}"
         assert metrics["entropy_per_head"].shape == (K,)
         assert jnp.all(metrics["entropy_per_head"] >= 0)
 
-
-    def test_per_head_ratio_is_one_before_an_update(self):
+    def test_per_head_ratio_is_one_before_an_update(self, setup):
         """At the params that sampled the batch every head's ratio is 1, however
         unequal the heads' log-probs (the joint log-prob over K was not)."""
-        _, params, batch, apply_fn = _setup()
-        _, metrics = ppo_loss_md(params, batch, PPOConfig(), apply_fn=apply_fn)
+        params, batch = setup
+        _, metrics = loss_fn(params, batch, PPOConfig(), apply_fn=apply_fn)
         assert jnp.allclose(metrics["per_head_ratio_max"], 1.0, atol=1e-5)
         assert metrics["per_head_ratio_std"] < 1e-5
 
-
-class TestGradients:
-    def test_gradient_flows(self):
-        _, params, batch, apply_fn = _setup()
-        cfg = PPOConfig()
-
-        def loss_fn(p):
-            l, _ = ppo_loss_md(p, batch, cfg, apply_fn=apply_fn)
-            return l
-
-        grads = jax.grad(loss_fn)(params)
-        leaves = jax.tree_util.tree_leaves(grads)
-        assert all(jnp.all(jnp.isfinite(g)) for g in leaves), "Non-finite gradients"
+    def test_gradients_finite_and_nonzero(self, setup):
+        """A NaN or inf in any leaf makes the global norm non-finite."""
+        params, batch = setup
+        grad_norm = jax.jit(lambda p: optax.tree.norm(
+            jax.grad(lambda q: ppo_loss_md(q, batch, PPOConfig(), apply_fn=apply_fn)[0])(p)))(params)
+        assert jnp.isfinite(grad_norm) and grad_norm > 1e-8
 
 
 class TestPPOProperties:
-    def test_zero_advantage_near_zero_policy_loss(self):
-        _, params, batch, apply_fn = _setup()
-        batch["advantage"] = jnp.zeros(BATCH)
-        _, metrics = ppo_loss_md(params, batch, PPOConfig(normalize_advantage=False), apply_fn=apply_fn)
+    def test_policy_loss_sign_and_clipping(self):
+        """Ratio e^0.5 with A=+1 clips at 1.2, e^-0.5 with A=-1 at 0.8:
+        policy_loss = -mean(1.2 * 1, 0.8 * -1) = -0.2."""
+        z = jnp.zeros(2)
+        _, m = jax.jit(_ppo_core_loss, static_argnames="cfg")(
+            jnp.array([0.5, -0.5]), z, z, z, jnp.array([1.0, -1.0]), z,
+            cfg=PPOConfig(clip_epsilon=0.2, normalize_advantage=False))
+        assert jnp.isclose(m["policy_loss"], -0.2)
+        assert m["clip_fraction"] == 1.0
+
+    def test_zero_advantage_near_zero_policy_loss(self, setup):
+        params, batch = setup
+        _, metrics = loss_fn(params, {**batch, "advantage": jnp.zeros(BATCH)},
+                             PPOConfig(normalize_advantage=False), apply_fn=apply_fn)
         # Policy loss should be ~0 when advantages are all zero
         assert abs(float(metrics["policy_loss"])) < 1e-5
 
-    def test_higher_entropy_coef_lower_loss(self):
+    def test_higher_entropy_coef_lower_loss(self, setup):
         """Higher entropy_coef should reduce total loss (entropy bonus)."""
-        _, params, batch, apply_fn = _setup()
-
-        loss_low, _ = ppo_loss_md(params, batch, PPOConfig(entropy_coef=0.001), apply_fn=apply_fn)
-        loss_high, _ = ppo_loss_md(params, batch, PPOConfig(entropy_coef=1.0), apply_fn=apply_fn)
+        params, batch = setup
+        loss_low, _ = loss_fn(params, batch, PPOConfig(entropy_coef=0.001), apply_fn=apply_fn)
+        loss_high, _ = loss_fn(params, batch, PPOConfig(entropy_coef=1.0), apply_fn=apply_fn)
         # Higher entropy coef subtracts more entropy bonus -> lower loss
         assert float(loss_high) < float(loss_low)
 
+    def test_single_valid_level_per_head(self, setup):
+        """Every other level masked: zero entropy and a finite loss (a -inf mask would
+        give 0 * -inf = NaN in the entropy)."""
+        params, batch = setup
+        batch = {**batch,
+                 "action": jnp.zeros((BATCH, K), dtype=jnp.int32),
+                 "old_log_prob": jnp.zeros(BATCH),
+                 "old_per_head_log_prob": jnp.zeros((BATCH, K)),
+                 "mask": jnp.zeros((BATCH, K, L), dtype=bool).at[:, :, 0].set(True)}
+        loss, metrics = loss_fn(params, batch, PPOConfig(), apply_fn=apply_fn)
+        assert jnp.isfinite(loss)
+        assert jnp.isclose(metrics["entropy"], 0.0, atol=1e-5)
+
 
 class TestRetiredOptionsRefused:
-    """Per-head clipping, value clipping, mean-over-heads entropy, the entropy floor,
-    the coefficient schedules, the advantage control variate and behaviour cloning
-    are unsupported.
-    Both trainers build through ``build_ppo_config``, which must refuse a config
+    """Options the loss or trainer no longer supports. ``scripts/train_ppo.py``
+    builds both tracks through ``build_ppo_config``, which must refuse a config
     that selects one rather than silently train the default loss."""
 
     @pytest.mark.parametrize("cfg", [
@@ -150,6 +136,7 @@ class TestRetiredOptionsRefused:
         {"ppo": {"entropy_rampup": {"start_step": 150000, "end_step": 500000, "multiplier": 20.0}}},
         {"bc_warmstart": {"enabled": True}},
         {"ppo": {"warm_start": {"prv_delta_m": -5.0}}},
+        {"action_space": {"action_cost": 0.1}},
         {"action_space": {"deviation_cost": 0.7}},
         {"env": {"scenario_baseline": {"path": "x.json"}}},
         {"ppo": {"advantage_control_variate": {"enabled": True}}},

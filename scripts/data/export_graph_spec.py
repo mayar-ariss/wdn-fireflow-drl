@@ -129,15 +129,13 @@ def _compute_head_loss_coef(length: float, diameter: float, roughness: float) ->
 
 
 def _load_customer_junctions(obs_map_path: Path) -> set:
-    """Load customer junction IDs from customer_junctions.json."""
+    """Customer junction IDs from the customer_junctions.json beside the obs map.
+
+    A missing or broken file raises: the env refuses to run without it, and an
+    empty set here would silently zero the GNN's customer feature.
+    """
     customer_path = obs_map_path.parent / "customer_junctions.json"
-    if not customer_path.exists():
-        return set()
-    try:
-        data = json.loads(customer_path.read_text(encoding="utf-8"))
-        return set(data.get("junction_ids", []))
-    except Exception:
-        return set()
+    return set(json.loads(customer_path.read_text(encoding="utf-8"))["junction_ids"])
 
 
 def _repo_rel(p: Path) -> str:

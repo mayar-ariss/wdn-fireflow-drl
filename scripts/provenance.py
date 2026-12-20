@@ -47,7 +47,7 @@ def eval_stack_files() -> tuple:
     `rl/*`.
     """
     here = Path(__file__).resolve().parent
-    return tuple(here / f for f in ("common.py", "provenance.py", "paired_stats.py",
+    return tuple(here / f for f in ("common.py", "provenance.py", "paired_stats.py", "episodes.py",
                                     "eval_policy.py", "eval_baselines.py"))
 
 
