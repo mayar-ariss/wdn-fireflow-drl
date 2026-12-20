@@ -125,7 +125,7 @@ def eval_mod():
     return eval_policy
 
 
-CFG = {"env": {"inp_path": "data/networks/morganfield/morganfield.inp"}}
+CFG = {"env": {"inp_path": "data/networks/net_a/net_a.inp"}}
 
 
 def _write_baseline(tmp_path: Path, returns: dict) -> Path:

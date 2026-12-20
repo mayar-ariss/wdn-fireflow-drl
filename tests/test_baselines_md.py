@@ -1,70 +1,9 @@
 """Tests for multi-discrete baseline policies."""
 from __future__ import annotations
 
-import numpy as np
 import pytest
 
-from scripts import ROOT
 from scripts.eval_baselines import aggregate_baseline_results
-from scripts.eval_baselines import (
-    DoNothingPolicyMD,
-    MaxPumpsValvesPolicyMD,
-)
-
-# =============================================================================
-# DoNothingPolicyMD
-# =============================================================================
-
-
-class TestDoNothingPolicyMD:
-    def test_holds_every_actuator(self, catalog):
-        action = DoNothingPolicyMD(catalog.n_actuators).select_action(None, {})
-        assert action.shape == (catalog.n_actuators,) and action.dtype == np.int32
-        assert not action.any()
-
-
-# =============================================================================
-# MaxPumpsValvesPolicyMD
-# =============================================================================
-
-
-class TestMaxPumpsValvesPolicyMD:
-    def test_max_at_step_0_then_hold_until_reset(self, catalog):
-        """Step 0: every pump at its top speed, every PRV at its top setpoint."""
-        policy = MaxPumpsValvesPolicyMD(catalog)
-        first = policy.select_action(None, {})
-        top = [np.nanmax(catalog.values[k, 1:n]) for k, n in enumerate(catalog.action_nvec)]
-        np.testing.assert_array_equal(catalog.values[np.arange(catalog.n_actuators), first], top)
-        np.testing.assert_array_equal(policy.select_action(None, {}), np.zeros(catalog.n_actuators, np.int32))
-        policy.reset()
-        np.testing.assert_array_equal(policy.select_action(None, {}), first)
-
-
-# =============================================================================
-# Integration tests (require real EPANET env)
-# =============================================================================
-
-
-class TestBaselineIntegration:
-    @pytest.mark.slow
-    @pytest.mark.parametrize("name", ["do_nothing", "max_pumps_valves"])
-    def test_policy_runs_without_crash(self, name):
-        """Run each POLICIES baseline on the real env for 3 episodes, verify no crashes."""
-        from scripts.common import load_config
-        from scripts.eval_baselines import _worker_run_chunk
-        from wds.scenarios.library import load_scenarios
-
-        config_path = ROOT / "data" / "networks" / "morganfield" / "configs" / "h1_bar.yaml"
-        scenarios_path = ROOT / "data" / "networks" / "morganfield" / "scenarios" / "eval" / "scenarios.jsonl"
-        scenarios = load_scenarios(scenarios_path)[:3]
-
-        for result in _worker_run_chunk(load_config(config_path), name, scenarios):
-            assert np.isfinite(result["episode_return"])
-            assert result["episode_length"] > 0
-            if name == "max_pumps_valves":
-                # MaxPumps should have changed actions at step 0
-                assert result["actuators_changed_per_step"] > 0
-
 
 # =============================================================================
 # Aggregation tests

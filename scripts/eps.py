@@ -30,9 +30,8 @@ def real_junctions(wn) -> list[str]:
 
     Every other junction is an assembly flange (``I-Pump-*`` pump inlets, the
     ``MA_*``/``MB_*`` actuator splits) that serves nobody. Do not swap the name test
-    for an elevation test: morganfield's flanges sit at ordinary elevations
-    (105-144 m). Their 4.1 % of base demand is an artifact of
-    ``demand.allocate_all_junctions``, not real load.
+    for an elevation test: flanges sit at ordinary elevations. Any base demand
+    they carry is an artifact of ``demand.allocate_all_junctions``, not real load.
     """
     return [j for j in wn.junction_name_list
             if j.startswith("J-") and not j.startswith(SPLIT_PREFIXES)]

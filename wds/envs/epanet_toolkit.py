@@ -24,7 +24,7 @@ class ToolkitMixin:
     # ---------------- toolkit plumbing ----------------
 
     # === EPANET native-unit boundary ===========================================
-    # The raw toolkit speaks the .inp's [OPTIONS] UNITS (GPM on the shipped network:
+    # The raw toolkit speaks the .inp's [OPTIONS] UNITS (for a GPM network:
     # psi, GPM, feet); this env computes in SI, so each toolkit value converts exactly
     # once. WNTR (wn.options.*, _write_modified_inp) converts on its own; leave it alone.
     # Not converted: pump SETTING and link STATUS (dimensionless), tank level fractions

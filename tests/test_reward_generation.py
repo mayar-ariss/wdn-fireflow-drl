@@ -12,7 +12,6 @@ What these tests hold in place:
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import numpy as np
@@ -21,8 +20,6 @@ import pytest
 from scripts.provenance import reward_fingerprint
 
 ROOT = Path(__file__).resolve().parents[1]
-H1 = ROOT / "data/networks/morganfield/configs/h1_prv_hinge.yaml"
-ENV_HINGE = ROOT / "data/networks/morganfield/configs/env_hinge.yaml"
 
 
 # ---------------------------------------------------------------------------
@@ -150,42 +147,8 @@ def test_paired_endpoints_and_unavailable_marker():
 
 
 # ---------------------------------------------------------------------------
-# the spec subset and the wrapper contract (need the shipped morganfield model)
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
 # stamping, truncation and dominance invariants
 # ---------------------------------------------------------------------------
-
-def test_scored_customer_set_is_stamped_by_content():
-    from scripts.provenance import customer_set_hash
-    a = {"customer_junctions_path": "data/networks/morganfield/specs/customer_junctions.json"}
-    b = {"customer_junctions_path": "data/networks/morganfield/specs/customer_junctions_all_j.json"}
-    ha, hb = customer_set_hash(a), customer_set_hash(b)
-    assert ha and hb and ha != hb, "249 and 259 junctions must not stamp alike"
-    assert reward_fingerprint(a, None) != reward_fingerprint(b, None)
-
-
-def test_trainer_refuses_an_uncharged_unbootstrapped_truncation():
-    """`solver_failure_is_truncation` removes the death charge; GAE zeroes the
-    bootstrap on every done row. Together, with a reward bounded above by 0,
-    crashing the solver scores 0 for the rest of the episode and beats
-    surviving. The trainers must refuse that pair."""
-    from rl.ppo import PPOConfig
-    from scripts.train_common import assert_truncation_is_bootstrapped
-    cfg = {"env": {"solver_failure_is_truncation": True}}
-    with pytest.raises(ValueError, match="bootstrap_truncation"):
-        assert_truncation_is_bootstrapped(cfg, PPOConfig())
-    assert_truncation_is_bootstrapped(cfg, PPOConfig(bootstrap_truncation=True))   # no raise
-    assert_truncation_is_bootstrapped({"env": {}}, PPOConfig())                    # no raise
-    # and the shipped h1 config is on the safe side of it (load_config, not
-    # yaml.safe_load: the training configs use `!include`)
-    from scripts.config_loader import load_config
-    h1 = load_config(H1)
-    assert h1["ppo"]["bootstrap_truncation"] is True
-    assert h1["env"]["solver_failure_is_truncation"] is True
-    assert_truncation_is_bootstrapped(h1, PPOConfig(bootstrap_truncation=True))
-
 
 def test_dying_can_never_beat_surviving():
     """The dominance arithmetic, asserted rather than assumed: the charge must
@@ -199,7 +162,7 @@ def test_dying_can_never_beat_surviving():
             self.hinge_cap_m, self.in_band_bonus_weight = cap, w_b
             self.absorbing_charge_per_step, self.step_penalty_clip = charge, clip
 
-    _E(25.0, 1.0, 25.0, 30.0)._assert()                  # the shipped values: fine
+    _E(25.0, 1.0, 25.0, 30.0)._assert()                  # the default values: fine
     for bad in (_E(40.0, 1.0, 25.0, 60.0), _E(25.0, 2.0, 25.0, 60.0)):
         with pytest.raises(ValueError, match="below the worst attainable live step"):
             bad._assert()
@@ -240,46 +203,6 @@ def test_do_nothing_strata_follow_what_do_nothing_did():
     assert st["collapse"]["survival"]["policy_only"] == 1, "a rescue lands in the collapse stratum"
 
 
-@pytest.mark.slow
-def test_env_end_to_end():
-    """Live env: obs dim matches the map, a=0 scores exactly 0 on a quiet step,
-    the final step is solved at t = duration, reset info is clean after a death."""
-    from scripts.config_loader import load_config
-    from wds.envs.continuous import make_continuous_env
-    cfg = load_config(H1)
-    env = make_continuous_env(cfg)
-    try:
-        specs = [json.loads(l) for l in
-                 (ROOT / "data/networks/morganfield/scenarios/eval/scenarios.jsonl").open(encoding="utf-8")
-                 if l.strip()]
-        quiet = dict(specs[0]); quiet["fire"] = {"mode": "profile", "bursts": []}
-        obs, info = env.reset(options={"scenario": quiet})
-        assert obs.shape == (649,) and np.all(np.abs(obs) <= 1.0 + 1e-6)
-        assert len(env.core._customer_ids) == 259
-        rs, last = [], None
-        for _ in range(300):
-            obs, r, term, trunc, info = env.step(np.zeros(5))
-            rs.append(r); last = info
-            if term or trunc:
-                break
-        assert len(rs) == 288 and trunc and not term and last["t_sec"] == 86400
-        assert max(abs(x) for x in rs) == 0.0, "the verified design is the argmax on a quiet day"
-        # a death: pressure collapses on eval_00027 under do-nothing (tier 3, step 141)
-        dead = next(s for s in specs if s["scenario_id"] == "eval_00027")
-        obs, info = env.reset(options={"scenario": dead})
-        for _ in range(288):
-            obs, r, term, trunc, info = env.step(np.zeros(5))
-            if term or trunc:
-                break
-        assert term and info["termination_reason"] == "terminate_below_m"
-        assert info["reward_components"]["early_termination"] == pytest.approx(-25.0 * (288 - info["episode_step"]))
-        obs, info = env.reset(options={"scenario": quiet})
-        assert info["fire_active"] is False and info["negative_pressure_count"] == 0
-        assert info["tank_min_level_frac"] == pytest.approx(1.0)
-    finally:
-        env.close()
-
-
 # ---------------------------------------------------------------------------
 # the learning machinery: bootstrap, graph, stamps, clip and config reporting
 # ---------------------------------------------------------------------------
@@ -310,54 +233,6 @@ def test_truncation_bootstrap_fires_only_on_a_solver_failure():
     cfg = PPOConfig(bootstrap_truncation=True, gamma=0.9)
     assert truncation_bootstrap(None, ppo_cfg=cfg, **kw).tolist() == pytest.approx([1.8, 0, 0, 0])
     assert not truncation_bootstrap(None, ppo_cfg=PPOConfig(), **kw).any(), "opt-in only"
-
-
-def test_graph_edge_index_must_address_the_node_set():
-    """JAX clamps an out-of-range gather and drops an out-of-range scatter, so a
-    1-based edge index -- the classic off-by-one -- would build and run with
-    every node fed a shifted neighbour's messages and nothing reporting it."""
-    import copy
-    from rl.model_factory import _extract_graph_arrays
-    gp = ROOT / "data/networks/morganfield/specs/graph_spec.json"
-    g = json.loads(gp.read_text(encoding="utf-8"))
-    _extract_graph_arrays(g)                       # the real graph loads
-    bad = copy.deepcopy(g); bad["edges"]["senders"][0] = 10 ** 6
-    with pytest.raises(ValueError, match="outside the node set"):
-        _extract_graph_arrays(bad)
-    one_based = copy.deepcopy(g)
-    one_based["edges"]["senders"] = [x + 1 for x in g["edges"]["senders"]]
-    one_based["edges"]["receivers"] = [x + 1 for x in g["edges"]["receivers"]]
-    with pytest.raises(ValueError, match="outside the node set"):
-        _extract_graph_arrays(one_based)
-
-
-def test_graph_is_stamped():
-    """The graph gates what the model IS, so it must be stamped."""
-    from scripts.provenance import graph_spec_hash
-    specs = ROOT / "data/networks/morganfield/specs"
-    assert (graph_spec_hash(specs) or "").startswith("sha256:")
-    # a track subfolder keeps no copy of the graph and uses its parent's, from a
-    # repo-relative path too
-    assert not (specs / "continuous" / "graph_spec.json").exists()
-    assert graph_spec_hash(specs / "continuous") == graph_spec_hash(specs)
-    assert graph_spec_hash("data/networks/morganfield/specs/continuous") == graph_spec_hash(specs)
-    assert graph_spec_hash(ROOT / "does_not_exist") is None
-
-
-def test_committed_graph_spec_is_fresh_scaled_and_repo_relative(tmp_path):
-    """Raw pipe length (~2e4) once swamped the GNN messages, so every edge feature
-    must sit in [-1, 1]; and absolute inputs must not bake this machine's folder
-    name into the spec."""
-    from scripts.data.export_graph_spec import main as export_graph_spec
-    net = ROOT / "data/networks/morganfield"
-    out = tmp_path / "graph_spec.json"
-    export_graph_spec(["--inp", str(net / "morganfield.inp"),
-                       "--obs-map", str(net / "specs/observation_map.json"), "--out", str(out)])
-    fresh = json.loads(out.read_text(encoding="utf-8"))
-    assert fresh["source"] == {"inp": "data/networks/morganfield/morganfield.inp",
-                               "obs_map": "data/networks/morganfield/specs/observation_map.json"}
-    assert max(abs(v) for row in fresh["edges"]["edge_attr"] for v in row) <= 1.0
-    assert fresh == json.loads((net / "specs/graph_spec.json").read_text(encoding="utf-8"))
 
 
 def test_the_reward_clip_never_touches_a_terminal_row():
@@ -392,30 +267,6 @@ def test_a_config_reports_what_it_resolves_to_and_which_keys_do_nothing():
     # a clean config reports no such keys
     assert "DO NOTHING" not in describe_network_config(
         {"network": {"type": "mlp", "trunk_hidden": [256, 256]}})
-
-
-def test_the_preflight_gate_passes_correct_configs_and_still_fails_broken_ones():
-    """A preflight that fails on the good case trains people to ignore it; one
-    that cannot fail is worthless. Both directions."""
-    import importlib.util, tempfile, yaml, os
-    spec = importlib.util.spec_from_file_location(
-        "vrc", ROOT / "scripts/validation/validate_reward_config.py")
-    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-
-    def run(env):
-        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
-            yaml.safe_dump({"env": env}, f); p = f.name
-        try:
-            return m.validate_emergency_config(p)
-        finally:
-            os.unlink(p)
-
-    good = yaml.safe_load(ENV_HINGE.read_text(encoding="utf-8"))
-    errs, _ = run(good)
-    assert not errs, errs
-    assert run(dict(good, absorbing_charge_per_step=5.0))[0], "dying cheaper than surviving must FAIL"
-    assert run(dict(good, service_pressure_max_m=20.0))[0], "cap below floor must FAIL"
-    assert run(dict(good, in_band_bonus_weight=0.0))[0], "an unpriced band must FAIL"
 
 
 def test_severity_strata_count_survival_through_the_horizon_aware_helper():

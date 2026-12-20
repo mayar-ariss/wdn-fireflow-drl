@@ -212,8 +212,8 @@ def build_chain_fire(rng: np.random.Generator, cfg: Dict[str, Any], tier: int,
         t_stop = t0 + _uniform(rng, cfg["spread_duration_hours"]) * 3600.0
         if t0 >= latest_s:
             continue
-        # shortcut: ASOS bearings are true north, taken as the INP grid's north (1.3 deg apart
-        # at Morganfield); convert them for a network far from its CRS's central meridian
+        # shortcut: ASOS bearings are true north, taken as the INP grid's north (they differ by
+        # the grid convergence); convert them for a network far from its CRS's central meridian
         wind, heading, record = draw_wind(rng, land.wind_obs, t0, u0, max(1, math.ceil((t_stop - t0) / 3600.0)),
                                           int(cfg["wind"]["nearest"]))
         catch_seed = int(rng.integers(2 ** 31))

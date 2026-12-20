@@ -24,7 +24,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))  # repo root first on sys.path
 
 from scripts.paired_stats import survived  # noqa: E402
-from wds.paths import NETWORKS  # noqa: E402
 
 POSTURE_DELTA_M = -5.0
 
@@ -94,7 +93,7 @@ def sweep(network: str, arm: str, delta: float, scenarios, workers: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--network", required=True, choices=sorted(NETWORKS))
+    ap.add_argument("--network", required=True)
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
 

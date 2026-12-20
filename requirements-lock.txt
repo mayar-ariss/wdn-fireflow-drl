@@ -1,4 +1,4 @@
-# Exact versions the tests and the shipped scenario corpus were produced with
+# Exact versions the tests run with
 # (Python 3.13; scenarios/corpus.json records python, numpy and wntr per corpus).
 #   pip install -r requirements-lock.txt && pip install -e . --no-deps
 # On a CUDA server add jax[cuda12]==0.4.38. pyproject.toml keeps the minimum versions.

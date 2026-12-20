@@ -14,8 +14,7 @@ Writes ``data/networks/<net>/specs/continuous/``:
 
 Usage::
 
-    python scripts/data/build_continuous_spec.py                 # all networks
-    python scripts/data/build_continuous_spec.py -n morganfield
+    python scripts/data/build_continuous_spec.py -n <net>
 """
 from __future__ import annotations
 
@@ -30,7 +29,7 @@ import warnings
 
 warnings.filterwarnings("ignore")
 
-from wds.paths import NETWORKS, ROOT, _assert_pinned_network
+from wds.paths import ROOT
 
 CATALOG = "specs/multi_discrete/action_catalog_md.json"
 OUT_DIR = "specs/continuous"
@@ -81,7 +80,6 @@ def _augment_obs_map(base: dict, actuator_ids: list[str], prv_ids: list[str]) ->
 
 
 def build(net: str) -> dict:
-    _assert_pinned_network(net, "build_continuous_spec")
     from wds.envs.catalog import MultiDiscreteActionCatalog
     from wds.envs.continuous import ContinuousActionSpec
 
@@ -125,9 +123,9 @@ def build(net: str) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("-n", "--network", action="append", choices=sorted(NETWORKS))
+    ap.add_argument("-n", "--network", action="append", required=True)
     args = ap.parse_args()
-    for net in (args.network or sorted(NETWORKS)):
+    for net in args.network:
         rep = build(net)
         print(f"{rep['network']}: {rep['n_actions']} continuous dims "
               f"({rep['n_pumps']} pump / {rep['n_prvs']} PRV), obs_dim "

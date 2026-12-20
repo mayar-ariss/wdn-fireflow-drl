@@ -1,22 +1,22 @@
-"""Figure 1 panel (a): the shipped network, its demand, and its pressure field.
+"""Figure 1 panel (a): a network, its demand, and its pressure field.
 
-One row per shipped network, three columns, in the visual language of
+One row per network named on the command line, three columns, in the visual language of
 ``../salhab_tunable``'s Figure 1:
 
   col 0  TOPOLOGY   pipes over a desaturated satellite basemap, sources, scale bar,
-                    titled with the real town the system serves.
+                    titled with the network name.
   col 1  DEMAND     per-node 5-min demand over 24 h (base x pattern x multiplier),
                     coloured by demand category, log ordinate.
   col 2  PRESSURE   DDA gauge-pressure heatmap over real "J-*" junctions, sorted by
                     mean, RdBu centred on ``figures.common.P_MIN``. Each row has its
                     own scale and colorbar, so colours are not comparable across rows.
 
-The pressure field is the shipped ``.inp`` solved as written (DDA, tanks starting
+The pressure field is the network's ``.inp`` solved as written (DDA, tanks starting
 full), so infeasibility shows as negative pressure. Nodes with placeholder
 coordinates are left off the map. Flange pseudo-nodes are left out of the pressure
 column because a fictitious elevation would stretch the colour scale.
 
-Run:  python figures/fig1/make_fig1a.py
+Run:  python figures/fig1/make_fig1a.py <net> [<net> ...]
 """
 from __future__ import annotations
 
@@ -41,15 +41,12 @@ from figures import common as C
 from scripts.eps import pressures, real_junctions, run
 
 HERE = Path(__file__).resolve().parent
-from wds.paths import NETWORKS as _NETWORKS
-NETWORKS = sorted(_NETWORKS)
-TOWNS = {"morganfield": "Morganfield"}
 DT_SECONDS, DURATION_H = 300.0, 24.0
 LBL, TTL = 13, 15
 
 
 def load_case(name):
-    """Shipped model + its (n_demand_nodes, T) demand + categories + (n_J, T) pressure."""
+    """The network's model + its (n_demand_nodes, T) demand + categories + (n_J, T) pressure."""
     import wntr
 
     with warnings.catch_warnings():
@@ -181,8 +178,10 @@ def main():
         "xtick.major.width": 1.0, "ytick.major.width": 1.0,
     })
 
+    if len(sys.argv) < 2:
+        sys.exit("usage: make_fig1a.py <net> [<net> ...]")
     cases = []
-    for name in NETWORKS:
+    for name in sys.argv[1:]:
         print(f"  {name}: solving ...")
         cases.append((name,) + load_case(name))
 
@@ -192,7 +191,7 @@ def main():
                              gridspec_kw=dict(width_ratios=[1.0, 1.0, 1.15]))
     retry = []
     for r, (name, wn, demand, cats, field) in enumerate(cases):
-        draw_topology(axes[r, 0], wn, TOWNS[name], retry)
+        draw_topology(axes[r, 0], wn, name, retry)
         draw_demand(axes[r, 1], demand, cats)
         draw_pressure(axes[r, 2], field, fig)
         print(f"  {name}: drawn ({wn.num_nodes} nodes, {wn.num_links} links)")

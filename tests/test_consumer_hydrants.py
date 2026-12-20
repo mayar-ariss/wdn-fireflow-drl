@@ -4,25 +4,11 @@ There are no hydrant lists: every consumer (``J-*``) junction is a possible
 fire site, and an engine there draws the ISO needed fire flow. There are no
 per-node fire-flow certificates.
 
-What these tests protect:
-
-* the consumer rule is the repo's one rule (``scripts.eps.real_junctions``);
-* fire flow and leaks never land on an assembly flange (``I-AV-*`` / ``O-AV-*`` /
-  ``I-V-*`` / ``O-V-*`` / ``I-Pump-*``) or an installer split node
-  (``MA_*`` / ``MB_*``) -- a footprint without a consumer is a hard failure,
-  never a fallback onto flanges.
+The consumer rule is the repo's one rule (``scripts.eps.real_junctions``): it
+never admits an assembly flange (``I-AV-*`` / ``O-AV-*`` / ``I-V-*`` / ``O-V-*`` /
+``I-Pump-*``) or an installer split node (``MA_*`` / ``MB_*``).
 """
 from __future__ import annotations
-
-import json
-from pathlib import Path
-
-import pytest
-import wntr
-
-REPO = Path(__file__).resolve().parents[1]
-
-NETWORKS = ("morganfield",)
 
 
 def test_consumer_rule_excludes_flanges_and_splits() -> None:
@@ -38,64 +24,3 @@ def test_consumer_rule_excludes_flanges_and_splits() -> None:
         "MA_P-15", "MB_P-15",                  # installer split nodes
     ]
     assert real_junctions(SimpleNamespace(junction_name_list=ids)) == ["J-1", "J-207"]
-
-
-@pytest.mark.parametrize("net", NETWORKS)
-def test_shipped_scenarios_put_fire_only_on_consumers(net: str) -> None:
-    """No fire flow or leak may land on a non-consumer junction.
-
-    Holds for the shipped scenarios and must keep holding for anything
-    regenerated.
-    """
-    from scripts.eps import real_junctions
-
-    path = REPO / "data" / "networks" / net / "scenarios" / "eval" / "scenarios.jsonl"
-
-    consumers = set(real_junctions(wntr.network.WaterNetworkModel(
-        str(REPO / "data" / "networks" / net / f"{net}.inp"))))
-    offenders: set[str] = set()
-    n_bursts = 0
-    with path.open(encoding="utf-8") as fh:
-        for line in fh:
-            if not line.strip():
-                continue
-            fire = json.loads(line).get("fire") or {}
-            if fire.get("mode") != "profile":
-                continue
-            sites = {str(lk["junction"]) for lk in (fire.get("impacts") or {}).get("leaks", [])}
-            for burst in fire.get("bursts") or []:
-                n_bursts += 1
-                sites.update(str(j) for j in burst.get("junction_ids") or [])
-                for byj in (burst.get("per_step_requested_lps") or {}).values():
-                    sites.update(map(str, byj))
-            offenders.update(sites - consumers)
-
-    assert n_bursts > 0, "no bursts found to check"
-    assert not offenders, (
-        f"{net}: {len(offenders)} non-consumer junction(s) carry fire flow, "
-        f"e.g. {sorted(offenders)[:5]}"
-    )
-
-
-@pytest.mark.parametrize("net", NETWORKS)
-def test_every_fire_site_draws_the_needed_fire_flow(net: str) -> None:
-    """Each engine draws the scenario's one ISO needed fire flow, at most the
-    scenario's ``n_engines`` sites at a time, drawn from the config's range."""
-    import yaml
-
-    net_dir = REPO / "data" / "networks" / net
-    path = net_dir / "scenarios" / "train" / "scenarios.jsonl"
-    eng = yaml.safe_load((net_dir / "scenario_config.yaml").read_text(
-        encoding="utf-8"))["fire"]["chain"]["response"]["engines"]
-    lo, hi = (eng[0], eng[1]) if isinstance(eng, list) else (eng, eng)
-    with path.open(encoding="utf-8") as fh:
-        for line in fh:
-            fire = json.loads(line).get("fire") or {}
-            nff = float(fire["metadata"]["needed_fire_flow_lps"])
-            engines = int(fire["metadata"]["n_engines"])
-            assert lo <= engines <= hi
-            assert fire.get("bursts"), "every scenario draws fire flow before the horizon"
-            for burst in fire.get("bursts") or []:
-                for byj in (burst.get("per_step_requested_lps") or {}).values():
-                    assert len(byj) <= engines
-                    assert all(abs(float(q) - nff) < 1e-6 for q in byj.values())

@@ -29,7 +29,6 @@ import yaml  # noqa: E402
 
 from scripts.common import load_config  # noqa: E402
 from wds.envs.catalog import MultiDiscreteActionCatalog  # noqa: E402
-from wds.paths import NETWORKS, _assert_pinned_network  # noqa: E402
 
 PUMP_LEVELS = [0.85, 0.90, 0.95, 1.0]
 GRID_STEP_M = 2.5
@@ -159,7 +158,6 @@ def reachability(catalog: MultiDiscreteActionCatalog, design: dict[str, float], 
 
 
 def build(net: str) -> dict:
-    _assert_pinned_network(net, "build_catalog")
     # the MD mask's per-step deltas, so every grid level stays reachable from design
     cfg = load_config(ROOT / "data/networks" / net / "configs/h1_bar.yaml")
     limits = cfg["masking"]["rate_limits"]
@@ -202,7 +200,8 @@ def build(net: str) -> dict:
 
 
 if __name__ == "__main__":
-    nets = sys.argv[1:] or sorted(NETWORKS)
-    for net in nets:
+    if len(sys.argv) < 2:
+        sys.exit("usage: build_catalog.py <net> [<net> ...]")
+    for net in sys.argv[1:]:
         build(net)
     print("CATALOGS OK")

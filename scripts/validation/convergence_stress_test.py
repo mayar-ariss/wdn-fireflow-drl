@@ -6,7 +6,7 @@ failure, invalid pressure, the pressure floor) and solver exceptions, and
 writes ``runs/stress_test_results.json``.
 
 Usage:
-    python scripts/validation/convergence_stress_test.py --config data/networks/morganfield/configs/h1_bar.yaml --n 300
+    python scripts/validation/convergence_stress_test.py --config data/networks/<net>/configs/h1_bar.yaml --n 300
 """
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def run_episode(env, spec, rng: np.random.Generator) -> dict:
 def main() -> None:
     configure_logging()
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", default="data/networks/morganfield/configs/h1_bar.yaml")
+    parser.add_argument("--config", required=True, help="data/networks/<net>/configs/h1_bar.yaml")
     parser.add_argument("--n", type=int, default=300, help="Number of scenarios")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()

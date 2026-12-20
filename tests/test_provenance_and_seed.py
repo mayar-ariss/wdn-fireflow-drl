@@ -7,16 +7,13 @@ the tooling looks at.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
 from scripts.common import apply_seed_override
-from scripts.provenance import provenance_drift, training_provenance
-from wds.paths import load_conveyance_labels
+from scripts.provenance import provenance_drift
 
-ROOT = Path(__file__).resolve().parents[1]
-NET = "morganfield"
+NET = "net_a"
 
 
 # ---------------------------------------------------------------------------
@@ -88,40 +85,6 @@ def test_seed_override_suffixes_unless_the_pinned_seed_already_matches():
 # 2 + 3. design and corpus identity, stamped and compared
 # ---------------------------------------------------------------------------
 
-def _shipped_cfg():
-    from scripts.common import load_config
-    return load_config(ROOT / "data" / "networks" / NET / "configs" / "h1_prv_hinge.yaml")
-
-
-def test_training_provenance_stamps_the_design():
-    p = training_provenance(_shipped_cfg())
-    assert p["design_fingerprint"].startswith("inp:")
-    assert p["inp_path"].endswith(".inp")
-    assert "eval_scenarios_path" in p
-
-
-@pytest.mark.parametrize("key,msg", [("design_fingerprint", "DESIGN DRIFT"),
-                                     ("eval_corpus_hash", "CORPUS DRIFT (eval)")])
-def test_provenance_drift_detects_a_changed_input(key, msg):
-    cur = dict(training_provenance(_shipped_cfg()), eval_corpus_hash="sha256:aaaa")
-    recorded = dict(cur, **{key: "sha256:bbbb"})
-    assert any(msg in m for m in provenance_drift(recorded, cur))
-
-
-def test_provenance_drift_never_passes_silently_on_a_missing_comparand():
-    """A hash recorded but not recomputed is "could not check", never "matches".
-
-    THE TRAP THIS PINS: a caller that hashed no corpus leaves the current side
-    without a hash, and an ``x and y`` guard would skip every split and report
-    ZERO drift.
-    """
-    cur = training_provenance(_shipped_cfg())                 # no *_corpus_hash
-    recorded = dict(cur, eval_corpus_hash="sha256:bbbb")
-    msgs = provenance_drift(recorded, cur)
-    assert any("NOT RUN" in m and "eval" in m for m in msgs)
-    assert not any("CORPUS DRIFT" in m for m in msgs)
-
-
 def test_provenance_drift_reports_absence_rather_than_matching():
     assert any("UNVERIFIED" in m for m in provenance_drift(None, {}))
     # a provenance block that lacks only the design stamp
@@ -161,66 +124,6 @@ def test_scenario_severity_reads_the_profile_not_the_metadata_plateau():
     assert s["nominal_peak_lps"] == 31.5
 
 
-def test_conveyance_label_is_a_volume_certificate_not_a_posture():
-    """The label must not flag a scenario that supply provably covers.
-
-    Opening every PRV is not maximum deliverability on this design (it can kill
-    scenarios that holding survives), so a posture cannot certify
-    infeasibility; the label is a volume certificate instead: storage covers a
-    burst the sources cannot follow instantaneously.
-    """
-    from wds.scenarios.severity import conveyance_labels, supply_capacity
-
-    inp = ROOT / "data" / "networks" / NET / f"{NET}.inp"
-    cap = supply_capacity(inp)
-    window_s = 12 * 300                                   # 12 five-minute steps
-
-    def burst(sid, storage_share):
-        # the sources' surplus over base demand plus `storage_share` of the usable
-        # tank volume over the window: supplied by volume iff storage_share <= 1
-        lps = (cap["pump_runout_lps"] - cap["base_demand_lps"]
-               + storage_share * cap["tank_usable_m3"] * 1000.0 / window_s)
-        return {"scenario_id": sid, "dt_minutes": 5, "fire": {"bursts": [
-            {"per_step_requested_lps": {str(t): {"J-53": lps} for t in range(12)}}]}}
-
-    lab = conveyance_labels([burst("stored", 0.5), burst("short", 2.0)], inp)["scenarios"]
-    assert lab["stored"]["supply_ratio_flow"] < 1.0, "the sources alone cannot follow this burst"
-    assert not lab["stored"]["conveyance_limited"]
-    assert lab["short"]["conveyance_limited"]
-
-
-def test_conveyance_labels_load_for_the_shipped_corpus():
-    from wds.scenarios.library import load_scenarios, scenario_list_hash
-    train = load_scenarios(ROOT / "data" / "networks" / NET / "scenarios" / "train")
-    d = load_conveyance_labels(_shipped_cfg(), "train", scenario_list_hash(train))
-    assert d, "regenerate the corpus: scripts/data/generate_scenarios.py writes scenario_severity.json"
-    assert all("conveyance_limited" in v for v in d.values())
-
-
 # ---------------------------------------------------------------------------
 # 6. the smaller ones
 # ---------------------------------------------------------------------------
-
-@pytest.mark.parametrize("stamps,where,expect", [
-    ({}, "notes", ("design fingerprint absent", "code fingerprint absent")),
-    ({"design_fingerprint": "inp:0000000000000000", "code_fingerprint": "code:0000000000000000"},
-     "warnings", ("DESIGN MISMATCH", "CODE MISMATCH"))])
-def test_absent_stamps_are_notes_and_real_mismatches_are_warnings(tmp_path, stamps, where, expect):
-    """"Cannot check" must not print like "checked and differs".
-
-    An absent stamp is common, so routing absence to `warnings` would fire on
-    nearly every pairing and train readers to skip the line that matters.
-    """
-    from scripts.eval_policy import paired_vs_do_nothing
-
-    cfg = _shipped_cfg()
-    ids = [f"e{i}" for i in range(5)]                    # the pairing needs 5 matched episodes
-    bar = tmp_path / "do_nothing.json"
-    bar.write_text(json.dumps({**stamps, "policies": {"do_nothing": {"episode_details": [
-        {"scenario_id": i, "episode_return": -1.0} for i in ids]}}}), encoding="utf-8")
-    out = paired_vs_do_nothing([{"scenario_id": i, "episode_return": 0.0} for i in ids],
-                               cfg, str(bar), env_cfg=cfg["env"])
-    other = out["warnings" if where == "notes" else "notes"]
-    for text in expect:
-        assert any(text in m for m in out[where]), (text, out[where])
-        assert not any(text in m for m in other), (text, other)

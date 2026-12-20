@@ -26,8 +26,8 @@ The training curve mis-ranks checkpoints, so never select on
 
 Usage::
 
-    python scripts/train_ppo.py --config data/networks/morganfield/configs/h1_bar.yaml
-    python scripts/train_ppo.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml --num-envs 12 --seed 42
+    python scripts/train_ppo.py --config data/networks/<net>/configs/h1_bar.yaml
+    python scripts/train_ppo.py --config data/networks/<net>/configs/h1_prv_hinge.yaml --num-envs 12 --seed 42
 
 Outputs under ``runs/<network>/<run.name>/``: ``config.yaml``, ``run_spec.json``,
 ``observation_map.json``, the action contract (``action_catalog_md.json`` or

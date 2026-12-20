@@ -25,10 +25,9 @@ from ``min_level`` (empty) to ``max_level`` (full). Classify by node type, not n
 
 Run::
 
-    python figures/anim/make_zoned_animation.py                    # all networks
-    python figures/anim/make_zoned_animation.py -n morganfield
-    python figures/anim/make_zoned_animation.py --stride 4 --fps 15     # coarse/quick
-    python figures/anim/make_zoned_animation.py --basemap          # satellite
+    python figures/anim/make_zoned_animation.py -n <net>
+    python figures/anim/make_zoned_animation.py -n <net> --stride 4 --fps 15     # coarse/quick
+    python figures/anim/make_zoned_animation.py -n <net> --basemap          # satellite
 """
 from __future__ import annotations
 
@@ -121,7 +120,7 @@ def _series(res, frame, key, name):
 
 
 def collect(network: str):
-    """Everything one animation needs, from the shipped artifacts."""
+    """Everything one animation needs, from the network's artifacts."""
     import wntr
     import yaml
 
@@ -130,7 +129,7 @@ def collect(network: str):
     d = ROOT / "data" / "networks" / network
     model = d / f"{network}.inp"
     if not model.exists():
-        raise SystemExit(f"no shipped model for {network} — {model} does not exist")
+        raise SystemExit(f"no model for {network} — {model} does not exist")
 
     wn = wntr.network.WaterNetworkModel(str(model))
     wn.options.hydraulic.demand_model = "DD"
@@ -581,10 +580,8 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
 
 
 def main() -> int:
-    from wds.paths import NETWORKS
-
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("-n", "--network", action="append", choices=sorted(NETWORKS))
+    ap.add_argument("-n", "--network", action="append", required=True)
     ap.add_argument("--stride", type=int, default=GIF_STRIDE,
                     help="use every Nth 5-minute step (default 1 = every step)")
     ap.add_argument("--fps", type=int, default=12)
@@ -594,7 +591,7 @@ def main() -> int:
     args = ap.parse_args()
 
     outdir = ROOT / "figures" / "anim"
-    for name in (args.network or sorted(NETWORKS)):
+    for name in args.network:
         print(f"[{name}] simulating…")
         data = collect(name)
         out = outdir / f"{name}_cycle.gif"

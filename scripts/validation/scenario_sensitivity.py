@@ -9,8 +9,8 @@ scenario, with a bootstrap 95 % interval. ``docs/fire_impact_chain.md``
 (Sensitivity) holds the 200-fire result.
 
 Usage:
-    python scripts/validation/scenario_sensitivity.py --out runs/morganfield/sensitivity
-    python scripts/validation/scenario_sensitivity.py --out /tmp/s --n 20 --arms base,engines_3
+    python scripts/validation/scenario_sensitivity.py --network <net> --out runs/<net>/sensitivity
+    python scripts/validation/scenario_sensitivity.py --network <net> --out /tmp/s --n 20 --arms base,engines_3
 """
 from __future__ import annotations
 
@@ -32,7 +32,6 @@ import yaml
 from scripts import ROOT
 from scripts.paired_stats import survived
 
-NET = ROOT / "data" / "networks" / "morganfield"
 # one key per arm, replacing that key of `fire.chain`; brackets around each
 # ASSUMPTION's configured value (SOURCED keys are not swept)
 ARMS = {
@@ -75,7 +74,7 @@ def _override(name: str, base: dict) -> dict:
     return ov
 
 
-def _run(name: str, base: dict, out: Path, n: int, workers: int) -> str:
+def _run(name: str, base: dict, out: Path, n: int, workers: int, net: Path) -> str:
     cfg = copy.deepcopy(base)
     ov = _override(name, base)
     cfg["generation"].update(n_train=0, n_eval=0, n_stress=n, stress_overrides={"chain": ov} if ov else {})
@@ -84,7 +83,7 @@ def _run(name: str, base: dict, out: Path, n: int, workers: int) -> str:
     with open(out / f"{name}.log", "w") as log:
         subprocess.run([py, "scripts/data/generate_scenarios.py", "--config", str(out / f"{name}.yaml"),
                         "--output-dir", str(out / name)], cwd=ROOT, check=True, stdout=log, stderr=log)
-        subprocess.run([py, "scripts/eval_baselines.py", "--config", str(NET / "configs" / "h1_bar.yaml"),
+        subprocess.run([py, "scripts/eval_baselines.py", "--config", str(net / "configs" / "h1_bar.yaml"),
                         "--scenarios-path", str(out / name / "stress" / "scenarios.jsonl"),
                         "--output-dir", str(out / f"dn_{name}"), "--num-workers", str(workers)],
                        cwd=ROOT, check=True, stdout=log, stderr=log)
@@ -101,6 +100,7 @@ def _load(out: Path, name: str) -> pd.DataFrame:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--network", required=True, help="the data/networks/<net>/ to sweep")
     ap.add_argument("--out", required=True, help="working directory for configs, corpora and results")
     ap.add_argument("--n", type=int, default=200, help="fires per arm")
     ap.add_argument("--arms", default=",".join(ARMS), help="comma-separated subset; base is always run")
@@ -110,13 +110,14 @@ def main() -> int:
 
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    base = yaml.safe_load((NET / "scenario_config.yaml").read_text(encoding="utf-8"))
+    net = ROOT / "data" / "networks" / a.network
+    base = yaml.safe_load((net / "scenario_config.yaml").read_text(encoding="utf-8"))
     names = ["base"] + [s for s in a.arms.split(",") if s and s != "base"]
     unknown = set(names) - set(ARMS)
     if unknown:
         raise SystemExit(f"unknown arms: {sorted(unknown)}")
     with ThreadPoolExecutor(a.jobs) as ex:
-        for done in ex.map(lambda nm: _run(nm, base, out, a.n, a.workers), names):
+        for done in ex.map(lambda nm: _run(nm, base, out, a.n, a.workers, net), names):
             print(f"  {done} done", flush=True)
 
     rng = np.random.default_rng(0)

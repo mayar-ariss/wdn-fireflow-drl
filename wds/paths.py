@@ -1,8 +1,8 @@
-"""The network pin and every path the pipeline resolves from a config.
+"""Every path the pipeline resolves from a config.
 
-The repo ships a closed set of networks, and every path chokepoint rejects
-paths that reference any other. ``resolve_scenario_path`` and
-``resolve_labels_path`` also check that a path agrees with the config's network.
+A network lives in ``data/networks/<name>/`` (``<name>.inp`` and its specs, configs
+and scenarios); the repo ships none. ``resolve_scenario_path`` and
+``resolve_labels_path`` check that a path agrees with the config's network.
 """
 from __future__ import annotations
 
@@ -11,41 +11,6 @@ from typing import Any, Dict
 
 #: The repository root, independent of the caller's working directory.
 ROOT = Path(__file__).resolve().parents[1]
-
-
-# ---------------------------------------------------------------------------
-# Network pin: the repo ships a closed set of networks, and every path
-# chokepoint below rejects any other (see the README's network table).
-# To add one, add its data/networks/<name>/ directory and the name here:
-#
-#     morganfield   Morganfield Water Works, Union Co.          ky3
-# ---------------------------------------------------------------------------
-NETWORKS = frozenset({"morganfield"})
-
-
-# Default network for error hints; not a restriction (see NETWORKS).
-NETWORK = "morganfield"
-
-
-def _assert_pinned_network(name: str, source: str) -> None:
-    """Raise if ``name`` names a network outside the shipped set."""
-    if name not in NETWORKS:
-        raise ValueError(
-            f"This package ships networks {sorted(NETWORKS)}; "
-            f"{source} references network '{name}'. Foreign networks are "
-            "not supported in this repo."
-        )
-
-
-def _guard_network_path(p: Path, source: str) -> None:
-    """Pin-check the network segment of any ``.../data/networks/<name>/...`` path.
-
-    Paths in other checkouts are checked too; paths with no ``data/networks``
-    component (e.g. pytest tmp fixtures) are not.
-    """
-    name = _network_of_path(p)
-    if name is not None:
-        _assert_pinned_network(name, source)
 
 
 def resolve_spec_dir(cfg: Dict[str, Any]) -> Path:
@@ -57,23 +22,17 @@ def resolve_spec_dir(cfg: Dict[str, Any]) -> Path:
         p = Path(spec_dir)
         if not p.is_absolute():
             p = ROOT / p
-        _guard_network_path(p, "env.spec_dir")
         return p
     raise ValueError(
         "env.spec_dir is required in config. "
-        f"Set it to data/networks/<network>/specs/ for one of {sorted(NETWORKS)}."
+        "Set it to data/networks/<network>/specs/."
     )
 
 
 def network_name_from_inp(inp_path: str | Path) -> str:
     """Network slug of a ``<network>.inp`` path, e.g.
-    ``data/networks/morganfield/morganfield.inp`` -> ``morganfield``.
-
-    Raises ValueError if the stem is outside :data:`NETWORKS`.
-    """
-    stem = Path(inp_path).stem.lower()
-    _assert_pinned_network(stem, f"INP path '{inp_path}'")
-    return stem
+    ``data/networks/<network>/<network>.inp`` -> ``<network>``."""
+    return Path(inp_path).stem.lower()
 
 
 def _network_of_path(p: Path) -> str | None:
@@ -102,8 +61,8 @@ def resolve_scenario_path(cfg: Dict[str, Any], split: str,
         Absolute path to the corpus for this config's network.
 
     Raises:
-        ValueError: The config names no network, the path leaves the shipped
-            set, or an explicit path names a different network than the config.
+        ValueError: The config names no network, or an explicit path names a
+            different network than the config.
     """
 
     net = network_name_from_config(cfg)
@@ -117,7 +76,6 @@ def resolve_scenario_path(cfg: Dict[str, Any], split: str,
             p = p / filename
     if not p.is_absolute():
         p = ROOT / p
-    _guard_network_path(p, f"scenarios.{key}")
     named = _network_of_path(p)
     if named is not None and named.lower() != net.lower():
         raise ValueError(
@@ -143,8 +101,8 @@ def resolve_labels_path(cfg: Dict[str, Any], split: str = "train") -> Path | Non
         Absolute path, or ``None`` when no ``labels_path`` is configured.
 
     Raises:
-        ValueError: The path leaves the shipped set, or names a different
-            network than the config's own ``env.inp_path``.
+        ValueError: The path names a different network than the config's own
+            ``env.inp_path``.
     """
 
     # Both spellings: trainers promote `scenario_sampling:` to `scenarios.sampling`.
@@ -156,7 +114,6 @@ def resolve_labels_path(cfg: Dict[str, Any], split: str = "train") -> Path | Non
     p = Path(given)
     if not p.is_absolute():
         p = ROOT / p
-    _guard_network_path(p, "scenarios.sampling.labels_path")
     named = _network_of_path(p)
     if named is not None and named.lower() != net.lower():
         raise ValueError(
@@ -192,7 +149,6 @@ def network_name_from_config(cfg: Dict[str, Any]) -> str:
     if not inp:
         raise ValueError(
             "Config has no env.inp_path — cannot derive the network name. "
-            f"This package ships {sorted(NETWORKS)}; set "
-            f"env.inp_path: data/networks/<network>/<network>.inp."
+            "Set env.inp_path: data/networks/<network>/<network>.inp."
         )
     return network_name_from_inp(inp)

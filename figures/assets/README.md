@@ -11,4 +11,4 @@ sibling repo absent. `figures/common.py` parses them into matplotlib Paths
 what the device is doing.
 
 The bowtie file keeps its source name, `TCV.svg` (EPANET's throttle control valve).
-The figures use it for every valve, and the shipped model's valves are PRVs.
+The figures use it for every valve; the actuated valves are PRVs.

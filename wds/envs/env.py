@@ -315,7 +315,7 @@ def make_env(
     """
     import inspect
 
-    from wds.paths import _guard_network_path, resolve_spec_dir
+    from wds.paths import resolve_spec_dir
 
     env_cfg = dict(cfg.get("evaluation", {}).get("env") or cfg.get("env", {}))
     spec_dir = resolve_spec_dir(cfg)
@@ -341,9 +341,6 @@ def make_env(
     if unknown:
         # a removed reward knob left in a config must not run silently as the default
         raise ValueError(f"env config keys are not EpanetControlEnv parameters: {unknown}")
-    for key in ("inp_path", "customer_junctions_path"):
-        if key in core_kwargs:
-            _guard_network_path(Path(str(core_kwargs[key])), f"env.{key}")
     core = EpanetControlEnv(**core_kwargs)
 
     return WDSEnv(
@@ -358,14 +355,12 @@ def make_env(
 
 def catalog_path_from_config(cfg: Dict[str, Any]) -> Path:
     """``action_space.catalog_path`` if set, else ``<spec_dir>/multi_discrete/action_catalog_md.json``."""
-    from wds.paths import ROOT
-    from wds.paths import _guard_network_path, resolve_spec_dir
+    from wds.paths import ROOT, resolve_spec_dir
 
     p = cfg.get("action_space", {}).get("catalog_path")
     path = Path(p) if p else resolve_spec_dir(cfg) / "multi_discrete" / "action_catalog_md.json"
     if not path.is_absolute():
         path = ROOT / path
-    _guard_network_path(path, "action_space.catalog_path")
     return path
 
 

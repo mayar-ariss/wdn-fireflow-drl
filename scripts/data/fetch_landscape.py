@@ -21,7 +21,7 @@ domain, USDA NASS) comes clipped on LANDFIRE's grid from CropScape. Buildings ar
 Microsoft's Global ML Building Footprints (ODbL), the tiles covering the box. Wind is
 the Iowa Environmental Mesonet's archive of routine hourly METARs.
 
-    python scripts/data/fetch_landscape.py --config data/networks/morganfield/scenario_config.yaml
+    python scripts/data/fetch_landscape.py --config data/networks/<net>/scenario_config.yaml
 """
 from __future__ import annotations
 

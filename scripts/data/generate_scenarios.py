@@ -17,7 +17,7 @@ Writes per split ``scenarios.jsonl``, ``fire_manifest.csv`` and
 ``scenario_severity.json`` (stamped with the split's ``corpus_hash``), and
 ``corpus.json``: the config hash, the library versions and each split's hash.
 
-    python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml
+    python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml
 """
 from __future__ import annotations
 
@@ -69,15 +69,13 @@ def main() -> None:
     args = parser.parse_args()
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
-    from wds.paths import ROOT, _guard_network_path, network_name_from_inp
+    from wds.paths import ROOT, network_name_from_inp
     inp_path = ROOT / cfg["inp_path"]       # repo-relative, whatever the working directory
     if not inp_path.exists():
         raise FileNotFoundError(f"INP not found: {inp_path}")
 
-    # Network pin: reject foreign INPs and foreign data/networks/ output dirs.
     net = network_name_from_inp(inp_path)
     out_root = Path(args.output_dir or ROOT / "data" / "networks" / net / "scenarios")
-    _guard_network_path(out_root, "--output-dir")
 
     import wntr
     from scripts.eps import real_junctions

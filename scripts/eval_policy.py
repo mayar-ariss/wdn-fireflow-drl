@@ -44,7 +44,7 @@ from scripts.provenance import (
 )
 from scripts.runs import compute_input_hash, mark_done, resolve_checkpoint, should_skip
 from wds.paths import (
-    NETWORK, _assert_pinned_network, network_name_from_config,
+    network_name_from_config,
     resolve_scenario_path, resolve_spec_dir
 )
 
@@ -472,9 +472,6 @@ def main(argv=None) -> None:
         return
 
     print(f"Evaluating: {run_dir.name}")
-
-    # Network pin: a foreign checkout's run must fail loud, not evaluate.
-    _assert_pinned_network(run_spec.get("water_network", NETWORK), "run_spec.water_network")
 
     space = (run_spec.get("action_space") or {}).get("type")
     if space not in ("multi_discrete", "continuous"):

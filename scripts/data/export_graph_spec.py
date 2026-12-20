@@ -155,18 +155,13 @@ def main(argv: List[str] | None = None) -> None:
         help="Path to observation_map.json (for junction_ids order).",
     )
     parser.add_argument(
-        "--out", default="data/networks/morganfield/specs/graph_spec.json", help="Output graph_spec.json."
+        "--out", required=True, help="Output graph_spec.json, e.g. data/networks/<net>/specs/graph_spec.json."
     )
     args = parser.parse_args(argv)
 
     inp_path = Path(args.inp)
     obs_path = Path(args.obs_map)
     out_path = Path(args.out)
-
-    # Network pin: reject foreign INPs and foreign data/networks/ outputs.
-    from wds.paths import network_name_from_inp, _guard_network_path
-    network_name_from_inp(inp_path)
-    _guard_network_path(out_path, "--out")
 
     if not inp_path.exists():
         raise FileNotFoundError(f"INP not found: {inp_path}")

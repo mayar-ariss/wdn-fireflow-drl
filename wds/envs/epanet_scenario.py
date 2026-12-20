@@ -105,8 +105,8 @@ class ScenarioMixin:
                 continue
             node_idx = int(self._tk.ENgetnodeindex(str(jid)))
             if node_idx not in self._leak_orig:
-                # shortcut: assumes [OPTIONS] EMITTER EXPONENT 0.5 (true of the shipped
-                # model; WNTR's toolkit has no ENgetoption), check a new INP
+                # shortcut: assumes [OPTIONS] EMITTER EXPONENT 0.5 (WNTR's toolkit has no
+                # ENgetoption), check each INP
                 self._leak_orig[node_idx] = float(self._tk.ENgetnodevalue(node_idx, int(EN.EMITTER)))
             # q = C sqrt(p): C in m3/s per m^0.5 -> native flow per (native pressure)^0.5.
             # EPANET 2.2 stops updating a node's emitter flow at coefficient 0 but keeps

@@ -55,7 +55,7 @@ class ContinuousActionSpec:
 
     ``lo``/``hi`` are the smallest/largest valid non-hold level of each head
     (pumps are additionally clamped to ``[PUMP_SPEED_MIN, PUMP_SPEED_MAX]``),
-    ``design`` is the setpoint the shipped model ships with, and ``step`` is the
+    ``design`` is the setpoint the model's ``.inp`` carries, and ``step`` is the
     per-control-interval movement limit.
     """
 

@@ -12,7 +12,6 @@ import numpy as np
 import pytest
 
 K, L = 5, 4
-SPECS = "data/networks/morganfield/specs"
 
 
 class TestActorCriticWithGNN:
@@ -153,28 +152,3 @@ class TestBuildActorCriticMD:
             assert jax.eval_shape(net.apply, params, obs).logits.shape == (1, k, L)
             shapes.append(jax.tree_util.tree_map(jnp.shape, params))
         assert shapes[0] == shapes[1]
-
-
-@pytest.mark.parametrize("track", ["multi_discrete", "continuous"])
-def test_gnn_builds_on_the_shipped_network(track):
-    """Both tracks' GNN on morganfield's specs: every pump and valve edge carries its
-    observations, and the policy reads every actuator."""
-    from rl.model_factory import build_actor_critic_cont, build_actor_critic_md
-
-    spec_dir = f"{SPECS}/continuous" if track == "continuous" else SPECS
-    obs_dim = json.loads(open(f"{spec_dir}/observation_map.json").read())["obs_dim"]
-    if track == "continuous":
-        spec = json.loads(open(f"{spec_dir}/action_spec_cont.json").read())
-        net = build_actor_critic_cont({"type": "gnn"}, n_actions=len(spec["actuator_ids"]),
-                                      spec_dir=spec_dir, actuator_ids=spec["actuator_ids"])
-    else:
-        cat = json.loads(open(f"{SPECS}/multi_discrete/action_catalog_md.json").read())
-        net = build_actor_critic_md({"type": "gnn"}, n_actuators=cat["n_actuators"], max_levels=cat["max_levels"],
-                                    action_nvec=cat["action_nvec"], spec_dir=spec_dir,
-                                    actuator_ids=cat["actuator_ids"])
-    linked = (np.asarray(net.encoder_fn.edge_obs_index) >= 0).any(axis=1)
-    assert linked.sum() == 2 * (5 + 7)  # 5 pumps and 7 PRVs, both directions
-    obs = jnp.zeros((2, obs_dim))
-    # jitted: eager init + apply on the 298-junction graph takes ~3x as long as compiling
-    out = jax.jit(net.apply)(jax.jit(net.init)(jax.random.PRNGKey(0), obs), obs)
-    assert all(bool(jnp.all(jnp.isfinite(x))) for x in jax.tree_util.tree_leaves(out))

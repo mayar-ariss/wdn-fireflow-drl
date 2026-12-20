@@ -64,9 +64,8 @@ rollout step (`make_rollout_step_md` in `rl/networks.py`, `make_rollout_step_con
 
 ## How the pattern maps onto a hydraulic environment
 
-- **State**: heads, flows, tank levels and device settings on a fixed topology (the shipped
-  morganfield model has 298 junctions, 388 pipes, 3 tanks, 3 reservoirs, 5 pumps and
-  7 PRVs). Fixed shapes come for free.
+- **State**: heads, flows, tank levels and device settings on a fixed topology. Fixed shapes
+  come for free.
 - **Solver**: one hydraulic step is a Newton solve by the global gradient algorithm
   (Todini-Pilati), as EPANET does. The linear system is symmetric positive definite and small
   enough for a dense batched Cholesky. `../salhab_tunable/design/hydraulics.py` is already a JAX
@@ -85,7 +84,7 @@ rollout step (`make_rollout_step_md` in `rl/networks.py`, `make_rollout_step_con
   be measured.
 - **Scenarios** pre-loaded like claim 5's windows: each fire is a few burning junctions with a
   288-step request profile, so the corpus fits on the GPU as sparse arrays.
-- **Pump control rules**, if a design carries any (the shipped model has none), and
+- **Pump control rules**, if a design carries any, and
   pressure-dependent demand (Wagner PDA 25 / 0.1 / 0.5) must be part of the JAX step too.
 
 ## What the paper does not settle for us
@@ -101,8 +100,8 @@ rollout step (`make_rollout_step_md` in `rl/networks.py`, `make_rollout_step_con
 
 ## Possible next step (not started)
 
-The morganfield design is provisional, so wait until its device set is final, then prototype
-a JAX step for it: pipes, floating tanks, pumps and PRVs. Then measure two things:
+Wait until a network's device set is final, then prototype a JAX step for it: pipes,
+floating tanks, pumps and PRVs. Then measure two things:
 
 1. per-step pressures against EPANET (target within 1e-3 m) on the normal day and a sample of
    fire scenarios, in float64 and in float32;

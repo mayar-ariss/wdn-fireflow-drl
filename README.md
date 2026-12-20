@@ -7,10 +7,9 @@ nominally 5 minutes and shorter when a tank event falls inside it) while a wildf
 fire flow from hydrants. The objective is to avoid pressure collapse while keeping customer
 pressures inside the 25-55 m service band.
 
-The package holds the network model and its synthetic demand, a fire-scenario generator,
-a Gymnasium environment around the EPANET toolkit, JAX/Flax PPO trainers for a
-multi-discrete and a continuous action track, evaluation and baseline tools, and figure
-scripts. Project rules and conventions are in [NOTES.md](NOTES.md).
+The package holds a fire-scenario generator, a Gymnasium environment around the EPANET
+toolkit, JAX/Flax PPO trainers for a multi-discrete and a continuous action track, evaluation
+and baseline tools, and figure scripts. Project rules and conventions are in [NOTES.md](NOTES.md).
 
 ## Pipeline
 
@@ -18,8 +17,8 @@ scripts. Project rules and conventions are in [NOTES.md](NOTES.md).
 flowchart LR
     subgraph P1["Data"]
         direction TB
-        s1["<b>Network model</b><br/>Morganfield, KY<br/>5 pumps, 7 PRVs"]
-        s2["<b>Wildfire scenarios</b><br/>5000 train<br/>300 eval<br/>50 stress"]
+        s1["<b>Network model</b><br/>pumps, PRVs<br/>synthetic demand"]
+        s2["<b>Wildfire scenarios</b><br/>train<br/>eval<br/>stress"]
         s1 --> s2
     end
     subgraph P2["Learning"]
@@ -38,39 +37,36 @@ flowchart LR
 
 ## Network
 
-| name | utility | PWSID | town, county | WDSRD id | demand-realisation id |
-|---|---|---|---|---|---|
-| `morganfield` | Morganfield Water Works | `KY1130293` | Morganfield, Union County, KY | `ky3` | `Network-KY3` |
+The repository ships no network. A network `<net>` drops in as:
 
-The model comes from the Water Distribution System Research Database (WDSRD); the town
-identification comes from the `salhab_netmatch` matching of WDSRD models to KyGIS water
-lines. `scripts.common.NETWORKS` is a closed set holding only `morganfield`, and every
-config-resolution path rejects any other network name.
+- `data/networks/<net>/<net>.inp`: the actuated model the environment runs, with its demand
+  written in;
+- `actuator_spec.yaml` beside it: its pumps and PRVs (a PRV whose role contains `isolat`,
+  or whose design setpoint is a sentinel, is an isolator held closed outside the action space)
+  and a `verified:` block recording the band check over the 24 h cycle;
+- `scenario_config.yaml`, `configs/`, `specs/`, `landscape/` and `scenarios/` in the same
+  directory (see *Repository layout*);
+- `data/fireflow/classes_<net>.json`: the demand category of each junction.
 
-- `data/networks/morganfield/morganfield.inp`: the actuated model the environment runs,
-  with its synthetic demand written in. Its 12 actuators are described in
-  `actuator_spec.yaml` beside it: 5 pumps and 7 PRVs, two of which (`PRV_P-341` and
-  `PRV_P-342`) are isolators held closed outside the action space. The spec's `verified:`
-  block records the band check over the 24 h cycle. Episodes start with the tanks full.
-  The actuator design is produced outside this repository;
-  [NOTES.md §2](NOTES.md#2-network-model-and-data) covers replacing it.
+Episodes start with the tanks full. The actuator design is produced outside this repository;
+[NOTES.md §2](NOTES.md#2-network-model-and-data) covers replacing it.
 
-Only the 259 consumer junctions (`J-*`) are scored and can burn; the other junctions of
-the actuated model are pump flanges (`I-Pump-*`) and the split nodes each actuator sits
-between (`MA_*`, `MB_*`).
+Only consumer junctions (`J-*`) are scored and can burn; the other junctions of an actuated
+model are pump flanges (`I-Pump-*`) and the split nodes each actuator sits between (`MA_*`,
+`MB_*`).
 
 ## Demand
 
 The demand is fixed data: base demands and one 288-point, 5-minute pattern per junction,
-written into `data/networks/morganfield/morganfield.inp`. It is one synthetic realisation
-from the sibling research repository `salhab_tunable` (`cl_wdn`, keyed to `Network-KY3`,
-seed 0); [NOTES.md §2](NOTES.md#2-network-model-and-data) describes the generator. The
+written into `data/networks/<net>/<net>.inp`. It is one synthetic realisation
+from the sibling research repository `salhab_tunable` (`cl_wdn`);
+[NOTES.md §2](NOTES.md#2-network-model-and-data) describes the generator. The
 categories (residential, commercial, industrial) come from
-`data/fireflow/classes_morganfield.json`. This repository does not regenerate the demand.
+`data/fireflow/classes_<net>.json`. This repository does not regenerate the demand.
 
 ## Fire scenarios
 
-`scripts/data/generate_scenarios.py` reads `data/networks/morganfield/scenario_config.yaml`,
+`scripts/data/generate_scenarios.py` reads `data/networks/<net>/scenario_config.yaml`,
 where every parameter is marked SOURCED or ASSUMPTION. Each scenario is one fire through
 an impact chain (`wds/fire/`, `docs/fire_impact_chain.md`):
 
@@ -91,13 +87,11 @@ an impact chain (`wds/fire/`, `docs/fire_impact_chain.md`):
   draw, and a step the profile doesn't list has no fire, even though every burst carries
   `t_end_step: 288`. The env applies `fire.impacts` (leaks, pump outages) every step.
 
-`data/networks/morganfield/scenarios/{train,eval,stress}/` holds 5000 / 300 / 50
-scenarios (seed 42). The stress split is a worse fire day than any in training (top
-danger class, 12-16 m/s wind, 8-16 h of growth); do-nothing collapses on 27 of its 50
-scenarios (54%) against 69 of the 300 eval ones (23%). [NOTES.md §3](NOTES.md#3-fire-scenarios)
-lists the files in each split and the corpus checks, and `docs/fire_impact_chain.md` brackets
-each assumption's effect on the collapse rate. Those sensitivity runs predate the current
-hazard model, which produced the shipped corpus (2026-12-10).
+`data/networks/<net>/scenarios/{train,eval,stress}/` holds the scenarios. The stress split
+is a worse fire day than any in training (top danger class, 12-16 m/s wind, 8-16 h of
+growth). [NOTES.md §3](NOTES.md#3-fire-scenarios) lists the files in each split and the
+corpus checks, and `docs/fire_impact_chain.md` brackets each assumption's effect on the
+collapse rate.
 
 ## RL framework
 
@@ -133,7 +127,7 @@ flowchart TB
         SIM --> REW
     end
 
-    EVAL(["<b>Evaluation</b>: 300 eval days, paired with do-nothing"])
+    EVAL(["<b>Evaluation</b>: eval days, paired with do-nothing"])
 
     SC --> ENV
     ENV -->|"state s, reward r"| AGENT
@@ -179,9 +173,8 @@ do-nothing warns when they disagree.
 
 ## Installation
 
-Python 3.10 or later. The tests and the shipped corpus were produced with Python 3.13 and
-the exact versions in `requirements-lock.txt`; install those to reproduce them (CI does, on
-every push):
+Python 3.10 or later. The tests are run with Python 3.13 and the exact versions in
+`requirements-lock.txt`; install those to reproduce them (CI does, on every push):
 
 ```bash
 python3.13 -m venv .venv && source .venv/bin/activate
@@ -201,7 +194,7 @@ trainers sharing a machine ([§5](NOTES.md#5-training)).
 wds/envs/           env.py (WDSEnv, make_env), epanet_control.py (simulator core) with
                     epanet_toolkit.py, epanet_scenario.py and epanet_scoring.py,
                     continuous.py, catalog.py, mask.py, vector_env.py
-wds/paths.py        network pin and config path resolution
+wds/paths.py        config path resolution
 wds/scenarios/      scenario specs, JSONL libraries, severity labels
 wds/fire/           wildfire impact chain: Behave fuels and surface spread, hazard,
                     exposure, damage and response
@@ -216,41 +209,41 @@ scripts/data/       scenario generation and severity labels, action catalogs and
 scripts/validation/ reward-config check, solver stress test
 scripts/analysis/   run_health.py: training health and paired eval per run
 figures/            fig1/, anim/, common.py, assets/ (actuator glyphs)
-data/fireflow/      demand classes (fig1); capacity reference data
-data/networks/morganfield/   actuated model, actuator_spec.yaml, scenario_config.yaml
+data/fireflow/      classes_<net>.json demand classes (fig1); not shipped
+data/networks/<net>/   <net>.inp, actuator_spec.yaml, scenario_config.yaml; not shipped
     configs/        env_hinge.yaml (dynamics, reward), h1_* run configs
     specs/          observation map, multi-discrete catalog, graph spec, continuous action spec
+    landscape/      fire landscape (fetch_landscape.py)
     scenarios/      train/, eval/, stress/
 docs/, references/  fire-spread model design note; reference papers
 tests/              pytest suite
 ```
 
-Trainers write `runs/morganfield/<run name>/` (`--seed` appends `_s<seed>`), where
+Trainers write `runs/<net>/<run name>/` (`--seed` appends `_s<seed>`), where
 `eval_policy.py` adds `eval_md_<set>.json`. Trainers and evaluators skip work whose inputs
 are unchanged; `--force` redoes it.
 
 ## Quick start
 
 ```bash
-python scripts/validation/validate_reward_config.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml
-python scripts/data/generate_scenarios.py --config data/networks/morganfield/scenario_config.yaml   # + severity, corpus.json
-python scripts/data/compute_scenario_baselines.py --network morganfield   # train labels; continuous configs need them
+python scripts/validation/validate_reward_config.py --config data/networks/<net>/configs/h1_prv_hinge.yaml
+python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml   # + severity, corpus.json
+python scripts/data/compute_scenario_baselines.py --network <net>   # train labels; continuous configs need them
 
 # training, both tracks
-python scripts/train_ppo.py --config data/networks/morganfield/configs/h1_bar.yaml --seed 42
-python scripts/train_ppo.py --config data/networks/morganfield/configs/h1_prv_hinge.yaml --num-envs 12 --seed 42
+python scripts/train_ppo.py --config data/networks/<net>/configs/h1_bar.yaml --seed 42
+python scripts/train_ppo.py --config data/networks/<net>/configs/h1_prv_hinge.yaml --num-envs 12 --seed 42
 
 # do-nothing bar under the same reward, then a paired evaluation against it
-python scripts/eval_baselines.py --config data/networks/morganfield/configs/h1_bar.yaml --output-dir runs/morganfield/baselines_hinge
-python scripts/eval_policy.py --run-dir runs/morganfield/morganfield_h1_prv_hinge_s42 \
-    --baseline runs/morganfield/baselines_hinge/baseline_results_md_full.json
+python scripts/eval_baselines.py --config data/networks/<net>/configs/h1_bar.yaml --output-dir runs/<net>/baselines_hinge
+python scripts/eval_policy.py --run-dir runs/<net>/<run name>_s42 \
+    --baseline runs/<net>/baselines_hinge/baseline_results_md_full.json
 
 # figures
-python figures/fig1/make_fig1a.py                # -> figures/fig1/fig1a.{png,pdf}
-python figures/anim/make_zoned_animation.py      # -> figures/anim/morganfield_cycle.gif
+python figures/fig1/make_fig1a.py <net>                # -> figures/fig1/fig1a.{png,pdf}
+python figures/anim/make_zoned_animation.py -n <net>   # -> figures/anim/<net>_cycle.gif
 
-python -m pytest -q                              # add -m "not slow" to skip smoke runs
-                                                 # (slow includes the corpus reproduction check)
+python -m pytest -q
 ```
 
 ## Acknowledgements

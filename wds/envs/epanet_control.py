@@ -31,8 +31,8 @@ def _normalize_linear_obs(
 ) -> np.ndarray:
     """Normalize *values* to [-1, 1] via ``2*(x - min)/(max - min) - 1``, clipped.
 
-    The clip keeps out-of-range slots inside the advertised band (morganfield's
-    two held-closed isolators sit at a 500 m setpoint). Those slots are constant
+    The clip keeps out-of-range slots inside the advertised band (a held-closed
+    isolator PRV sits at a sentinel setpoint far above it). Those slots are constant
     over an episode, so clipping only shifts a first-layer bias.
     """
     out = 2.0 * (values - min_val) / (max_val - min_val) - 1.0
@@ -62,7 +62,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         horizon_steps: int = 24,
         customer_junctions_path: str | None = None,
         # Flat service-pressure floor for all customer junctions (AWWA's minimum is 14 m).
-        service_pressure_min_m: float = 25.0,   # band is [25, 55]; every shipped config sets it
+        service_pressure_min_m: float = 25.0,   # band is [25, 55]
         terminate_below_m: float | None = None,
         step_penalty_clip: float = 30.0,
         absorbing_charge_per_step: float | None = None,
@@ -470,8 +470,8 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         """Build the full observation vector with all 9 segments, normalized.
 
         Layout and sizes come from ``observation_map.json``
-        (``validate_observation_contract`` raises on a mismatch). On the shipped
-        morganfield design (obs_dim 628):
+        (``validate_observation_contract`` raises on a mismatch). For example,
+        with obs_dim 628:
 
           1. junction_service      [0:298]     pressures, m
           2. tank_levels           [298:301]   m

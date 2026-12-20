@@ -9,7 +9,7 @@ and checked against the corpus: the junctions reached and the fire draw must mat
 Its scar is the step each pixel burns, cropped to what burns by midnight. Rasters
 are zlib-compressed; the page inflates them with the browser's DecompressionStream.
 
-    python figures/fire_dashboard/make_dashboard.py            # the shipped corpus
+    python figures/fire_dashboard/make_dashboard.py --config data/networks/<net>/scenario_config.yaml
 """
 from __future__ import annotations
 
@@ -133,8 +133,8 @@ def scenario_row(line: str) -> tuple:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Fire dashboard of a scenario corpus.")
-    ap.add_argument("--config", default="data/networks/morganfield/scenario_config.yaml")
-    ap.add_argument("--scenarios", default=None, help="corpus folder; default the network's shipped scenarios")
+    ap.add_argument("--config", required=True, help="data/networks/<net>/scenario_config.yaml")
+    ap.add_argument("--scenarios", default=None, help="corpus folder; default the network's scenarios")
     ap.add_argument("--splits", default="eval,stress", help="comma-separated; train is 5,000 fires")
     ap.add_argument("--out", default=str(ROOT / "runs" / "fire_dashboard"))
     ap.add_argument("--workers", type=int, default=None, help="default: by CPU and memory")

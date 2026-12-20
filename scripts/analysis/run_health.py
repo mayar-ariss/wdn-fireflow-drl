@@ -17,7 +17,7 @@ run when ``eval_md_eval.json`` exists. The curve is ``episode_return_mean``;
 
 Usage:
     python scripts/analysis/run_health.py                    # all runs past --min-steps
-    python scripts/analysis/run_health.py --min-steps 0 --run-glob 'runs/morganfield/*'
+    python scripts/analysis/run_health.py --min-steps 0 --run-glob 'runs/<net>/*'
     python scripts/analysis/run_health.py --mechanism        # pre/post-peak split
 """
 from __future__ import annotations

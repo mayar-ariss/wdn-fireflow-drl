@@ -1,14 +1,5 @@
-"""Shared pytest fixtures (the shipped morganfield action catalog, a dummy graph) and two
-plain helpers for bare-core env tests: ``core_env`` (an ``EpanetControlEnv`` on a
-shipped model) and ``burst_scenario``. Tests import them with ``from conftest import
-...``, which needs pytest's default ``prepend`` import mode (not ``importlib``)."""
+"""Shared pytest fixtures: a dummy graph spec and observation map."""
 from __future__ import annotations
-
-
-from pathlib import Path as _Path
-
-# pyproject's `pythonpath = ["."]` puts this checkout first on sys.path
-_REPO_ROOT = _Path(__file__).resolve().parents[1]
 
 import numpy as np
 import pytest
@@ -76,50 +67,4 @@ def dummy_obs_map():
             {"name": "junction_service", "start": 0, "length": n_nodes},
             {"name": "junction_fire_request", "start": n_nodes, "length": n_nodes},
         ],
-    }
-
-
-INP_PATH = str(_REPO_ROOT / "data" / "networks" / "morganfield" / "morganfield.inp")
-
-
-@pytest.fixture
-def catalog():
-    """The multi-discrete catalog training and evaluation load: morganfield's
-    ``action_catalog_md.json`` (10 actuators: 5 pumps at 0.85-1.0, 5 PRVs)."""
-    from wds.envs.catalog import MultiDiscreteActionCatalog
-
-    return MultiDiscreteActionCatalog.from_json(
-        str(_REPO_ROOT / "data/networks/morganfield/specs/multi_discrete/action_catalog_md.json"))
-
-
-def core_env(net, inp_path=None, **kw):
-    """A bare ``EpanetControlEnv`` (no wrappers) on the shipped ``<net>`` model, or on
-    ``inp_path`` (a modified copy of it) with the same ``<net>`` specs.
-
-    5 min x 288 steps matches the shipped INPs' 0:05 hydraulic timestep (dt=60
-    against a 5-min INP would misalign the pattern cache); PDA. Each test
-    passes its own reward and initial-state keywords.
-    """
-    from wds.envs.epanet_control import EpanetControlEnv
-
-    specs = _REPO_ROOT / f"data/networks/{net}/specs"
-    return EpanetControlEnv(
-        inp_path=inp_path or str(_REPO_ROOT / f"data/networks/{net}/{net}.inp"),
-        dt_minutes=5, horizon_steps=288,
-        customer_junctions_path=str(specs / "customer_junctions.json"),
-        **kw,
-    )
-
-
-def burst_scenario(sid, fire_lps, junction="J-53", dt=5):
-    """One constant ``fire_lps`` burst at ``junction`` on all 288 steps; no fire at 0."""
-    return {
-        "scenario_id": sid, "seed": 42, "dt_minutes": dt, "horizon_steps": 288,
-        "demand": {"type": "none"}, "controls": {},
-        "fire": {"mode": "profile", "bursts": [{
-            "burst_id": "t", "junction_ids": [junction],
-            "fire_fighting_end_step": 287,
-            "per_step_requested_lps": {str(t): {junction: fire_lps}
-                                       for t in range(288)},
-        }]} if fire_lps > 0 else {},
     }
