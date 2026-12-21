@@ -221,14 +221,10 @@ def design_mismatch(a: str | None, b: str | None) -> str | None:
     return None
 
 
-def reward_fingerprint(env_cfg: Dict[str, Any],
-                       action_space_cfg: Dict[str, Any] | None = None) -> str:
+def reward_fingerprint(env_cfg: Dict[str, Any]) -> str:
     """Stable short hash of the reward-defining keys of an ``env`` block.
 
-    ``action_space_cfg`` supplies ``deadband``, which gates the toolkit write
-    (``wds/envs/continuous.py``), so two arms differing only in it are
-    different MDPs. The scored junction set enters by content
-    (:func:`customer_set_hash`).
+    The scored junction set enters by content (:func:`customer_set_hash`).
 
     An absent key stamps as the default the env actually runs with, so leaving
     a key out and setting it to its default stamp alike.
@@ -244,7 +240,6 @@ def reward_fingerprint(env_cfg: Dict[str, Any],
                 inspect.signature(EpanetControlEnv.__init__).parameters.items()}
     defaults.update(reward_scale=1.0, reward_clip=None)   # WDSEnv's own defaults
     payload = {k: env_cfg.get(k, defaults.get(k)) for k in REWARD_FINGERPRINT_KEYS}
-    payload["deadband"] = float((action_space_cfg or {}).get("deadband") or 0.0)
     payload["customer_set_sha"] = customer_set_hash(env_cfg)
     keyset = hashlib.sha256(
         json.dumps(sorted(REWARD_FINGERPRINT_KEYS)).encode()).hexdigest()[:6]

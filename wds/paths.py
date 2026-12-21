@@ -120,8 +120,7 @@ def resolve_labels_path(cfg: Dict[str, Any], split: str = "train") -> Path | Non
             f"scenarios.sampling.labels_path points at network '{named}' but the "
             f"config's env.inp_path names '{net}'. Label files across networks "
             f"share every scenario id, so this would join silently and steer "
-            f"tier_exclude, oversampling, the checkpoint probe and the BC gate "
-            f"with another network's difficulty labels."
+            f"tier_exclude and oversampling with another network's difficulty labels."
         )
     return p
 

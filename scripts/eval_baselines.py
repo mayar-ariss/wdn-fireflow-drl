@@ -281,10 +281,7 @@ def main(argv=None) -> int:
         "reward_clip": env_cfg.get("reward_clip", None),
         # Reward stamp: a policy paired against this bar must carry the same
         # one, or the two sides are measuring different rewards.
-        "reward_fingerprint": reward_fingerprint(
-            env_cfg,
-            # mirror the `evaluation:` override applied to env_cfg above
-            config.get("evaluation", {}).get("action_space", config.get("action_space"))),
+        "reward_fingerprint": reward_fingerprint(env_cfg),
         "code_fingerprint": code_fingerprint(*_CODE_FILES),
         "design_fingerprint": design_fingerprint(env_cfg),
         # Scenario ids repeat across corpora, so only a content hash detects a

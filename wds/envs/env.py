@@ -360,8 +360,7 @@ def make_env(
     if extra or cfg.get("action_abstraction") is not None:
         raise ValueError(
             f"observation map declares segments the simulator core does not fill ({extra}) or the config sets "
-            "action_abstraction; the multi-discrete env supports neither. A continuous map "
-            "goes through make_continuous_env, which appends its own features.")
+            "action_abstraction; the env supports neither.")
     if catalog is None:
         catalog = MultiDiscreteActionCatalog.from_json(str(catalog_path_from_config(cfg)))
 

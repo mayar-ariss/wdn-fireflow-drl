@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-"""Evaluate a trained PPO policy, multi-discrete or continuous, on a scenario set.
+"""Evaluate a trained PPO policy on a scenario set.
 
-The track comes from ``action_space.type`` in ``run_spec.json`` or the config.
-Multi-discrete: rebuilds the network through the same
-``rl.model_factory.build_actor_critic_md`` the trainer used and runs the greedy
-policy (per-head argmax under the action mask) through
-:class:`wds.envs.env.WDSEnv`. Continuous: rebuilds through
-``rl.model_factory.build_actor_critic_cont`` and runs the Gaussian mean through
-``wds.envs.continuous.make_continuous_env``. Either way it loads a checkpoint
-and scores every scenario of the chosen set.
+Rebuilds the network through the same ``rl.model_factory.build_actor_critic_md``
+the trainer used, loads a checkpoint, and runs the greedy policy (per-head argmax
+under the action mask) through :class:`wds.envs.env.WDSEnv` on every scenario of
+the chosen set.
 
 Usage:
     python scripts/eval_policy.py --run-dir runs/<net>/<run_name>              # all scenarios
@@ -115,8 +111,7 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
     # Notes: harmless or uncheckable conditions (mostly absent stamps), kept out
     # of `warnings` so warnings stay worth reading.
     notes: list = []
-    want_rf = (reward_fingerprint(env_cfg or {}, cfg.get("action_space"))
-               if env_cfg is not None else None)
+    want_rf = reward_fingerprint(env_cfg) if env_cfg is not None else None
     got_rf = doc.get("reward_fingerprint")
     if want_rf is not None and got_rf != want_rf:
         # "<keyset>:<payload>". A differing keyset (or no stamp) means the two
@@ -309,39 +304,6 @@ def run_graph_spec(run_dir: Path) -> Optional[Dict[str, Any]]:
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
-def load_policy_cont(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], action_spec, obs_map):
-    """``(params, apply_fn, action_fn)`` for a CONTINUOUS checkpoint.
-
-    Greedy is the Gaussian's mode; the mask argument is ignored (a continuous
-    policy has none -- the rate limit is applied to the action by the env).
-    """
-    from rl.model_factory import build_actor_critic_cont
-    from rl.networks_cont import eval_action_cont
-
-    with open(ckpt_path, "rb") as f:
-        params = pickle.load(f)["params"]
-    network = build_actor_critic_cont(
-        cfg.get("network", {}), n_actions=action_spec.n, actuator_ids=action_spec.actuator_ids,
-        graph_spec=run_graph_spec(run_dir), observation_map=obs_map,
-        init_log_std=float(cfg.get("ppo", {}).get("init_log_std", -1.2)),
-        min_log_std=float(cfg.get("ppo", {}).get("min_log_std", -1.9)))
-
-    # Jitted: ~10x faster than eager at batch 1. Not bit-identical (~1e-7
-    # relative, far below checkpoint noise), but near the termination threshold
-    # it can move an episode's end by one step.
-    import jax as _jax
-
-    _applied = _jax.jit(lambda p, obs: network.apply(p, obs, train=False))
-
-    def apply_fn(p, obs):
-        return _applied(p, obs)
-
-    def action_fn(output, mask=None):
-        return eval_action_cont(output.mean)
-
-    return params, apply_fn, action_fn
-
-
 def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, obs_map):
     """``(params, apply_fn, action_fn)`` for a checkpoint, rebuilt through the trainer's factory."""
     import jax.numpy as jnp
@@ -386,9 +348,7 @@ def evaluate(scenarios: list, env, params, apply_fn, action_fn):
 
     def act(obs, info):
         output = apply_fn(params, jnp.asarray(obs[None, :]))
-        mask = info.get("action_mask")          # None on the continuous track
-        return np.asarray(action_fn(output, mask[None, :, :]) if mask is not None
-                          else action_fn(output))[0]
+        return np.asarray(action_fn(output, info["action_mask"][None, :, :]))[0]
 
     episodes: List[Dict[str, Any]] = []
     for idx, spec in enumerate(scenarios):
@@ -400,7 +360,7 @@ def evaluate(scenarios: list, env, params, apply_fn, action_fn):
 
 def main(argv=None) -> None:
     configure_logging()
-    parser = argparse.ArgumentParser(description="Evaluate a multi-discrete or continuous PPO policy on a scenario set.")
+    parser = argparse.ArgumentParser(description="Evaluate a PPO policy on a scenario set.")
     parser.add_argument("--run-dir", required=True, help="Run directory containing checkpoints and run_spec.json.")
     parser.add_argument("--force", action="store_true",
                         help="Re-run even if the cache says up-to-date. The cache key covers "
@@ -462,10 +422,10 @@ def main(argv=None) -> None:
     print(f"Evaluating: {run_dir.name}")
 
     space = (run_spec.get("action_space") or {}).get("type")
-    if space not in ("multi_discrete", "continuous"):
-        print(f"ERROR: run_spec action_space.type is {space!r}; expected multi_discrete or continuous.")
+    if space != "multi_discrete":
+        print(f"ERROR: run_spec action_space.type is {space!r}; only multi_discrete runs can be evaluated "
+              "(the continuous track was removed).")
         return
-    is_cont = space == "continuous"
 
     from wds.envs.catalog import MultiDiscreteActionCatalog
     from wds.envs.env import catalog_path_from_config, make_env
@@ -476,18 +436,8 @@ def main(argv=None) -> None:
         catalog_path = catalog_path_from_config(cfg)
     catalog = MultiDiscreteActionCatalog.from_json(str(catalog_path))
 
-    action_spec = None
-    if is_cont:
-        from wds.envs.continuous import ContinuousActionSpec, continuous_spec_path
-
-        sp = run_dir / "action_spec_cont.json"
-        if not sp.exists():
-            sp = continuous_spec_path(cfg)
-        action_spec = ContinuousActionSpec.from_json(sp)
-        print(f"Observation dim: {obs_map['obs_dim']}, continuous action dims: {action_spec.n}")
-    else:
-        print(f"Observation dim: {obs_map['obs_dim']}, Actuators: {catalog.n_actuators}, "
-              f"Max levels: {catalog.max_levels}")
+    print(f"Observation dim: {obs_map['obs_dim']}, Actuators: {catalog.n_actuators}, "
+          f"Max levels: {catalog.max_levels}")
 
     print(f"Checkpoint: {ckpt_path.name}")
 
@@ -538,14 +488,8 @@ def main(argv=None) -> None:
         _hard = ("DRIFT" in _m)
         print(f"  {'[!]' if _hard else '[.]'} {_m}")
 
-    if is_cont:
-        from wds.envs.continuous import make_continuous_env
-
-        params, apply_fn, action_fn = load_policy_cont(run_dir, ckpt_path, cfg, action_spec, obs_map)
-        env = make_continuous_env(cfg, observation_map=obs_map, spec=action_spec)
-    else:
-        params, apply_fn, action_fn = load_policy(run_dir, ckpt_path, cfg, catalog, obs_map)
-        env = make_env(cfg, observation_map=obs_map, catalog=catalog)
+    params, apply_fn, action_fn = load_policy(run_dir, ckpt_path, cfg, catalog, obs_map)
+    env = make_env(cfg, observation_map=obs_map, catalog=catalog)
 
     t0 = time.time()
     results, episodes = evaluate(eval_scenarios, env, params, apply_fn, action_fn)
@@ -563,12 +507,10 @@ def main(argv=None) -> None:
         "algorithm": "ppo",
         "action_space_type": space,
         "action_catalog_md_hash": catalog.hash(),
-        **({"action_spec_cont_hash": action_spec.hash(),
-            "n_continuous_actions": action_spec.n} if is_cont else {}),
         "checkpoint": str(ckpt_path),
         "scenario_set": args.scenario_set,
         "n_scenarios_available": len(scenarios),
-        "reward_fingerprint": reward_fingerprint(cfg.get("env", {}), cfg.get("action_space")),
+        "reward_fingerprint": reward_fingerprint(cfg.get("env", {})),
         "code_fingerprint": code_fingerprint(*_CODE_FILES),
         "design_fingerprint": design_fingerprint(cfg.get("env", {})),
         **_corpus,
@@ -593,8 +535,7 @@ def main(argv=None) -> None:
     # endpoints and the severity strata are in the JSON.
     extra = []
     if "mean_actions_changed_per_step" in results:
-        n_heads = action_spec.n if is_cont else catalog.n_actuators
-        extra.append(f"\nActions changed/step: {results['mean_actions_changed_per_step']:.1f} / {n_heads}")
+        extra.append(f"\nActions changed/step: {results['mean_actions_changed_per_step']:.1f} / {catalog.n_actuators}")
     if paired.get("n_paired"):
         # the verdict uses the clean set: a failed baseline is a broken reference
         head = paired.get("clean") or paired

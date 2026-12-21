@@ -36,7 +36,7 @@ def test_crash_does_not_write_final_or_mark_done(tmp_path, crashed, interrupted,
     env = _Env()
     finish_run(tmp_path, "h", env=env, cursor=_Cursor(), crashed=crashed, interrupted=interrupted,
                checkpoint=dict(params={}, opt_state={}, rng=None, env_step=1, update_count=1,
-                               action_space="continuous", provenance=None))
+                               action_space="multi_discrete", provenance=None))
     assert env.closed
     assert (tmp_path / "checkpoints" / "final.pkl").exists() == final
     assert (tmp_path / "checkpoints" / ".run_hash").exists() == done

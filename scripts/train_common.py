@@ -121,7 +121,7 @@ def build_ppo_config(cfg: Dict[str, Any]):
 
     ppo = cfg.get("ppo", {})
     learner = cfg.get("learner", {})
-    # Refused on both trainers, so a config cannot silently train a loss it does not name.
+    # Refused, so a config cannot silently train a loss it does not name.
     retired = [name for name, on in (
         ("ppo.per_head_clipping", ppo.get("per_head_clipping")),
         ("ppo.clip_value", ppo.get("clip_value")),
@@ -199,19 +199,18 @@ def load_scenario_split(cfg: Dict[str, Any], split: str) -> Tuple[list, Path]:
     return [], path
 
 
-def sample_train_scenarios(cfg: Dict[str, Any], scenarios: list,
-                           default_oversample: str) -> Tuple[list, Dict[str, Any]]:
-    """``scenarios.sampling`` over the train corpus as loaded: ``(slot list, labels by id)``.
+def sample_train_scenarios(cfg: Dict[str, Any], scenarios: list) -> list:
+    """``scenarios.sampling`` over the train corpus as loaded: the slot list.
 
     Labels come from ``scripts/data/compute_scenario_baselines.py`` and are
     refused when computed from another corpus. ``tier_exclude`` drops the
     physics-infeasible scenarios and ``oversample`` (default
-    ``default_oversample``) picks the label to boost. Without a sampling block
-    the corpus comes back unchanged, with no labels.
+    ``rescuable``) picks the label to boost. Without a sampling block
+    the corpus comes back unchanged.
     """
     sampling = cfg.get("scenarios", {}).get("sampling")
     if not sampling:
-        return scenarios, {}
+        return scenarios
     p = resolve_labels_path(cfg)   # network-pinned
     if p is None or not Path(p).exists():
         # train_hash sees only the path string, so falling back to the full corpus
@@ -219,8 +218,7 @@ def sample_train_scenarios(cfg: Dict[str, Any], scenarios: list,
         raise FileNotFoundError(f"scenarios.sampling needs labels at {p}; run "
                                 "scripts/data/compute_scenario_baselines.py for this corpus first")
     labels = load_stamped(p, scenario_list_hash(scenarios))["scenarios"]
-    return apply_sampling(cfg, scenarios, labels,
-                          str(sampling.get("oversample", default_oversample))), labels
+    return apply_sampling(cfg, scenarios, labels, str(sampling.get("oversample", "rescuable")))
 
 
 def apply_sampling(cfg: Dict[str, Any], train_scenarios: list, labels: Dict[str, Any],
@@ -378,8 +376,8 @@ def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, An
                        action_space: Dict[str, Any]) -> None:
     """The contract copies evaluation rebuilds from, ``config.yaml`` and ``run_spec.json``.
 
-    ``action_files`` maps file name to the track's action contract JSON;
-    ``contracts``, ``dims`` and ``action_space`` add the track's own entries.
+    ``action_files`` maps file name to the action contract JSON;
+    ``contracts``, ``dims`` and ``action_space`` add the catalog's entries.
     Read by ``scripts/eval_policy.py`` (``config``, ``water_network``,
     ``action_space.type``, ``dims``, ``contracts``).
     """
@@ -562,10 +560,12 @@ class EpisodeStats:
 # =============================================================================
 
 
-def ppo_epochs(params, opt_state, rng, *, buffer, ppo_cfg, update_step_jit, to_jax):
-    """Both trainers' epoch x minibatch loop over a GAE-filled buffer (then reset); ``to_jax`` converts a batch."""
+def ppo_epochs(params, opt_state, rng, *, buffer, ppo_cfg, update_step_jit):
+    """The epoch x minibatch loop over a GAE-filled buffer (then reset)."""
     import jax
     import jax.numpy as jnp
+
+    from rl.buffer import ppo_batch_md_to_jax
 
     step_metrics: List[Dict[str, float]] = []
     last_raw: Dict[str, Any] = {}
@@ -577,7 +577,7 @@ def ppo_epochs(params, opt_state, rng, *, buffer, ppo_cfg, update_step_jit, to_j
         rng_np = np.random.default_rng(int(rng[0]) + epoch)
         epoch_kls: List[float] = []
         for indices in buffer.get_minibatch_indices(rng_np, ppo_cfg.minibatch_size):
-            jax_batch = to_jax(buffer.get_batch(indices))
+            jax_batch = ppo_batch_md_to_jax(buffer.get_batch(indices))
             rng, update_rng = jax.random.split(rng)
             # Ones, but a RUNTIME input: folding a constant 1.0 into the loss
             # moves the last bits of every update (see rl.ppo.ppo_loss_md).
@@ -612,15 +612,13 @@ def ppo_epochs(params, opt_state, rng, *, buffer, ppo_cfg, update_step_jit, to_j
     return params, opt_state, rng, agg, len(step_metrics)
 
 
-def ppo_update(params, opt_state, rng, *, buffer, last_obs, ppo_cfg, apply_fn, update_step_jit,
-               to_jax):
+def ppo_update(params, opt_state, rng, *, buffer, last_obs, ppo_cfg, apply_fn, update_step_jit):
     """One PPO phase over a full buffer. Returns ``(params, opt_state, rng, metrics, n_updates)``."""
     import jax.numpy as jnp
 
     last_value = np.asarray(apply_fn(params, jnp.asarray(last_obs), train=False).value.squeeze(-1))
     buffer.compute_returns_and_advantages(last_value=last_value, gamma=ppo_cfg.gamma, gae_lambda=ppo_cfg.gae_lambda)
-    return ppo_epochs(params, opt_state, rng, buffer=buffer, ppo_cfg=ppo_cfg, update_step_jit=update_step_jit,
-                      to_jax=to_jax)
+    return ppo_epochs(params, opt_state, rng, buffer=buffer, ppo_cfg=ppo_cfg, update_step_jit=update_step_jit)
 
 
 # =============================================================================

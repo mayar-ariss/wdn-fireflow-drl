@@ -8,8 +8,8 @@ fire flow from hydrants. The objective is to avoid pressure collapse while keepi
 pressures inside the 25-55 m service band.
 
 The package holds a fire-scenario generator, a Gymnasium environment around the EPANET
-toolkit, JAX/Flax PPO trainers for a multi-discrete and a continuous action track, evaluation
-and baseline tools, and figure scripts. Project rules and conventions are in [NOTES.md](NOTES.md).
+toolkit, a JAX/Flax PPO trainer with one discrete action head per actuator, evaluation
+and baseline tools, and a scenario browser. Project rules and conventions are in [NOTES.md](NOTES.md).
 
 ## Pipeline
 
@@ -109,7 +109,7 @@ flowchart TB
     subgraph AGENT["Actor-critic · rl/"]
         direction LR
         TRUNK["<b>Trunk</b><br/>MLP, or GNN<br/>over the pipe graph"]
-        ACTOR["<b>Actor</b>, one head<br/>per actuator:<br/>a level (discrete track)<br/>or a position (continuous)"]
+        ACTOR["<b>Actor</b>, one head<br/>per actuator:<br/>a catalog level"]
         CRITIC["<b>Critic</b><br/>value V(s)"]
         TRUNK --> ACTOR
         TRUNK --> CRITIC
@@ -150,15 +150,10 @@ actuator settings and status, and the per-junction fire request, laid out by a m
 from the model (`build_observation_map`). A run saves its map, and evaluation checks it
 against the loaded model at the first reset.
 
-`scripts/train_ppo.py` trains either track; the config's `action_space.type` picks it.
-
-- **Multi-discrete**: one categorical head per commandable
-  actuator over a level catalog (`specs/multi_discrete/action_catalog_md.json`, index 0 =
-  hold), with a per-actuator rate-limit mask (`wds/envs/mask.py`) in `info["action_mask"]`.
-- **Continuous** (`wds/envs/continuous.py`): one action in
-  [-1, 1] per actuator, a position relative to the design,
-  `target = clip(design + a * scale, lo, hi)`, approached by at most one rate-limit step
-  per interval, so `a = 0` holds the design. `specs/continuous/` covers the PRVs only.
+`scripts/train_ppo.py` trains one categorical head per commandable actuator over a level
+catalog (`specs/multi_discrete/action_catalog_md.json`, index 0 = hold), with a
+per-actuator rate-limit mask (`wds/envs/mask.py`) in `info["action_mask"]`. Every level is
+screened before training, so every action a deployed policy can take has been checked.
 
 Policies use an MLP or a sum-aggregation GNN trunk (`rl/model_factory.py`); with the GNN,
 each actuator's head also reads the two junctions it sits between.
@@ -185,32 +180,32 @@ Core dependencies: JAX, Flax, Optax, Orbax, Gymnasium, WNTR (which bundles the E
 toolkit), NumPy, SciPy, pandas, PyYAML, Matplotlib, and rasterio and pyproj for the fire
 landscape. Run every command from the repository root. NOTES.md covers the
 Windows encoding settings ([§7](NOTES.md#7-operational-pitfalls)) and thread caps for
-trainers sharing a machine ([§5](NOTES.md#5-training)).
+training runs sharing a machine ([§5](NOTES.md#5-training)).
 
 ## Repository layout
 
 ```
 wds/envs/           env.py (WDSEnv, make_env), epanet_control.py (simulator core) with
                     epanet_toolkit.py, epanet_scenario.py and epanet_scoring.py,
-                    continuous.py, catalog.py, mask.py, vector_env.py
+                    catalog.py, mask.py, vector_env.py
 wds/paths.py        config path resolution
 wds/scenarios/      scenario specs, JSONL libraries, severity labels
 wds/fire/           wildfire impact chain: Behave fuels and surface spread, hazard,
                     exposure, damage and response
 rl/                 MLP/GNN actor-critics, PPO losses, rollout buffer and GAE
-scripts/            trainers (train_common.py holds what both share), evaluators,
+scripts/            trainer (train_ppo.py, train_common.py), evaluators,
                     episodes.py (the one episode loop every evaluator plays),
                     paired_stats.py (the paired comparison against do-nothing),
                     provenance.py (fingerprints), runs.py (run cache), common.py
                     (logging, workers, config loading)
-scripts/data/       scenario generation and severity labels, action catalogs and
-                    specs, per-scenario labels
+scripts/data/       scenario generation and severity labels, the action catalog,
+                    per-scenario labels
 scripts/validation/ solver stress test, scenario sensitivity
 scripts/analysis/   run_health.py: training health and paired eval per run
 figures/            fire_dashboard/: browse a scenario corpus in a browser
 data/networks/<net>/   <net>.inp, scenario_config.yaml, optional actuator_spec.yaml; not shipped
     configs/        training configs (env and reward, PPO, network)
-    specs/          scored junction sets, multi-discrete catalog, continuous action spec
+    specs/          scored junction sets, multi-discrete catalog
     landscape/      fire landscape (fetch_landscape.py)
     scenarios/      train/, eval/, stress/
 templates/          the scenario and training configs to copy for a new network
@@ -218,8 +213,8 @@ docs/, references/  the fire scenario model (fire_impact_chain.md); reference pa
 tests/              pytest suite
 ```
 
-Trainers write `runs/<net>/<run name>/` (`--seed` appends `_s<seed>`), where
-`eval_policy.py` adds `eval_md_<set>.json`. Trainers and evaluators skip work whose inputs
+The trainer writes `runs/<net>/<run name>/` (`--seed` appends `_s<seed>`), where
+`eval_policy.py` adds `eval_md_<set>.json`. The trainer and evaluators skip work whose inputs
 are unchanged; `--force` redoes it.
 
 ## Acknowledgements

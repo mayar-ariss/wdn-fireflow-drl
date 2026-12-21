@@ -125,7 +125,7 @@ class TestPPOProperties:
 
 class TestRetiredOptionsRefused:
     """Options the loss or trainer no longer supports. ``scripts/train_ppo.py``
-    builds both tracks through ``build_ppo_config``, which must refuse a config
+    builds its PPO config through ``build_ppo_config``, which must refuse a config
     that selects one rather than silently train the default loss."""
 
     @pytest.mark.parametrize("cfg", [

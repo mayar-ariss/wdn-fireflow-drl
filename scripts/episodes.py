@@ -1,5 +1,5 @@
 """One episode, played the same way for the policy evaluation, the do-nothing bar,
-the training probe and the scenario labels, so a row means the same thing in each."""
+and the scenario labels, so a row means the same thing in each."""
 from __future__ import annotations
 
 from typing import Any, Callable, Dict
@@ -26,10 +26,7 @@ def play_episode(env, act: Callable[[Any, Dict[str, Any]], Any], scenario) -> Di
         action = act(obs, info)
         obs, reward, terminated, truncated, info = env.step(action)
         ret += float(reward)
-        # the continuous env counts the settings that actually moved; on the
-        # discrete track level 0 is hold
-        moved.append(int(info["n_actuators_changed"]) if "n_actuators_changed" in info
-                     else int(np.count_nonzero(action)))
+        moved.append(int(np.count_nonzero(action)))      # level 0 is hold
         bands.append(float(info["band_fraction"]))
         defs.append(float(info["band_deficit_m"]))
         minp.append(float(info["service_min_pressure_m"]))

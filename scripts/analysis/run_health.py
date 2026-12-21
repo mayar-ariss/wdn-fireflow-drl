@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Health and outcome of PPO runs, both tracks, from ``logs/metrics.jsonl`` and
+"""Health and outcome of PPO runs, from ``logs/metrics.jsonl`` and
 the run's paired evaluation.
 
 A run can peak and then decay, so the final return scores it on its worst
@@ -9,10 +9,8 @@ UP marks a run that got more exploratory), critic failure
 (``clip_fraction`` median above 0.20, ``approx_kl``, KL-guard stops). A clip
 median above 0.20 is not evidence about the task.
 
-The ``probe`` column (continuous runs, last ``probe_delta_vs_dn``) is
-A TRIPWIRE, NOT A SELECTION ROW: its SE dwarfs the between-checkpoint spread and
-it scores train scenarios. Select checkpoints on the paired evaluation, printed under each
-run when ``eval_md_eval.json`` exists. The curve is ``episode_return_mean``;
+Select checkpoints on the paired evaluation, printed under each run when
+``eval_md_eval.json`` exists. The curve is ``episode_return_mean``;
 ``return_mean`` is discounted.
 
 Usage:
@@ -35,17 +33,16 @@ HEALTHY_CLIP_MAX = 0.20
 
 
 def load_runs(run_glob: str, min_steps: int):
-    """Runs as ``(run_dir, update_rows, probe_rows)`` that reached ``min_steps``."""
+    """Runs as ``(run_dir, update_rows)`` that reached ``min_steps``."""
     out = []
     for f in sorted(glob.glob(os.path.join(run_glob, "logs", "metrics.jsonl"))):
         try:
             rows = [json.loads(l) for l in open(f, encoding="utf-8") if l.strip()]
         except Exception:                                    # noqa: BLE001
             continue
-        # the continuous trainer also logs probe-only rows between updates
         upd = [r for r in rows if "clip_fraction" in r]
         if upd and upd[-1].get("env_step", 0) >= min_steps:
-            out.append((Path(f).parents[1], upd, [r for r in rows if "probe_delta_vs_dn" in r]))
+            out.append((Path(f).parents[1], upd))
     return out
 
 
@@ -60,7 +57,7 @@ def paired_eval(run_dir: Path) -> dict | None:
     return head if head.get("n_paired") else None
 
 
-def summarise(run_dir, rows, probes):
+def summarise(run_dir, rows):
     """One row of the health table."""
     g = lambda k: np.array([x.get(k, np.nan) for x in rows], dtype=float)
     ret, ent = g("episode_return_mean"), g("entropy_joint")
@@ -80,7 +77,6 @@ def summarise(run_dir, rows, probes):
         value_std=float(np.nanmedian(g("value_std"))),
         kl_stop_pct=100.0 * float((stops >= 0).mean()),
         coverage=rows[-1].get("scenario_coverage", float("nan")),
-        probe_series=[(int(r["env_step"]), round(float(r["probe_delta_vs_dn"]), 2)) for r in probes],
         eval=paired_eval(run_dir),
         peak_idx=pk,
     )
@@ -100,14 +96,13 @@ def verdict(e: dict) -> str:
 
 def print_table(recs):
     print(f"{'run':34s} {'final':>8} {'peak':>8} {'@frac':>6} {'decay':>8} "
-          f"{'lenF':>6} {'clipMed':>8} {'klMed':>7} {'klStop':>7} {'EV':>6} {'vStd':>7} {'cov':>5} {'probe':>7}")
+          f"{'lenF':>6} {'clipMed':>8} {'klMed':>7} {'klStop':>7} {'EV':>6} {'vStd':>7} {'cov':>5}")
     for d in recs:
         flag = "  <-- clip" if d["clip_med"] > HEALTHY_CLIP_MAX else ""
-        probe = d["probe_series"][-1][1] if d["probe_series"] else float("nan")
         print(f"{d['run']:34s} {d['final']:8.1f} {d['peak']:8.1f} {d['peak_frac']:6.2f} "
               f"{d['decay']:8.1f} {d['len_final']:6.1f} "
               f"{d['clip_med']:8.2f} {d['kl_med']:7.3f} {d['kl_stop_pct']:6.0f}% "
-              f"{d['ev_final']:6.2f} {d['value_std']:7.1f} {d['coverage']:5.2f} {probe:+7.2f}{flag}")
+              f"{d['ev_final']:6.2f} {d['value_std']:7.1f} {d['coverage']:5.2f}{flag}")
         e = d["eval"]
         if e:
             p = e.get("sign_test_p")

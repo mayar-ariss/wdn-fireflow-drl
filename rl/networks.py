@@ -198,8 +198,7 @@ def make_rollout_step_md(apply_fn) -> Any:
     ``(params, obs, mask, rng)``, returns ``(action, log_prob, per_head_log_prob,
     value, logits, next_rng)``. The RNG is split inside the jit as
     ``next_rng, action_rng = split(rng)``, so keys and sampled actions are
-    bit-identical to the eager path (the continuous track is not; see
-    :func:`rl.networks_cont.make_rollout_step_cont`).
+    bit-identical to the eager path.
     """
     @jax.jit
     def rollout_step_md(params, obs, mask, rng):

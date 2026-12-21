@@ -3,7 +3,7 @@
 # "<required: ...>" must be filled. "per network" values come from the network model and its
 # scenario corpus, and were tuned on a network that is no longer used ("old" gives that value).
 # Used as --config by scripts/train_ppo.py, scripts/eval_baselines.py,
-# scripts/data/{build_catalog,build_continuous_spec,compute_scenario_baselines}.py and
+# scripts/data/{build_catalog,compute_scenario_baselines}.py and
 # scripts/validation/*. !include paths resolve relative to the file.
 # Never leave a block header with no children: it parses as null and crashes the readers.
 
@@ -11,7 +11,7 @@
 seed: 42  # scripts/train_common.py; scripts/common.py
 
 run:
-  name: ppo_md_run  # scripts/common.py; default ppo_md_run / ppo_cont_run by track (scripts/train_ppo.py)
+  name: ppo_md_run  # scripts/common.py; default ppo_md_run (scripts/train_ppo.py)
   # output_dir: runs/<network>  # scripts/train_common.py; default from env.inp_path (scripts/runs.py), CWD-relative; null crashes
 
 env:
@@ -42,10 +42,10 @@ env:
   # Refused: scenario_baseline (scripts/train_common.py); reward_clip and any other non-constructor key (wds/envs/env.py).
 
 masking:
-  rate_limits:  # wds/envs/env.py; multi_discrete at run time; the continuous step is built from the two deltas (scripts/data/build_continuous_spec.py)
+  rate_limits:  # wds/envs/env.py
     enabled: false  # wds/envs/mask.py; when true a 0.0 delta freezes the actuator (wds/envs/mask.py)
-    pump_max_delta: "<required: largest pump speed change per step>"  # wds/envs/mask.py; scripts/data/build_catalog.py; scripts/data/build_continuous_spec.py; per network; 0.0 freezes the pump when enabled; old 0.06
-    valve_max_delta: "<required: largest PRV setpoint change per step, m>"  # wds/envs/mask.py; scripts/data/build_catalog.py (asserts >= 2.5); scripts/data/build_continuous_spec.py; per network; old 2.6
+    pump_max_delta: "<required: largest pump speed change per step>"  # wds/envs/mask.py; scripts/data/build_catalog.py; per network; 0.0 freezes the pump when enabled; old 0.06
+    valve_max_delta: "<required: largest PRV setpoint change per step, m>"  # wds/envs/mask.py; scripts/data/build_catalog.py (asserts >= 2.5); per network; old 2.6
     pump_dwell_steps: 0  # wds/envs/mask.py; per network (counted in steps)
     valve_dwell_steps: 0  # wds/envs/mask.py; per network (counted in steps)
     emergency_bypass_head_m: 0.0  # wds/envs/mask.py; wds/envs/env.py; per network; old 25.0 (the old floor)
@@ -53,12 +53,8 @@ masking:
     epsilon: 1.0e-6  # wds/envs/mask.py
 
 action_space:
-  type: "<required: multi_discrete or continuous>"  # scripts/train_ppo.py
   catalog_path: null  # wds/envs/env.py; null = <spec_dir>/multi_discrete/action_catalog_md.json; per network
-  continuous_spec: "<required for continuous: data/networks/<network>/specs/continuous/action_spec_cont.json>"  # wds/envs/continuous.py; per network; unused by multi_discrete
-  deadband: 0.0  # wds/envs/continuous.py; scripts/provenance.py; continuous only
-  extra_features: false  # wds/envs/continuous.py; continuous only
-  # Refused: action_cost, deviation_cost (scripts/train_common.py).
+  # Refused: action_cost, deviation_cost (scripts/train_common.py); a type other than multi_discrete (scripts/train_ppo.py).
 
 scenarios:
   train_path: null  # wds/paths.py; null = data/networks/<network>/scenarios/train/scenarios.jsonl (wds/paths.py); per network
@@ -67,7 +63,7 @@ scenarios:
   sampling: null  # scripts/train_common.py; null = corpus as is. A mapping turns sampling on:
   #   labels_path: "<required with sampling: data/networks/<network>/scenarios/train/scenario_labels.json>"  # wds/paths.py; per network
   #   tier_exclude: []  # scripts/train_common.py
-  #   oversample: rescuable  # scripts/train_common.py; default rescuable (multi_discrete) / deaths (continuous), scripts/train_ppo.py
+  #   oversample: rescuable  # scripts/train_common.py
   #   oversample_weight: 1  # scripts/train_common.py
   #   exclude_conveyance_limited: false  # scripts/train_common.py
 
@@ -80,12 +76,11 @@ collection:
 
 checkpoint:
   every_env_steps: 50000  # scripts/train_ppo.py
-  probe_scenarios: 12  # scripts/train_ppo.py; continuous only
 
 ppo:
   clip_epsilon: 0.2  # scripts/train_common.py
   vf_coef: 0.5  # scripts/train_common.py
-  entropy_coef: 0.01  # scripts/train_common.py; the continuous configs used 0.0 (Gaussian entropy is unbounded)
+  entropy_coef: 0.01  # scripts/train_common.py
   gae_lambda: 0.95  # scripts/train_common.py; per network (time base, with learner.gamma)
   normalize_advantage: true  # scripts/train_common.py
   n_epochs: 4  # scripts/train_common.py
@@ -95,8 +90,6 @@ ppo:
   normalize_returns: false  # scripts/train_common.py
   bootstrap_truncation: false  # scripts/train_common.py; must be true if env.solver_failure_is_truncation is
   reward_clip: 10.0  # scripts/train_common.py; acts only with normalize_returns; null = off
-  init_log_std: -1.2  # scripts/train_ppo.py; scripts/eval_policy.py; continuous only; per network (rate-limit step)
-  min_log_std: -1.9  # scripts/train_ppo.py; scripts/eval_policy.py; continuous only; per network (rate-limit step)
   # Refused (scripts/train_common.py): per_head_clipping, clip_value, per_head_entropy,
   # entropy_floor > 0, entropy_rampup, warm_start, advantage_control_variate.enabled.
 

@@ -2,10 +2,10 @@
 
 Deep reinforcement learning control of Kentucky water distribution networks under wildfire fire-flow demand.
 EPANET, driven through WNTR's toolkit, simulates an episode of `horizon_steps` control steps of `dt_minutes`
-each (the scenario corpus sets both); a PPO agent (JAX/Flax) commands the pump speeds and PRV setpoints of a pump + PRV design, on
-a multi-discrete or a continuous action track, and is scored against the do-nothing operation of that design on a
+each (the scenario corpus sets both); a PPO agent (JAX/Flax) commands the pump speeds and PRV setpoints of a pump + PRV design,
+one catalog level per actuator per step, and is scored against the do-nothing operation of that design on a
 fixed corpus of generated fire scenarios. Code: `wds/` (environment, scenario specs), `rl/` (PPO, networks), `scripts/` (data pipeline, training, evaluation), `figures/`, `tests/`.
-Data lives under `data/` (the repo ships no network); the trainers write to `runs/<net>/` and create it when missing.
+Data lives under `data/` (the repo ships no network); the trainer writes to `runs/<net>/` and create it when missing.
 
 ## 1. Scope and network paths
 
@@ -53,7 +53,7 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
   Detect a dead pump by flow, never by status (a pump at shutoff head reads OPEN with |Q| ~ 1e-8).
 - After a design change, in order, with `PYTHONIOENCODING=utf-8 PYTHONUTF8=1`: edit `specs/customer_junctions*.json`
   by hand if the junction set changed (no script writes it now; the removed onboarding script is in git history);
-  `build_catalog.py`; `build_continuous_spec.py`; a new corpus if the junction set or coordinates moved, then
+  `build_catalog.py`; a new corpus if the junction set or coordinates moved, then
   `compute_scenario_baselines.py` if a config sets `scenarios.sampling`; new bars. Every bar, label, checkpoint and
   figure from the previous design is stale. The commands are in §8.
 
@@ -110,8 +110,8 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
 
 `wds.envs.env.make_env(cfg)` builds `WDSEnv` (Gymnasium; `env.core` is `EpanetControlEnv`) and refuses an env key
 that is neither consumed there nor an `EpanetControlEnv.__init__` parameter, so a removed knob cannot run silently as
-its default. `make_continuous_env` wraps it for the continuous track; `VectorEnv` runs one env per subprocess without
-autoreset. The core's `step()` takes no action: the wrappers write settings through `catalog.write_setting` first.
+its default. `VectorEnv` runs one env per subprocess without autoreset. The core's `step()` takes no action: `WDSEnv`
+writes settings through `catalog.write_setting` first.
 
 The env block lives in the training config (`templates/train.yaml`). The previous network's config had hinge weight
 1.0, clip 30, charge 25, every `J-*` scored, three env flags and obs norm on.
@@ -125,25 +125,21 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   `absorbing_charge_per_step` (default: the clip) `x max(1, H - step)` once, H the scenario's own `horizon_steps`.
   `_assert_absorbing_dominance` raises unless the charge is at least `min(clip, w_b x hinge_cap_m)`. `WDSEnv` applies `reward_scale` (0.1).
 - Return units are set by `reward_scale`, weight, cap, scored set, clip, charge C, horizon H (a death costs
-  C x (H - L)), the deadband, the env flags and the PDA parameters. Change any and re-measure the bar;
+  C x (H - L)), the env flags and the PDA parameters. Change any and re-measure the bar;
   never convert. A truncated-horizon corpus keeps its parent's ids and is a different unit. A rate conditioned on
   survival (fire delivery ratio) favours the arm that dies soonest: report the fire-step count beside it.
 - Observation, built from the model (`wds.envs.env.build_observation_map`), in order: `junction_service` (m),
   `tank_levels`, `tank_level_deltas`, `time_features`, `pump_speeds`, `pump_status`, `valve_settings`, `valve_status`,
-  `junction_fire_request` (L/s). The continuous wrapper appends (`wds.envs.continuous.augment_observation_map`):
-  `actuator_delta`, `fire_active`, `tank_state`, `fire_phase`, `prv_regime` (needs `action_space.extra_features:
-  true`). `specs/continuous` holds only `action_spec_cont.json`; scored sets and catalogs exist once, in `specs/` and
-  `multi_discrete/`. A run saves its map; evaluation uses that copy.
+  `junction_fire_request` (L/s). A run saves its map; evaluation uses that copy.
 - `validate_observation_contract` raises at the first reset when a run's saved map does not match the model it is
   evaluated on (fill sites truncate silently): a run trained before the model changed cannot be evaluated on it.
 - Only `valve_settings` is scaled at source (clipped, `_PRV_OBS_RANGE` (10, 80)). Opt-in `env.observation_norm.enabled`
   (on in the previous network's config) maps each segment through `OBS_SEGMENT_RANGES` (`junction_service` (-5, 55): 25 m -> 0,
   55 m -> 1) and clips; it changes the MDP and is stamped as `observation_norm_fingerprint` (`"none"` when off).
-- Continuous action: a slew-limited POSITION referenced to the design, never a delta (a delta turns any constant output
-  into an integrator). `target = clip(design + a * scale, lo, hi)`, `scale = max(hi - design, design - lo)`; the env moves each setting toward its target by at most 2.6 m (PRV) or 0.06 (pump) per step. a = 0 is
-  the design and a fixed point. Ranges come from the screened `multi_discrete` catalog: rebuild continuous specs
-  after any catalog rebuild. Pumps have `design == hi == 1.0` (downward authority only); `specs/continuous` drops them.
-  `action_space.deadband` changes the MDP and is stamped.
+- Action: one categorical head per actuator over its catalog levels; level 0 holds the current setting. The track is
+  multi-discrete only (the continuous track, removed 2026-12-21, is in git history): every level can be screened
+  before deployment, the rate limit is a mask the policy sees, and a 2.5 m ladder does not reward setpoint precision a
+  PRV cannot hold.
 - MD catalog: `specs/multi_discrete/` (pumps 0.85-1.0 by 0.05; PRVs a uniform 2.5 m ladder over design +-20 m, every
   gap within `valve_max_delta` 2.6), clipped to [2, 60] m. It drops isolators and open-by-design valves (above 60 m);
   PRVs are the only valves.
@@ -156,10 +152,10 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 - `wds.envs.catalog.write_setting` gives a PRV `EN_SETTING` only (`STATUS=OPEN` stops it regulating) and a pump STATUS
   before SETTING. The model is in GPM units: toolkit values convert to SI exactly once; WNTR writes convert themselves.
 - `terminated` = `pressure_invalid`, `pda_failure` or `terminate_below_m` (0 m); `truncated` = the horizon,
-  or a solver failure under `solver_failure_is_truncation` (no charge). The trainers fold truncated into done and GAE
-  zeroes the bootstrap there. With `ppo.bootstrap_truncation: true` both trainers add `gamma * V(final_obs)`
-  only on `info["solver_failure_truncated"]` rows, never on the horizon (the day ends; the clock is observed). They
-  refuse the env flag without the bootstrap. Under a reward bounded above,
+  or a solver failure under `solver_failure_is_truncation` (no charge). The trainer folds truncated into done and GAE
+  zeroes the bootstrap there. With `ppo.bootstrap_truncation: true` the trainer adds `gamma * V(final_obs)`
+  only on `info["solver_failure_truncated"]` rows, never on the horizon (the day ends; the clock is observed). It
+  refuses the env flag without the bootstrap. Under a reward bounded above,
   an uncharged and unbootstrapped exit makes ending the episode optimal.
 - `ppo.reward_clip` (default 10.0, null disables) clips return-normalised live rows only; terminal rows enter the buffer
   at full size (`metrics.jsonl`: `reward_clip_live_events`, `reward_clip_terminal_over`).
@@ -174,36 +170,29 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 
 ## 5. Training
 
-- Multi-discrete: `python scripts/train_ppo.py --config data/networks/<net>/configs/<md run>.yaml`.
-  Continuous: `python scripts/train_ppo.py --config data/networks/<net>/configs/<continuous run>.yaml
-  --num-envs 12 --seed <s>` (hinge objective, PRVs only). `--config` is required. For concurrent runs set
+- `python scripts/train_ppo.py --config data/networks/<net>/configs/<run>.yaml --num-envs 12 --seed <s>`.
+  `--config` is required. For concurrent runs set
   `OMP_NUM_THREADS=2` and `XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=2"`; stagger them.
 - `--num-envs` and `--max-env-steps` fold into the hashed config and the run's `config.yaml`, not the source YAML: read
   width and budget from the run dir. Batch width is a hyperparameter; never pool seeds across widths.
 - Configs with `scenario_sampling.labels_path` need `scenarios/train/scenario_labels.json`, which is not in the tree:
-  run `compute_scenario_baselines.py --config <run config>` first (the trainers raise without it, and on a missing train corpus). That
-  script scores do-nothing under the config it is given and a -5 m posture; the continuous
-  probe falls back to its `dn_return` only when the run-start reference fails. The continuous trainer promotes top-level `scenario_sampling` to
-  `scenarios.sampling` (`oversample: deaths` default, `tier_exclude`, `exclude_conveyance_limited` default off; set it
-  explicitly so it enters `train_hash`). The MD trainer's `oversample` default is `rescuable`. The scenario cursor is a shuffled
+  run `compute_scenario_baselines.py --config <run config>` first (the trainer raises without it, and on a missing train
+  corpus). That script scores do-nothing under the config it is given and a -5 m posture. The trainer promotes
+  top-level `scenario_sampling` to `scenarios.sampling` (`oversample: rescuable` default, `tier_exclude`,
+  `exclude_conveyance_limited` default off; set it explicitly so it enters `train_hash`). The scenario cursor is a shuffled
   sweep reseeded per pass (`collection.scenario_shuffle: false` keeps file order).
-- The continuous policy starts at the design (the mean head is initialised near zero). Exploration: `entropy_coef: 0.0` (Gaussian entropy is unbounded); `init_log_std` and
-  `min_log_std` set sigma and its floor.
 - Unsupported options raise: `ppo.per_head_clipping: true`, `clip_value`, `per_head_entropy`, `entropy_floor > 0`,
   `entropy_rampup`, `advantage_control_variate`, `ppo.warm_start`, `bc_warmstart.enabled`,
   `action_space.action_cost` / `deviation_cost`, `env.scenario_baseline`.
 - GNN: `type: gnn | graph_gnn` both build the sum-aggregation `HEAGNNTrunk` (mean pool default, `pool: max`
-  available, always next to a learned attention pool); the trainers log `describe_network_config`, which names keys
+  available, always next to a learned attention pool); the trainer logs `describe_network_config`, which names keys
   that do nothing. Observation segments that list pumps/valves (speeds, settings, statuses) ride on their edges, and
   the policy head is one shared layer per actuator over its two end junctions and its own observations
   (`graph_spec.edges.actuator_ends`). The graph is built from the model in SI units (`wds.graph_spec`); the trainer
   saves it as `graph_spec.json` in the run dir and stamps `graph_spec_hash`; `eval_policy.py` rebuilds the GNN from
   that copy. An edge index outside the node set raises.
-- The continuous trainer's greedy probe (`checkpoint.probe_scenarios`, default 12 deduplicated train scenarios, rescuable
-  deaths first) runs against a do-nothing reference measured at run start (`probe_reference.json`) and logs
-  `probe_ddeficit_vs_dn_m`, `probe_survival_delta`, `probe_delta_vs_dn`. It is a collapse tripwire, not a selector, and
-  can rank checkpoints backwards; select on the paired evaluation over a checkpoint shortlist. The training curve also
-  mis-ranks checkpoints; read `episode_return_mean` (undiscounted), never `return_mean` (discounted).
+- The training curve mis-ranks checkpoints: select on the paired evaluation over a checkpoint shortlist, and read
+  `episode_return_mean` (undiscounted), never `return_mean` (discounted).
 - `--seed` passes through `apply_seed_override` before hashing: it sets `seed` and `collection.scenario_seed` (replacing
   a pinned value, logged) and suffixes the run name `_s<seed>`.
 - `train_hash` hashes the resolved config: file paths, never their bytes, and no code. A model, corpus or labels file
@@ -235,7 +224,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   `rl/`) and
   `scenario_corpus_hash`;
   the eval JSON also carries `provenance_drift`. A mismatch is a warning; an absent stamp is an UNVERIFIED note, never
-  a match. The reward fingerprint hashes `REWARD_FINGERPRINT_KEYS` plus the deadband; an absent key stamps as the
+  a match. The reward fingerprint hashes `REWARD_FINGERPRINT_KEYS` and the scored set; an absent key stamps as the
   env's default.
 - Both evaluators cache on inputs only (eval: run config, checkpoint, baseline bytes, episode count, set), blind
   to code; a cache hit skips the stamp checks. After a code fix re-run with `--force`.
@@ -285,12 +274,11 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 | task | command |
 |---|---|
 | MD catalog | `python scripts/data/build_catalog.py <cfg>` |
-| Continuous spec | `python scripts/data/build_continuous_spec.py -c <cfg>` |
 | Scenario corpus | `python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml` |
 | Sampling labels (optional) | `python scripts/data/compute_scenario_baselines.py --config <cfg>`, only for a config that sets `scenarios.sampling` (severity comes with the corpus) |
 | Checks | `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` (the env checks the reward settings when it is built) |
-| Train | `python scripts/train_ppo.py --config <md or cont cfg> --num-envs 12 --seed <s>` (`action_space.type` picks the track) |
-| Do-nothing bar | `python scripts/eval_baselines.py --config <md cfg> --output-dir <dir>` |
+| Train | `python scripts/train_ppo.py --config <cfg> --num-envs 12 --seed <s>` |
+| Do-nothing bar | `python scripts/eval_baselines.py --config <cfg> --output-dir <dir>` |
 | Evaluate | `python scripts/eval_policy.py --run-dir runs/<net>/<run> --baseline <bar> [--checkpoint step_<N>.pkl] [--force]` |
 | Diagnostics | optimiser health `python scripts/analysis/run_health.py --run-glob "runs/<net>/*"` |
 | Corpus browser | `python figures/fire_dashboard/make_dashboard.py --config data/networks/<net>/scenario_config.yaml` |

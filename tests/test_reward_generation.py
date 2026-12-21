@@ -52,12 +52,9 @@ def test_every_reward_knob_stamps_its_default_as_absent_and_moves_on_change(key)
     assert reward_fingerprint({key: other}).split(":")[0] == base.split(":")[0]
 
 
-def test_the_knob_table_covers_the_stamped_keys_and_deadband_is_stamped():
+def test_the_knob_table_covers_the_stamped_keys():
     from scripts.provenance import REWARD_FINGERPRINT_KEYS
     assert set(_KNOBS) == set(REWARD_FINGERPRINT_KEYS)
-    base = reward_fingerprint({})
-    assert reward_fingerprint({}, {}) == reward_fingerprint({}, {"deadband": 0.0}) == base
-    assert reward_fingerprint({}, {"deadband": 0.05}) != base
 
 
 # ---------------------------------------------------------------------------

@@ -296,38 +296,3 @@ def build_actor_critic_md(
         use_critic_skip=cfg["use_critic_skip"],
         local_hidden=cfg["gnn_hidden"],
     )
-
-
-def build_actor_critic_cont(
-    network_cfg: Dict[str, Any],
-    *,
-    n_actions: int,
-    actuator_ids: Sequence[str] | None = None,
-    graph_spec: Dict[str, Any] | None = None,
-    observation_map: Dict[str, Any] | None = None,
-    init_log_std: float = -1.2,
-    min_log_std: float = -1.9,
-):
-    """The continuous (Gaussian) actor-critic for a ``network`` config block.
-
-    Same trunk construction as :func:`build_actor_critic_md`, with a Gaussian
-    actor over ``n_actions`` rate-limited positions.
-    """
-    from rl.networks_cont import ActorCriticCont
-
-    cfg = normalize_network_config(network_cfg)
-    trunk = build_trunk(cfg, actuator_ids, graph_spec=graph_spec, observation_map=observation_map)
-    logger.info("Trunk: %s (config network.type=%r), continuous actor over %d dims",
-                type(trunk).__name__, network_cfg.get("type"), int(n_actions))
-    return ActorCriticCont(
-        encoder_fn=trunk,
-        n_actions=int(n_actions),
-        actor_hidden=cfg["actor_hidden"],
-        critic_hidden=cfg["critic_hidden"],
-        critic_obs_compress_dim=cfg["critic_obs_compress_dim"],
-        use_embedding_norm=cfg["use_embedding_norm"],
-        use_critic_skip=cfg["use_critic_skip"],
-        init_log_std=float(init_log_std),
-        min_log_std=float(min_log_std),
-        local_hidden=cfg["gnn_hidden"],
-    )

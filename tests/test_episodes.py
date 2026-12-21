@@ -57,12 +57,12 @@ def test_a_full_day_skips_the_reset_state_and_splits_fire_steps():
 
 @pytest.mark.parametrize("reason, alive", [("terminate_below_m", False), ("pda_failure", None)])
 def test_an_early_end_scores_dead_steps_at_the_cap(reason, alive):
-    env = _ScriptEnv([{"band_deficit_m": 2.0, "n_actuators_changed": 3}] * 2, reason)
-    row = play_episode(env, lambda obs, info: np.zeros(3), {"scenario_id": "s", "horizon_steps": 4})
+    env = _ScriptEnv([{"band_deficit_m": 2.0}] * 2, reason)
+    row = play_episode(env, lambda obs, info: np.array([1, 2, 3]), {"scenario_id": "s", "horizon_steps": 4})
 
     assert row["band_horizon"] == pytest.approx(0.5)                    # 2 live steps of 4
     assert row["band_deficit_horizon"] == pytest.approx((2 + 2 + 2 * 25) / 4)
     assert row["fire_ratio"] is None                                     # no fire flowed
-    assert row["actuators_changed_per_step"] == 3.0                      # continuous: the env's count
+    assert row["actuators_changed_per_step"] == 3.0                      # every head off hold
     # a solver failure is neither a death nor a survival
     assert survived(row) is alive and row["convergence_failure"] is (reason == "pda_failure")

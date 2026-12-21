@@ -165,7 +165,6 @@ def make_ppo_update_step(
     ppo_cfg: PPOConfig,
     apply_fn: Callable[[Any, jnp.ndarray, bool], Any],
     optimizer: optax.GradientTransformation,
-    loss_fn: Callable = ppo_loss_md,
 ) -> Callable:
     """Build ``update_step(params, opt_state, batch, rng) -> (params, opt_state, rng, metrics)``.
 
@@ -175,7 +174,7 @@ def make_ppo_update_step(
 
     def update_step(params, opt_state, batch, rng_key, coef_scales=None):
         def compute_loss(p):
-            return loss_fn(p, batch, ppo_cfg, apply_fn=apply_fn, coef_scales=coef_scales)
+            return ppo_loss_md(p, batch, ppo_cfg, apply_fn=apply_fn, coef_scales=coef_scales)
 
         (loss, loss_metrics), grads = jax.value_and_grad(compute_loss, has_aux=True)(params)
         grad_norm = optax.tree.norm(grads)

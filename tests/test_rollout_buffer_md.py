@@ -112,6 +112,6 @@ def test_ppo_epochs_compile_the_update_once():
     buf.masks[:] = True
     buf.compute_returns_and_advantages(np.zeros(N, dtype=np.float32), gamma=0.99, gae_lambda=0.95)
     *_, n_updates = ppo_epochs(params, jax.jit(opt.init)(params), jax.random.PRNGKey(1), buffer=buf, ppo_cfg=cfg,
-                               update_step_jit=step, to_jax=ppo_batch_md_to_jax)
+                               update_step_jit=step)
     assert step._cache_size() == 1
     assert n_updates == 4
