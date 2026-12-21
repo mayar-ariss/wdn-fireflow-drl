@@ -207,7 +207,7 @@ scripts/            trainers (train_common.py holds what both share), evaluators
                     (logging, workers, config loading), config loader, EPS helpers
 scripts/data/       scenario generation and severity labels, action catalogs and
                     specs, per-scenario labels
-scripts/validation/ reward-config check, solver stress test
+scripts/validation/ solver stress test, scenario sensitivity
 scripts/analysis/   run_health.py: training health and paired eval per run
 figures/            fig1/, anim/, common.py, assets/ (actuator glyphs)
 data/fireflow/      classes_<net>.json demand classes (fig1); not shipped
@@ -228,7 +228,6 @@ are unchanged; `--force` redoes it.
 ## Quick start
 
 ```bash
-python scripts/validation/validate_reward_config.py --config data/networks/<net>/configs/<run>.yaml
 python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml   # + severity, corpus.json
 python scripts/data/compute_scenario_baselines.py --config data/networks/<net>/configs/<run>.yaml   # train labels; continuous configs need them
 

@@ -299,7 +299,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 | Continuous spec | `python scripts/data/build_continuous_spec.py -c <cfg>` |
 | Scenario corpus | `python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml` |
 | Sampling labels | `python scripts/data/compute_scenario_baselines.py --config <cfg>` (severity comes with the corpus) |
-| Checks | `python scripts/validation/validate_reward_config.py --config <cfg>`, `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` |
+| Checks | `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` (the env checks the reward settings when it is built) |
 | Train | `python scripts/train_ppo.py --config <md or cont cfg> --num-envs 12 --seed <s>` (`action_space.type` picks the track) |
 | Do-nothing bar | `python scripts/eval_baselines.py --config <md cfg> --output-dir <dir>` |
 | Evaluate | `python scripts/eval_policy.py --run-dir runs/<net>/<run> --baseline <bar> [--checkpoint step_<N>.pkl] [--force]` |

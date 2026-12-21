@@ -170,6 +170,20 @@ def test_dying_can_never_beat_surviving():
     _E(40.0, 1.0, 25.0, 25.0)._assert()
 
 
+def test_env_refuses_an_empty_band_or_an_unpriced_one_and_warns_on_a_pda_floor_off_the_band(tmp_path, caplog):
+    import json
+
+    from wds.envs.epanet_control import EpanetControlEnv
+
+    with pytest.raises(ValueError, match="must be above"):
+        EpanetControlEnv(service_pressure_min_m=25.0, service_pressure_max_m=25.0)
+    with pytest.raises(ValueError, match="unpriced"):
+        EpanetControlEnv(in_band_bonus_weight=0.0)
+    (tmp_path / "c.json").write_text(json.dumps({"junction_ids": ["J"]}))
+    EpanetControlEnv(customer_junctions_path=str(tmp_path / "c.json"), pda_required_pressure=20.0)
+    assert "does not enforce" in caplog.text
+
+
 def test_paired_endpoints_drop_a_broken_baseline_and_never_call_a_solver_failure_a_death():
     from scripts.paired_stats import paired_endpoints, survived
     assert survived({"termination_reason": "pda_failure", "survived": False}) is None

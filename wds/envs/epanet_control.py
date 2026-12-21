@@ -124,6 +124,12 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         self.solver_failure_is_truncation = bool(solver_failure_is_truncation)
         self.solve_final_step = bool(solve_final_step)
         self.pattern_index_by_clock = bool(pattern_index_by_clock)
+        if self.service_pressure_max_m <= self.service_pressure_min_m:
+            raise ValueError(f"service_pressure_max_m ({self.service_pressure_max_m}) must be above "
+                             f"service_pressure_min_m ({self.service_pressure_min_m})")
+        if self.in_band_bonus_weight <= 0.0:
+            raise ValueError(f"in_band_bonus_weight ({self.in_band_bonus_weight}) must be > 0, "
+                             "or band compliance is unpriced")
         # dying must never beat surviving
         self._assert_absorbing_dominance()
         #: Demand-weighted band deficit of the LAST scored step, metres, >= 0,
@@ -141,6 +147,10 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         self.pda_required_pressure = float(pda_required_pressure)  # Full delivery above this (min zone requirement)
         self.pda_minimum_pressure = float(pda_minimum_pressure)    # Zero delivery below this
         self.pda_pressure_exponent = float(pda_pressure_exponent)  # Orifice exponent (Todini 2003: 0.5)
+        if abs(self.pda_required_pressure - self.service_pressure_min_m) > 1e-9:
+            logger.warning("pda_required_pressure (%s) != service_pressure_min_m (%s): the reward scores a "
+                           "floor the delivery physics does not enforce",
+                           self.pda_required_pressure, self.service_pressure_min_m)
 
         # Fire-active flag for downstream consumers (avoids recomputation)
         self.fire_active = False

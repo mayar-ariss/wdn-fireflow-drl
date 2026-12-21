@@ -26,7 +26,7 @@ env:
   in_band_bonus_weight: 1.0  # wds/envs/epanet_control.py
   hinge_weight_floor_lps: 0.01  # wds/envs/epanet_control.py
   step_penalty_clip: 30.0  # wds/envs/epanet_control.py; per network: >= in_band_bonus_weight * hinge_cap_m (wds/envs/epanet_scoring.py)
-  absorbing_charge_per_step: "<required: >= in_band_bonus_weight * hinge_cap_m>"  # wds/envs/epanet_control.py; per network; null means step_penalty_clip, but scripts/validation/validate_reward_config.py refuses null; old 25
+  absorbing_charge_per_step: "<required: >= in_band_bonus_weight * hinge_cap_m>"  # wds/envs/epanet_control.py; per network; null means step_penalty_clip; old 25
   terminate_below_m: null  # wds/envs/epanet_control.py; null = no collapse gate; old 0
   reward_scale: 1.0  # wds/envs/env.py; per network (re-pick for the horizon); old 0.1
   solver_failure_is_truncation: false  # wds/envs/epanet_control.py; old true, which needs ppo.bootstrap_truncation: true (scripts/train_common.py)
