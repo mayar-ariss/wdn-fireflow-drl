@@ -46,7 +46,7 @@ def scenario_severity(spec: Any) -> Dict[str, Any]:
             junctions.update(k for k, v in by_j.items() if float(v) > _EPS_LPS)
 
     active = {s: v for s, v in per_step.items() if v > _EPS_LPS}
-    dt_s = float(d.get("dt_minutes", 5) or 5) * 60.0
+    dt_s = float(d["dt_minutes"]) * 60.0
     return {
         "dt_seconds": dt_s,
         "fire_volume_m3": round(sum(active.values()) * dt_s / 1000.0, 2),

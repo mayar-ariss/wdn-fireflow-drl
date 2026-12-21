@@ -76,7 +76,7 @@ def default_baseline_path(cfg: Dict[str, Any]):
 def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any],
                          baseline_path: str = "", catalog_hash: str = "",
                          env_cfg: Dict[str, Any] | None = None,
-                         corpus_hash: str = "") -> Dict[str, Any]:
+                         corpus_hash: str = "", *, horizon: int) -> Dict[str, Any]:
     """Common-random-numbers comparison: policy return minus do-nothing return,
     joined PER SCENARIO ID against a do-nothing ``*_full.json``.
 
@@ -109,8 +109,8 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
     except Exception as exc:                                    # noqa: BLE001
         return {"skipped": f"cannot read {base}: {exc}", "baseline_file": str(base)}
 
-    # The eval replays the run's frozen config while the bar uses the current
-    # env_hinge.yaml, so the rewards can differ. Warns rather than refuses.
+    # The eval replays the run's frozen config while the bar used the config it was
+    # given, so the rewards can differ. Warns rather than refuses.
     warnings: list = []
     # Notes: harmless or uncheckable conditions (mostly absent stamps), kept out
     # of `warnings` so warnings stay worth reading.
@@ -219,12 +219,12 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
         # not the headline: it can be positive while band is worse.
         "endpoints": paired_endpoints(
             episode_results, details,
-            horizon=int((env_cfg or {}).get("horizon_steps", 288)),
+            horizon=horizon,
             exclude_ids=base_failed),
         # The same endpoints by what do-nothing did on each scenario: the severity strata.
         "by_do_nothing_outcome": do_nothing_strata(
             episode_results, details,
-            horizon=int((env_cfg or {}).get("horizon_steps", 288)),
+            horizon=horizon,
             exclude_ids=base_failed),
         # The headline figure: baseline-convergence-failure episodes removed.
         "clean": paired_delta_stats(clean),
@@ -564,9 +564,12 @@ def main(argv=None) -> None:
     env.close()
     print(f"Evaluation completed in {time.time() - t0:.1f}s")
 
+    horizons = {int(s.horizon_steps) for s in eval_scenarios}
+    if len(horizons) != 1:
+        raise ValueError(f"the eval scenarios mix horizons {sorted(horizons)}; pair one corpus at a time")
     paired = paired_vs_do_nothing(episodes, cfg, str(baseline_path) if baseline_path else "",
                                   catalog_hash=catalog.hash(), env_cfg=cfg.get("env", {}),
-                                  corpus_hash=_corpus["scenario_corpus_hash"])
+                                  corpus_hash=_corpus["scenario_corpus_hash"], horizon=horizons.pop())
     output = {
         "run_dir": str(run_dir),
         "algorithm": "ppo",

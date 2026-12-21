@@ -28,7 +28,7 @@ CAT_COLOR = {"residential": "#0072B2", "commercial": "#E69F00", "industrial": "#
              "institutional": "#CC79A7", "mixed": "#999999"}
 
 P_MIN = 25.0            # service floor [m] — the diverging midpoint. THIS IS THE
-                        # CONTRACT FLOOR and must match configs/env_hinge.yaml.
+                        # CONTRACT FLOOR and must match the training config's env block.
 P_CMAP = "RdBu"         # diverging with a NEUTRAL midpoint (RdYlBu puts a hue there)
 PALE_GAMMA = 0.70       # <1 narrows the neutral band; 1.0 = stock RdBu
 

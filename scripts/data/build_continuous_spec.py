@@ -14,7 +14,7 @@ Writes ``data/networks/<net>/specs/continuous/``:
 
 Usage::
 
-    python scripts/data/build_continuous_spec.py -n <net>
+    python scripts/data/build_continuous_spec.py -c data/networks/<net>/configs/<run>.yaml
 """
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def _augment_obs_map(base: dict, actuator_ids: list[str], prv_ids: list[str]) ->
          {"tank_ids": tank_ids})
     _seg("fire_phase", ["fire_phase/steps_since_onset", "fire_phase/total_request",
                         "fire_phase/delta_request", "fire_phase/t_frac"],
-         "steps/288; L/s /400; L/s per step /50; t/288")
+         "steps/horizon; L/s /400; L/s per step /50; t/horizon")
     _seg("prv_regime", [f"prv_regime/{aid}" for aid in prv_ids],
          "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
          {"ids": list(prv_ids)})
@@ -79,9 +79,14 @@ def _augment_obs_map(base: dict, actuator_ids: list[str], prv_ids: list[str]) ->
     return out
 
 
-def build(net: str) -> dict:
+def build(config: str) -> dict:
+    from scripts.common import load_config
     from wds.envs.catalog import MultiDiscreteActionCatalog
     from wds.envs.continuous import ContinuousActionSpec
+    from wds.paths import network_name_from_config
+
+    train_cfg = load_config(config)
+    net = network_name_from_config(train_cfg)
 
     ndir = ROOT / "data" / "networks" / net
     cat_path = ndir / CATALOG
@@ -90,8 +95,6 @@ def build(net: str) -> dict:
     catalog = MultiDiscreteActionCatalog.from_json(str(cat_path))
 
     # same per-step deltas as the MD mask, so the two tracks are actuation-comparable
-    from scripts.common import load_config
-    train_cfg = load_config(ndir / "configs" / "h1_bar.yaml")
     limits = train_cfg["masking"]["rate_limits"]
     valve_step = float(limits["valve_max_delta"])
     pump_step = float(limits["pump_max_delta"])
@@ -123,10 +126,11 @@ def build(net: str) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("-n", "--network", action="append", required=True)
+    ap.add_argument("-c", "--config", action="append", required=True,
+                    help="a network's training config; repeat for several networks")
     args = ap.parse_args()
-    for net in args.network:
-        rep = build(net)
+    for config in args.config:
+        rep = build(config)
         print(f"{rep['network']}: {rep['n_actions']} continuous dims "
               f"({rep['n_pumps']} pump / {rep['n_prvs']} PRV), obs_dim "
               f"{rep['obs_dim_base']} -> {rep['obs_dim']}, steps "

@@ -2,7 +2,7 @@
 """Preflight validation for reward configuration in emergency mode.
 
 Usage:
-    python scripts/validation/validate_reward_config.py --config data/networks/<net>/configs/h1_bar.yaml
+    python scripts/validation/validate_reward_config.py --config data/networks/<net>/configs/<run>.yaml
 
 Exit codes:
     0 - Configuration looks good for emergency mode
@@ -80,7 +80,7 @@ def validate_emergency_config(config_path: str) -> tuple[List[str], List[str]]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate reward config for emergency mode")
-    parser.add_argument("--config", required=True, help="data/networks/<net>/configs/h1_bar.yaml")
+    parser.add_argument("--config", required=True, help="data/networks/<net>/configs/<run>.yaml")
     args = parser.parse_args()
 
     config_path = Path(args.config)

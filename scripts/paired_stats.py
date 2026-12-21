@@ -85,7 +85,7 @@ def paired_delta_stats(vals) -> Dict[str, Any] | None:
             "sign_test_direction_ties_excluded": ("for" if wins > losses else "against")}
 
 
-def survived(row: Dict[str, Any], horizon: int = 288) -> bool | None:
+def survived(row: Dict[str, Any], horizon: int | None = None) -> bool | None:
     """Survival from whichever field the row carries; None if undecidable.
 
     ``termination_reason`` outranks a stored ``survived`` flag. A solver failure
@@ -102,13 +102,13 @@ def survived(row: Dict[str, Any], horizon: int = 288) -> bool | None:
     if row.get("early_termination") is not None:
         return not bool(row["early_termination"])
     n = row.get("episode_length", row.get("steps"))
-    if n is not None:
+    if n is not None and horizon is not None:
         return int(n) >= int(horizon)
     return None
 
 
 def paired_endpoints(policy_rows: List[Dict[str, Any]], baseline_rows: List[Dict[str, Any]],
-                     horizon: int = 288, exclude_ids: set | None = None) -> Dict[str, Any]:
+                     horizon: int, exclude_ids: set | None = None) -> Dict[str, Any]:
     """The endpoints the objective is stated on, paired by scenario id -- not
     the return.
 
@@ -212,7 +212,7 @@ def paired_endpoints(policy_rows: List[Dict[str, Any]], baseline_rows: List[Dict
 
 
 def do_nothing_strata(policy_rows: List[Dict[str, Any]], baseline_rows: List[Dict[str, Any]],
-                      horizon: int = 288, exclude_ids: set | None = None) -> Dict[str, Any]:
+                      horizon: int, exclude_ids: set | None = None) -> Dict[str, Any]:
     """The paired endpoints within each do-nothing outcome: ``clean`` (survived
     in band all day), ``deficit`` (survived, left the band) and ``collapse``.
 

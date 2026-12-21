@@ -5,17 +5,17 @@ Usage:
     from scripts.config_loader import load_config
 
     # Load a config that may use !include tags
-    cfg = load_config("data/networks/<net>/configs/h1_bar.yaml")
+    cfg = load_config("data/networks/<net>/configs/<run>.yaml")
 
 Example config with includes (per-network MD training configs):
-    # data/networks/<net>/configs/h1_bar.yaml
+    # data/networks/<net>/configs/<run>.yaml
     seed: 42
     run:
       name: <net>_mlp_small
       output_dir: runs/<net>
 
     # Sibling-local includes (resolve relative to the config file)
-    env: !include env_hinge.yaml
+    env: !include env.yaml
 
     # Inlined PPO + learner + network blocks
     ppo: {...}

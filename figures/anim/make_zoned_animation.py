@@ -25,9 +25,9 @@ from ``min_level`` (empty) to ``max_level`` (full). Classify by node type, not n
 
 Run::
 
-    python figures/anim/make_zoned_animation.py -n <net>
-    python figures/anim/make_zoned_animation.py -n <net> --stride 4 --fps 15     # coarse/quick
-    python figures/anim/make_zoned_animation.py -n <net> --basemap          # satellite
+    python figures/anim/make_zoned_animation.py -c <training config>
+    python figures/anim/make_zoned_animation.py -c <training config> --stride 4 --fps 15     # coarse/quick
+    python figures/anim/make_zoned_animation.py -c <training config> --basemap          # satellite
 """
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ def _series(res, frame, key, name):
     return df[name].values.astype(float) if name in df.columns else None
 
 
-def collect(network: str):
+def collect(network: str, env_cfg: dict):
     """Everything one animation needs, from the network's artifacts."""
     import wntr
     import yaml
@@ -141,10 +141,9 @@ def collect(network: str):
     sl = slice(0, DAY_STEPS + 1)
     P = pressures(res, rj)[sl]                            # (steps, nodes)
 
-    # The contract band the env scores, from configs/env_hinge.yaml ([25, 55] m).
-    _e = yaml.safe_load((d / "configs" / "env_hinge.yaml").read_text())
-    floor = float(_e["service_pressure_min_m"])
-    cap = float(_e["service_pressure_max_m"])
+    # The contract band the env scores, from the training config's env block.
+    floor = float(env_cfg["service_pressure_min_m"])
+    cap = float(env_cfg["service_pressure_max_m"])
 
     # geometry — junctions with real coordinates only
     from figures.common import valid_mask
@@ -581,7 +580,8 @@ def animate(data, out_path, stride=GIF_STRIDE, fps=FPS, basemap=False, dpi=110):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("-n", "--network", action="append", required=True)
+    ap.add_argument("-c", "--config", action="append", required=True,
+                    help="a network's training config; repeat for several networks")
     ap.add_argument("--stride", type=int, default=GIF_STRIDE,
                     help="use every Nth 5-minute step (default 1 = every step)")
     ap.add_argument("--fps", type=int, default=12)
@@ -591,9 +591,13 @@ def main() -> int:
     args = ap.parse_args()
 
     outdir = ROOT / "figures" / "anim"
-    for name in args.network:
+    from scripts.common import load_config
+    from wds.paths import network_name_from_config
+    for path in args.config:
+        cfg = load_config(path)
+        name = network_name_from_config(cfg)
         print(f"[{name}] simulating…")
-        data = collect(name)
+        data = collect(name, cfg["env"])
         out = outdir / f"{name}_cycle.gif"
         n = animate(data, out, stride=args.stride, fps=args.fps,
                     basemap=args.basemap, dpi=args.dpi)

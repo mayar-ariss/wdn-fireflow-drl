@@ -76,11 +76,11 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         # surviving; the trainers refuse it without ``ppo.bootstrap_truncation``.
         solver_failure_is_truncation: bool = False,
         # Solve the final control step instead of re-scoring the previous state.
-        # env_hinge.yaml sets True; ``reward_fingerprint`` stamps it.
+        # The previous network's config set True; ``reward_fingerprint`` stamps it.
         solve_final_step: bool = False,
         # Index the demand pattern by the EPANET clock, not the step counter: ENnextH
         # stops at tank events, so the clock can lag 300 x step by up to one interval.
-        # env_hinge.yaml sets True; ``reward_fingerprint`` stamps it.
+        # The previous network's config set True; ``reward_fingerprint`` stamps it.
         pattern_index_by_clock: bool = False,
         # Tanks start full: a project convention matching the verified design, not a
         # tunable. The key stays because every config carries it.

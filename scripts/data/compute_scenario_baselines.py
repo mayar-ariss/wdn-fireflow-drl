@@ -28,11 +28,6 @@ from scripts.paired_stats import survived  # noqa: E402
 POSTURE_DELTA_M = -5.0
 
 
-def _load_cfg(network: str):
-    from scripts.common import load_config
-    return load_config(ROOT / f"data/networks/{network}/configs/h1_bar.yaml")
-
-
 def _posture_action(catalog, network: str, delta: float):
     import numpy as np
     import wntr
@@ -56,14 +51,17 @@ def _posture_action(catalog, network: str, delta: float):
 
 
 def _worker(args):
-    network, arm, delta, chunk = args
+    config, arm, delta, chunk = args
     import numpy as np
 
+    from scripts.common import load_config
     from scripts.episodes import play_episode
     from wds.envs.catalog import MultiDiscreteActionCatalog
     from wds.envs.env import make_env
+    from wds.paths import network_name_from_config
 
-    cfg = _load_cfg(network)
+    cfg = load_config(config)
+    network = network_name_from_config(cfg)
     catalog = MultiDiscreteActionCatalog.from_json(
         str(ROOT / "data/networks" / network / "specs/multi_discrete/action_catalog_md.json"))
     env = make_env(cfg, catalog=catalog)
@@ -76,16 +74,16 @@ def _worker(args):
             for r in rows]
 
 
-def sweep(network: str, arm: str, delta: float, scenarios, workers: int):
+def sweep(config: str, arm: str, delta: float, scenarios, workers: int):
     chunks = [scenarios[i::workers] for i in range(workers)] if workers > 1 else [scenarios]
     chunks = [c for c in chunks if c]
     t0 = time.time()
     if len(chunks) == 1:
-        results = _worker((network, arm, delta, chunks[0]))
+        results = _worker((config, arm, delta, chunks[0]))
     else:
         results = []
         with ProcessPoolExecutor(max_workers=len(chunks)) as ex:
-            for part in ex.map(_worker, [(network, arm, delta, c) for c in chunks]):
+            for part in ex.map(_worker, [(config, arm, delta, c) for c in chunks]):
                 results.extend(part)
     print(f"  {arm}: {len(results)} episodes in {time.time()-t0:.0f}s")
     return {r["scenario_id"]: r for r in results}
@@ -93,22 +91,24 @@ def sweep(network: str, arm: str, delta: float, scenarios, workers: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--network", required=True)
+    ap.add_argument("--config", required=True, help="the network's training config")
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
 
-    from wds.paths import resolve_scenario_path
+    from scripts.common import load_config
+    from wds.paths import network_name_from_config, resolve_scenario_path
     from wds.scenarios.library import load_scenarios, scenario_list_hash
 
-    net, delta = args.network, POSTURE_DELTA_M
-    path = resolve_scenario_path(_load_cfg(net), "train")
+    cfg, delta = load_config(args.config), POSTURE_DELTA_M
+    net = network_name_from_config(cfg)
+    path = resolve_scenario_path(cfg, "train")
     scenarios = load_scenarios(path)
 
     print(f"{net}: {len(scenarios)} train scenarios, posture delta {delta:+.1f} m, {path}")
-    dn = sweep(net, "do_nothing", 0.0, scenarios, args.workers)
+    dn = sweep(args.config, "do_nothing", 0.0, scenarios, args.workers)
     deaths = [s for s in scenarios if dn[s.scenario_id]["survived"] is False]
     print(f"  do-nothing deaths: {len(deaths)}")
-    posture = sweep(net, "posture", delta, deaths, args.workers) if deaths else {}
+    posture = sweep(args.config, "posture", delta, deaths, args.workers) if deaths else {}
 
     labels = {}
     for s in scenarios:

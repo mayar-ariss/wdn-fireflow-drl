@@ -1,6 +1,6 @@
 """Fetch the fire landscape around a network: fuel models, terrain, land cover, crops, buildings and wind.
 
-Writes, for the network's ignition box (consumer bounding box grown by
+Writes, for the network's ignition box (fire-site bounding box grown by
 ``fire.chain.ignition_buffer_m``) grown again by ``--margin-m``, on LANDFIRE's own
 30 m CONUS Albers grid (EPSG:5070), to ``data/networks/<name>/landscape/``:
 
@@ -66,14 +66,14 @@ def main() -> None:
     import wntr
     from pyproj import Transformer
 
-    from scripts.eps import real_junctions
+    from wds.fire.chain import hydrant_junctions
     from wds.paths import network_name_from_inp
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     inp = ROOT / cfg["inp_path"]
     out = ROOT / "data" / "networks" / network_name_from_inp(inp) / "landscape"
     wn = wntr.network.WaterNetworkModel(str(inp))
-    xy = np.array([wn.get_node(j).coordinates for j in real_junctions(wn)], dtype=float)
+    xy = np.array([wn.get_node(j).coordinates for j in hydrant_junctions(wn)], dtype=float)
     pad_ft = (float(cfg["fire"]["chain"]["ignition_buffer_m"]) + args.margin_m) / 0.3048
     lo, hi = xy.min(axis=0) - pad_ft, xy.max(axis=0) + pad_ft
 

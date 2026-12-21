@@ -18,7 +18,7 @@ def play_episode(env, act: Callable[[Any, Dict[str, Any]], Any], scenario) -> Di
     the rest.
     """
     spec = scenario.to_dict(include_hash=True) if hasattr(scenario, "to_dict") else scenario
-    horizon = int(spec.get("horizon_steps", 288))
+    horizon = int(spec["horizon_steps"])
     obs, info = env.reset(options={"scenario": spec})
     ret, viol_steps, deficit_auc = 0.0, 0, 0.0
     bands, defs, quiet, fire, minp, tank, moved = [], [], [], [], [], [], []

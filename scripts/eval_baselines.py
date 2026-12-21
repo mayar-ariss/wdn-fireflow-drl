@@ -12,7 +12,7 @@ per-tier 95 % confidence intervals and fire delivery conditional on fire being
 active. Writes ``runs/<net>/baselines_md/baseline_results_md_full.json``.
 
 Usage:
-    python scripts/eval_baselines.py --config data/networks/<net>/configs/h1_bar.yaml -n 300
+    python scripts/eval_baselines.py --config data/networks/<net>/configs/<run>.yaml -n 300
 """
 from __future__ import annotations
 

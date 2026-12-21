@@ -78,3 +78,37 @@ def test_wind_follows_a_record_from_the_ignitions_hour_scaled_to_the_tier():
     # a 6-hour stretch from 05:00 crosses day 2's gap: only days 1 and 3 qualify
     recs = {draw_wind(rng, obs, 5 * 3600, 3.0, 6, nearest=50)[2] for _ in range(30)}
     assert len(recs) == 2
+
+
+@pytest.mark.parametrize("exponent, refused", [(0.5, False), (1.0, True)])
+def test_fire_leaks_refuse_another_emitter_exponent(tmp_path, exponent, refused) -> None:
+    """EPANET applies one emitter exponent to every emitter; leaks are sized for 0.5."""
+    import json
+
+    import wntr
+
+    from wds.envs.epanet_control import EpanetControlEnv
+
+    wn = wntr.network.WaterNetworkModel()
+    wn.add_reservoir("R", base_head=50.0)
+    wn.add_junction("J", base_demand=0.001)
+    wn.add_pipe("p", "R", "J")
+    wn.options.hydraulic.emitter_exponent = exponent
+    wntr.network.write_inpfile(wn, str(tmp_path / "m.inp"))
+    (tmp_path / "c.json").write_text(json.dumps({"junction_ids": ["J"]}))
+    env = EpanetControlEnv(inp_path=str(tmp_path / "m.inp"), customer_junctions_path=str(tmp_path / "c.json"),
+                           dt_minutes=5, horizon_steps=2)
+    leak = {"junction": "J", "start_step": 0, "end_step": 2, "coef_si": 1e-3,
+            "n_services_lost": 1, "n_services": 1}
+    spec = {"scenario_id": "s", "dt_minutes": 5, "horizon_steps": 2,
+            "fire": {"mode": "profile", "bursts": [], "impacts": {"leaks": [leak]}}}
+
+    def run():          # a leak from step 0 is applied at reset
+        env.reset_with_scenario(spec)
+        env.step()
+
+    if refused:
+        with pytest.raises(ValueError, match="EMITTER EXPONENT 0.5"):
+            run()
+    else:
+        run()

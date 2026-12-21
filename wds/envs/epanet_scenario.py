@@ -105,8 +105,11 @@ class ScenarioMixin:
                 continue
             node_idx = int(self._tk.ENgetnodeindex(str(jid)))
             if node_idx not in self._leak_orig:
-                # shortcut: assumes [OPTIONS] EMITTER EXPONENT 0.5 (WNTR's toolkit has no
-                # ENgetoption), check each INP
+                if self._emitter_exponent != 0.5:
+                    raise ValueError(
+                        f"fire leaks are sized for EMITTER EXPONENT 0.5 (q = C sqrt(p)), but "
+                        f"{self.inp_path} sets {self._emitter_exponent}, which EPANET applies to "
+                        "every emitter; decide how a leak maps onto that exponent first")
                 self._leak_orig[node_idx] = float(self._tk.ENgetnodevalue(node_idx, int(EN.EMITTER)))
             # q = C sqrt(p): C in m3/s per m^0.5 -> native flow per (native pressure)^0.5.
             # EPANET 2.2 stops updating a node's emitter flow at coefficient 0 but keeps
@@ -231,6 +234,8 @@ class ScenarioMixin:
         # into BASEDEMAND, so injection divides it out and delivery attribution uses it.
         self._demand_multiplier = float(
             getattr(wn.options.hydraulic, "demand_multiplier", 1.0) or 1.0)
+        # one exponent for every emitter in EPANET: the model's own and the fire leaks
+        self._emitter_exponent = float(wn.options.hydraulic.emitter_exponent)
         wn.options.hydraulic.demand_model = "PDA"
         wn.options.hydraulic.required_pressure = self.pda_required_pressure
         wn.options.hydraulic.minimum_pressure = self.pda_minimum_pressure

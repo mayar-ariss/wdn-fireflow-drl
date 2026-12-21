@@ -26,8 +26,8 @@ The training curve mis-ranks checkpoints, so never select on
 
 Usage::
 
-    python scripts/train_ppo.py --config data/networks/<net>/configs/h1_bar.yaml
-    python scripts/train_ppo.py --config data/networks/<net>/configs/h1_prv_hinge.yaml --num-envs 12 --seed 42
+    python scripts/train_ppo.py --config data/networks/<net>/configs/<run>.yaml
+    python scripts/train_ppo.py --config data/networks/<net>/configs/<continuous run>.yaml --num-envs 12 --seed 42
 
 Outputs under ``runs/<network>/<run.name>/``: ``config.yaml``, ``run_spec.json``,
 ``observation_map.json``, the action contract (``action_catalog_md.json`` or
@@ -140,7 +140,7 @@ def _greedy_probe(cfg, obs_map, action_spec, network, params, scenarios, labels,
     deltas = []
     for sid, row in rows.items():
         if reference is None:
-            # fallback: the labels' do-nothing return (measured under h1_bar)
+            # fallback: the labels' do-nothing return (measured under the config compute_scenario_baselines.py was given)
             dn = labels.get(sid, {}).get("dn_return")
             if dn is not None:
                 deltas.append(row["episode_return"] - float(dn))
@@ -194,7 +194,7 @@ def _probe_reference(cfg, obs_map, action_spec, scenarios, run_dir: Path) -> Dic
     """Do-nothing (``a = 0``, the verified design) on the probe scenarios under
     this run's env, written to the run dir.
 
-    Unlike the labels' ``dn_return`` (measured under h1_bar's env), this is
+    Unlike the labels' ``dn_return`` (measured under the env of the config the labels were made with), this is
     reward-matched by construction.
     """
     rows = _probe_episodes(cfg, obs_map, action_spec, scenarios,

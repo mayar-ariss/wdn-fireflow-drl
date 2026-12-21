@@ -129,7 +129,7 @@ def test_paired_endpoints_and_unavailable_marker():
            for i in range(10)]
     base = [{"scenario_id": f"s{i}", "band_full": 0.8, "steps": 144, "early_termination": True,
              "band_deficit_horizon": 3.0} for i in range(10)]
-    ep = paired_endpoints(pol, base)
+    ep = paired_endpoints(pol, base, horizon=288)
     assert ep["n_paired"] == 10
     assert ep["band_deficit_horizon"]["delta_mean"] == pytest.approx(2.0)   # baseline - policy
     assert ep["band_deficit_horizon"]["sign_test_direction"] == "for"
@@ -139,10 +139,10 @@ def test_paired_endpoints_and_unavailable_marker():
     assert sv["direction"] == "for" and sv["mcnemar_p"] < 0.01
     # a bar without deficit rows says so instead of silently skipping
     base_nodef = [{k: v for k, v in b.items() if k != "band_deficit_horizon"} for b in base]
-    ep2 = paired_endpoints(pol, base_nodef)
+    ep2 = paired_endpoints(pol, base_nodef, horizon=288)
     assert "unavailable" in ep2["band_deficit_horizon"]
     # ties are reported and a one-directional survival table with k < 6 is at its floor
-    ep3 = paired_endpoints(pol[:4], base[:4])
+    ep3 = paired_endpoints(pol[:4], base[:4], horizon=288)
     assert ep3["survival"]["attainable_p_floor"] == pytest.approx(2.0 / 16.0)
 
 
@@ -183,12 +183,12 @@ def test_paired_endpoints_drop_a_broken_baseline_and_never_call_a_solver_failure
             for i in range(10)]
     base[0] = {**base[0], "termination_reason": "pda_failure", "survived": False,
                "band_deficit_horizon": 24.9, "band_horizon": 0.0}
-    ep = paired_endpoints(pol, base)
+    ep = paired_endpoints(pol, base, horizon=288)
     assert ep["n_paired"] == 9, "the broken reference must be dropped, not scored as a rescue"
     assert ep["band_deficit_horizon"]["delta_mean"] == pytest.approx(0.0)
     assert ep["survival"]["policy_only"] == 0
     # an honest reason when there are simply too few pairs
-    assert "only 1 paired" in paired_endpoints(pol[:2], base[:2])["band_horizon"]["unavailable"]
+    assert "only 1 paired" in paired_endpoints(pol[:2], base[:2], horizon=288)["band_horizon"]["unavailable"]
 
 
 def test_do_nothing_strata_follow_what_do_nothing_did():
@@ -198,7 +198,7 @@ def test_do_nothing_strata_follow_what_do_nothing_did():
             {"scenario_id": "s1", "termination_reason": "horizon", "zero_violation_day": False},
             {"scenario_id": "s2", "termination_reason": "terminate_below_m"},
             {"scenario_id": "s3", "termination_reason": "pda_failure"}]
-    st = do_nothing_strata(pol, base)
+    st = do_nothing_strata(pol, base, horizon=288)
     assert {g: d["n_paired"] for g, d in st.items()} == {"clean": 1, "deficit": 1, "collapse": 1}
     assert st["collapse"]["survival"]["policy_only"] == 1, "a rescue lands in the collapse stratum"
 

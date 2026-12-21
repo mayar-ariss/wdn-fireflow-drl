@@ -3,14 +3,14 @@
 
 Each arm regenerates ``--n`` training-distribution fires on the stress seeds
 with one ``fire.chain`` key of ``scenario_config.yaml`` changed, runs
-do-nothing on them (``eval_baselines.py`` on ``h1_bar``) and reports collapse,
+do-nothing on them (``eval_baselines.py`` under ``--config``) and reports collapse,
 clean days and the change in collapse against the base arm, paired by
 scenario, with a bootstrap 95 % interval. ``docs/fire_impact_chain.md``
 (Sensitivity) holds the 200-fire result.
 
 Usage:
-    python scripts/validation/scenario_sensitivity.py --network <net> --out runs/<net>/sensitivity
-    python scripts/validation/scenario_sensitivity.py --network <net> --out /tmp/s --n 20 --arms base,engines_3
+    python scripts/validation/scenario_sensitivity.py --network <net> --config <training config> --out runs/<net>/sensitivity
+    python scripts/validation/scenario_sensitivity.py --network <net> --config <training config> --out /tmp/s --n 20 --arms base,engines_3
 """
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ def _override(name: str, base: dict) -> dict:
     return ov
 
 
-def _run(name: str, base: dict, out: Path, n: int, workers: int, net: Path) -> str:
+def _run(name: str, base: dict, out: Path, n: int, workers: int, config: str) -> str:
     cfg = copy.deepcopy(base)
     ov = _override(name, base)
     cfg["generation"].update(n_train=0, n_eval=0, n_stress=n, stress_overrides={"chain": ov} if ov else {})
@@ -83,7 +83,7 @@ def _run(name: str, base: dict, out: Path, n: int, workers: int, net: Path) -> s
     with open(out / f"{name}.log", "w") as log:
         subprocess.run([py, "scripts/data/generate_scenarios.py", "--config", str(out / f"{name}.yaml"),
                         "--output-dir", str(out / name)], cwd=ROOT, check=True, stdout=log, stderr=log)
-        subprocess.run([py, "scripts/eval_baselines.py", "--config", str(net / "configs" / "h1_bar.yaml"),
+        subprocess.run([py, "scripts/eval_baselines.py", "--config", config,
                         "--scenarios-path", str(out / name / "stress" / "scenarios.jsonl"),
                         "--output-dir", str(out / f"dn_{name}"), "--num-workers", str(workers)],
                        cwd=ROOT, check=True, stdout=log, stderr=log)
@@ -101,6 +101,7 @@ def _load(out: Path, name: str) -> pd.DataFrame:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--network", required=True, help="the data/networks/<net>/ to sweep")
+    ap.add_argument("--config", required=True, help="training config whose env scores do-nothing")
     ap.add_argument("--out", required=True, help="working directory for configs, corpora and results")
     ap.add_argument("--n", type=int, default=200, help="fires per arm")
     ap.add_argument("--arms", default=",".join(ARMS), help="comma-separated subset; base is always run")
@@ -117,7 +118,7 @@ def main() -> int:
     if unknown:
         raise SystemExit(f"unknown arms: {sorted(unknown)}")
     with ThreadPoolExecutor(a.jobs) as ex:
-        for done in ex.map(lambda nm: _run(nm, base, out, a.n, a.workers, net), names):
+        for done in ex.map(lambda nm: _run(nm, base, out, a.n, a.workers, str(Path(a.config).resolve())), names):
             print(f"  {done} done", flush=True)
 
     rng = np.random.default_rng(0)

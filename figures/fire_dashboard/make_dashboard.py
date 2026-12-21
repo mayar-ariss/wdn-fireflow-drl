@@ -32,8 +32,7 @@ sys.path.insert(0, str(ROOT))  # repo root first on sys.path
 
 from scripts.data.generate_scenarios import SPLIT_SEED_OFFSET, _deep_update, _landscape  # noqa: E402
 from scripts.common import resolve_num_workers  # noqa: E402
-from scripts.eps import real_junctions  # noqa: E402
-from wds.fire.chain import _step_at, load_geometry, meter_coef_si, replay_fire  # noqa: E402
+from wds.fire.chain import _step_at, hydrant_junctions, load_geometry, meter_coef_si, replay_fire  # noqa: E402
 from wds.fire.fuel_models import fuel_model  # noqa: E402
 from wds.fire.landscape import BUILDING  # noqa: E402
 from wds.paths import network_name_from_inp  # noqa: E402
@@ -150,7 +149,7 @@ def main() -> None:
 
     import wntr
     wn = wntr.network.WaterNetworkModel(str(inp))
-    geo = load_geometry(inp, real_junctions(wn))
+    geo = load_geometry(inp, hydrant_junctions(wn))
     cons = np.flatnonzero(geo.consumer)
     land = _landscape(inp.parent, chain["landscape"])
     import rasterio

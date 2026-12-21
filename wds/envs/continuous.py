@@ -181,8 +181,8 @@ class ContinuousWDSEnv:
         #: Tank drawdown and fire phase, which the core observation lacks:
         #:   tank_state  (2 x n_tanks): usable fraction, projected time-to-empty
         #:                              at the current drawdown (fraction of horizon)
-        #:   fire_phase  (4): steps since first request / 288, total request /
-        #:                    FIRE_REQ_SCALE, one-step change / FIRE_DREQ_SCALE, t/288
+        #:   fire_phase  (4): steps since first request / H, total request /
+        #:                    FIRE_REQ_SCALE, one-step change / FIRE_DREQ_SCALE, t/H
         #:   prv_regime  (n_prv): (setpoint - downstream pressure) / PRV_REGIME_SCALE,
         #:                        which says whether a PRV dimension is live
         self.extra_features = bool(extra_features)
@@ -249,7 +249,7 @@ class ContinuousWDSEnv:
     def _extra(self, info, fire_req: float) -> np.ndarray:
         """The extra features (see ``__init__``); every entry in [-1, 1]."""
         core = self._core
-        horizon = float(max(int(getattr(core, "horizon_steps", 288)), 1))
+        horizon = float(max(int(core.horizon_steps), 1))
         out: List[float] = []
         # -- tank_state: usable fraction and projected time-to-empty ----------
         levels = info.get("tank_levels_m")
