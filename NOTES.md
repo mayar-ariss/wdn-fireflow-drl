@@ -1,34 +1,39 @@
 # wdn-fireflow-drl: project notes
 
-Deep reinforcement learning control of a Kentucky water distribution network under wildfire fire-flow demand.
-EPANET, driven through WNTR's toolkit, simulates a 24 h day at 5-minute
-control steps; a PPO agent (JAX/Flax) commands the pump speeds and PRV setpoints of a pump + PRV design, on
+Deep reinforcement learning control of Kentucky water distribution networks under wildfire fire-flow demand.
+EPANET, driven through WNTR's toolkit, simulates an episode of `horizon_steps` control steps of `dt_minutes`
+each (the scenario corpus sets both); a PPO agent (JAX/Flax) commands the pump speeds and PRV setpoints of a pump + PRV design, on
 a multi-discrete or a continuous action track, and is scored against the do-nothing operation of that design on a
 fixed corpus of generated fire scenarios. Code: `wds/` (environment, scenario specs), `rl/` (PPO, networks), `scripts/` (data pipeline, training, evaluation), `figures/`, `tests/`.
 Data lives under `data/` (the repo ships no network); the trainers write to `runs/<net>/` and create it when missing.
 
 ## 1. Scope and network paths
 
-- The repo ships no network. A network `<net>` is `data/networks/<net>/` (`<net>.inp`, `actuator_spec.yaml`,
-  `scenario_config.yaml`, `configs/`, `specs/`, `scenarios/`, `landscape/`) plus `data/fireflow/classes_<net>.json`;
-  `network_name_from_inp`/`_from_config` take its name from the `.inp` stem.
+- The repo ships no network. A network `<net>` is `data/networks/<net>/` (`<net>.inp`, `scenario_config.yaml`,
+  `configs/`, `specs/`, `scenarios/`, `landscape/`, optionally `actuator_spec.yaml`); `templates/` holds the two
+  configs to copy. `network_name_from_inp`/`_from_config` take its name from the `.inp` stem.
 - `resolve_scenario_path` derives the corpus from the config's own `env.inp_path` and raises when an explicit
   `scenarios.<split>_path` names another network; `resolve_labels_path` does the same for `labels_path`. Route every
   corpus and label read through them. `compute_scenario_baselines.py` applies one `POSTURE_DELTA_M` to every network.
 
 ## 2. Network model and data
 
-- A network has one model file, `data/networks/<net>/<net>.inp`, the actuated design that the env, catalog builders
-  and scenario generator read. Nothing in this repo strips actuators from a model or rebuilds one.
-- Demand is fixed data in the `.inp`: base demands times one 5-min pattern per junction, a realization of
-  `../salhab_tunable`'s generator (never `salhab_data`'s zone templates), reallocated over every junction by pipe
-  length with the total conserved.
-  Nothing in this repo regenerates it: changing demand makes a new model and stales every bar, label and run.
-- The generator (`cl_wdn`) is a top-down cyclostationary NORTA model (Kossieris et al. 2019) with skewed-Gaussian
-  category shapes of SIMDEUM lineage, per-node phase jitter, log-normal AR(1) noise and a CV aggregation scaling law.
-- Categories (shape only, never magnitude) come from `data/fireflow/classes_<net>.json`, flanges residential;
-  `figures/fig1/make_fig1a.py` reads it to colour the demand traces. Level comes only from base demand and
-  `[OPTIONS] DEMAND MULTIPLIER`. `classes_<net>.json` has no producer in this tree (a fixed input).
+- Inputs. The input format is being redone for the rebuilt networks; until it is settled, a network is what the code
+  reads today:
+  - `<net>.inp`, the one model file, the actuated design that the env, catalog builders and scenario generator read.
+    Nothing in this repo strips actuators from a model or rebuilds one. Demand is fixed data in it (base demands and
+    their patterns); nothing here regenerates it, and changing it makes a new model and stales every bar, label and
+    run. The env runs it at the corpus's `dt_minutes` for `horizon_steps`, overwrites its duration, time steps and
+    PDA options, and takes every pump and every PRV as an actuator, in file order. Fire leaks need
+    `[OPTIONS] EMITTER EXPONENT 0.5`: EPANET applies one exponent to every emitter, so the env refuses another once a
+    leak starts.
+  - `scenario_config.yaml` and `configs/<run>.yaml`, copied from `templates/` and filled in.
+  - `specs/observation_map.json` and `specs/customer_junctions*.json`, written by hand.
+  - Optionally `actuator_spec.yaml` (`actuators[].id`, `type`, `role`): `build_catalog.py` drops a PRV whose role
+    contains `isolat`, and `figures/anim` draws the devices it lists. `figures/fig1/make_fig1a.py` reads
+    `data/fireflow/classes_<net>.json` (each junction's demand category) to colour its traces.
+- Still to come with the rebuilt networks: which pumps and PRVs are controllable and their safe ranges, the consumer
+  set, the time base, and the starting state.
 - Tanks start full: the env accepts only `initial_tank_mode: full` (`tests/test_tanks_start_full.py`). Storage stress must come from the scenarios.
 - Band [25, 55] m (`service_pressure_min_m`, `service_pressure_max_m`); PDA always, with
   `pda_required_pressure 25.0`, `pda_minimum_pressure 0.1`, `pda_pressure_exponent 0.5` (env defaults match; the
@@ -38,24 +43,18 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
 - The `J-*` rule: score and terminate only on `J-*` junctions (`scripts.eps.real_junctions`,
   one prefix test); the rest are flanges and split nodes. Traps: an elevation
   test is not equivalent, and flange demand is a reallocation artifact, not service.
-  The scored set is `specs/customer_junctions_all_j.json` (every `J-*`) in `env_hinge.yaml`;
+  The scored set is `specs/customer_junctions_all_j.json` (every `J-*`), named by the training config;
   `specs/customer_junctions.json` (`J-*` with peak demand > 0) feeds the graph spec's `critical_mask`. Termination excludes pump/valve I/O nodes.
 - The actuator design is produced outside this repo; nothing here places, sizes or re-verifies one.
-  `actuator_spec.yaml` lists the actuators; isolators are held closed and excluded from every action space. Its
-  `verified:` block records the pressure range with no fire, so a scoring floor above its minimum breaches the
-  contract with no fire at all.
 - Pump curves are `H(Q) = H0 (1 - (Q/Qr)^2)`, H0 the shutoff head, Qr = 2 x the RATED duty `design_flow_lps`;
   `measured_peak_flow_lps` is diagnostic. Never derive a curve from achieved flow (a weaker pump achieves less, which
   weakens the next curve). Movable settings may be fire-blind; fixed hardware (valve diameters) must pass fire flow.
   A passively fire-resilient design leaves no control problem. A device idle on the design day can carry fire flow.
   Detect a dead pump by flow, never by status (a pump at shutoff head reads OPEN with |Q| ~ 1e-8).
-- Drop-in contract for a replacement design: `<net>.inp` plus `actuator_spec.yaml` with `isolat` in every isolator
-  role (catalog builders drop those and any PRV set above 200 m) and a `verified:` block. The env takes every pump
-  and every PRV of the `.inp`, in file order.
 - After a design change, in order, with `PYTHONIOENCODING=utf-8 PYTHONUTF8=1`: edit `specs/observation_map.json`
   and `specs/customer_junctions*.json` by hand if actuator counts or the junction set changed (no script writes them
   now; the removed onboarding script is in git history); `export_graph_spec.py`; `build_catalog.py`;
-  `build_continuous_spec.py`; a new corpus if the `J-*` set or coordinates moved, then
+  `build_continuous_spec.py`; a new corpus if the junction set or coordinates moved, then
   `compute_scenario_baselines.py`; new bars. Every bar, label, checkpoint and figure
   from the previous design is stale.
   The regeneration commands:
@@ -64,8 +63,8 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
   python scripts/data/export_graph_spec.py --inp data/networks/<net>/<net>.inp \
       --obs-map data/networks/<net>/specs/observation_map.json \
       --out data/networks/<net>/specs/graph_spec.json
-  python scripts/data/build_catalog.py <net>             # specs/multi_discrete
-  python scripts/data/build_continuous_spec.py -n <net>  # specs/continuous
+  python scripts/data/build_catalog.py data/networks/<net>/configs/<run>.yaml          # specs/multi_discrete
+  python scripts/data/build_continuous_spec.py -c data/networks/<net>/configs/<run>.yaml  # specs/continuous
   ```
 
 ## 3. Fire scenarios
@@ -90,7 +89,7 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
 - Response: engines draw the ISO needed fire flow (500 gpm = 31.5451 L/s) in fire-arrival order, at most `n_engines`
   sites at once (3-12, drawn per scenario), after an 8-14 min response, 1-3 h per site. A site whose structures burned
   out before an engine was free is skipped, so no engine starts more than 2 h after the front. The per-step profile `per_step_requested_lps` is authoritative:
-  an unscripted step has no fire, although every burst carries `t_end_step: 288`.
+  an unscripted step has no fire, although every burst carries `t_end_step` = `horizon_steps`.
 - `fire.impacts` (leaks, pumps) is applied by the env each step between the action and the solve
   (`EpanetControlEnv._apply_impacts`); a de-powered pump's command is held in `catalog.write_setting` and restored.
   EPANET 2.2 keeps reporting a zeroed emitter's last flow in `EN.DEMAND`, so isolation writes a 1e-9 coefficient and
@@ -98,8 +97,8 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
 - The env divides injected fire by the demand pattern (floored at 0.05) and the demand multiplier, so EPANET applies
   the absolute flow. Scenario ids repeat across corpora; only content
   hashes tell corpora apart.
-- Corpus `data/networks/<net>/scenarios/{train,eval,stress}/`: split seed offsets 0 / 10000 / 20000, 288 five-minute
-  steps, from `python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml`. The bytes
+- Corpus `data/networks/<net>/scenarios/{train,eval,stress}/`: split seed offsets 0 / 10000 / 20000, `episode.horizon_steps`
+  steps of `episode.dt_minutes`, from `python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml`. The bytes
   do not depend on the worker count, or on the x86 machine: the generator keeps numpy and OpenBLAS off AVX-512, whose
   rounding can move a fire's burned area. The stress split replaces `fire` keys through `generation.stress_overrides` (top danger class,
   12-16 m/s wind, 8-16 h of growth; damage and response stay at their training values). One-at-a-time sensitivity:
@@ -126,8 +125,8 @@ that is neither consumed there nor an `EpanetControlEnv.__init__` parameter, so 
 its default. `make_continuous_env` wraps it for the continuous track; `VectorEnv` runs one env per subprocess without
 autoreset. The core's `step()` takes no action: the wrappers write settings through `catalog.write_setting` first.
 
-There is one env config, `env_hinge.yaml`: hinge weight 1.0, clip 30, charge 25, every `J-*` scored, three env flags,
-obs norm on.
+The env block lives in the training config (`templates/train.yaml`). The previous network's config had hinge weight
+1.0, clip 30, charge 25, every `J-*` scored, three env flags and obs norm on.
 
 - The objective is collapse avoidance by keeping pressures in band; fire is the disturbance. The hinge pays exactly that:
   `r = -w_b * sum_j w_j h(p_j) / sum_j w_j`, `h(p) = min(cap, max(0, 25 - p)) + min(cap, max(0, p - 55))`,
@@ -150,7 +149,7 @@ obs norm on.
 - `validate_observation_contract` raises at the first reset when a map's segment counts do not match the loaded model
   (fill sites truncate silently). Regenerate specs; never borrow a map from another design.
 - Only `valve_settings` is scaled at source (clipped, `_PRV_OBS_RANGE` (10, 80)). Opt-in `env.observation_norm.enabled`
-  (on in `env_hinge.yaml`) maps each segment through `OBS_SEGMENT_RANGES` (`junction_service` (-5, 55): 25 m -> 0,
+  (on in the previous network's config) maps each segment through `OBS_SEGMENT_RANGES` (`junction_service` (-5, 55): 25 m -> 0,
   55 m -> 1) and clips; it changes the MDP and is stamped as `observation_norm_fingerprint` (`"none"` when off).
 - Continuous action: a slew-limited POSITION referenced to the design, never a delta (a delta turns any constant output
   into an integrator). `target = clip(design + a * scale, lo, hi)`, `scale = max(hi - design, design - lo)`; the env moves each setting toward its target by at most 2.6 m (PRV) or 0.06 (pump) per step. a = 0 is
@@ -165,10 +164,10 @@ obs norm on.
   and read them together per head: a head is dead with at most one REACHABLE level. `build_catalog.py` does both.
 - `info["action_mask"]` is advisory: the policy enforces it, baselines bypass it, hold (index 0) is always valid. The
   dwell gate is skipped whenever `service_min_pressure_m < emergency_bypass_head_m`, whatever
-  `emergency_delta_multiplier` says; `h1_bar.yaml` sets 25.0. Dwell is no realism guarantee during a collapse.
+  `emergency_delta_multiplier` says; the previous network's config set 25.0. Dwell is no realism guarantee during a collapse.
 - `wds.envs.catalog.write_setting` gives a PRV `EN_SETTING` only (`STATUS=OPEN` stops it regulating) and a pump STATUS
   before SETTING. The model is in GPM units: toolkit values convert to SI exactly once; WNTR writes convert themselves.
-- `terminated` = `pressure_invalid`, `pda_failure` or `terminate_below_m` (0 m); `truncated` = the 288-step horizon,
+- `terminated` = `pressure_invalid`, `pda_failure` or `terminate_below_m` (0 m); `truncated` = the horizon,
   or a solver failure under `solver_failure_is_truncation` (no charge). The trainers fold truncated into done and GAE
   zeroes the bootstrap there. With `ppo.bootstrap_truncation: true` both trainers add `gamma * V(final_obs)`
   only on `info["solver_failure_truncated"]` rows, never on the horizon (the day ends; the clock is observed). They
@@ -177,7 +176,7 @@ obs norm on.
 - `ppo.reward_clip` (default 10.0, null disables) clips return-normalised live rows only; terminal rows enter the buffer
   at full size (`metrics.jsonl`: `reward_clip_live_events`, `reward_clip_terminal_over`).
 - Known limitation, the step counter is not the clock: `ENnextH` stops at intermediate tank events, so a step can
-  advance less than 5 min and the last step lands before 24 h; the rate limit is per step. Hinge weights use the clock;
+  advance less than `dt_minutes` and the last step lands before the horizon; the rate limit is per step. Hinge weights use the clock;
   `pattern_index_by_clock` does so for fire injection and `solve_final_step` solves the last step instead of
   re-scoring the previous one (both default off, both stamped). A step spanning exactly one interval is not implemented.
 - Reset reuse (unchanged model signature): `ENinitH(10)` re-initialises link flows (flag 0 warm-starts from the last
@@ -187,15 +186,15 @@ obs norm on.
 
 ## 5. Training
 
-- Multi-discrete: `python scripts/train_ppo.py --config data/networks/<net>/configs/h1_bar.yaml`.
-  Continuous: `python scripts/train_ppo.py --config data/networks/<net>/configs/h1_prv_hinge.yaml
+- Multi-discrete: `python scripts/train_ppo.py --config data/networks/<net>/configs/<md run>.yaml`.
+  Continuous: `python scripts/train_ppo.py --config data/networks/<net>/configs/<continuous run>.yaml
   --num-envs 12 --seed <s>` (hinge objective, PRVs only). `--config` is required. For concurrent runs set
   `OMP_NUM_THREADS=2` and `XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=2"`; stagger them.
 - `--num-envs` and `--max-env-steps` fold into the hashed config and the run's `config.yaml`, not the source YAML: read
   width and budget from the run dir. Batch width is a hyperparameter; never pool seeds across widths.
 - Configs with `scenario_sampling.labels_path` need `scenarios/train/scenario_labels.json`, which is not in the tree:
-  run `compute_scenario_baselines.py --network <net>` first (the trainers raise without it, and on a missing train corpus). That
-  script scores do-nothing under `h1_bar.yaml` (env_hinge dynamics) and a -5 m posture; the continuous
+  run `compute_scenario_baselines.py --config <run config>` first (the trainers raise without it, and on a missing train corpus). That
+  script scores do-nothing under the config it is given and a -5 m posture; the continuous
   probe falls back to its `dn_return` only when the run-start reference fails. The continuous trainer promotes top-level `scenario_sampling` to
   `scenarios.sampling` (`oversample: deaths` default, `tier_exclude`, `exclude_conveyance_limited` default off; set it
   explicitly so it enters `train_hash`). The MD trainer's `oversample` default is `rescuable`. The scenario cursor is a shuffled
@@ -236,8 +235,8 @@ obs norm on.
   Static postures, `max_pumps_valves` and oracles are diagnostics showing a prize exists; never table them as the bar.
 - `eval_baselines.py --config <cfg> --output-dir <dir>` runs `do_nothing` and `max_pumps_valves` on every scenario. The
   default `runs/<net>/baselines_md/` is overwritten in place: give each reward generation its own dir and pass
-  `--baseline <dir>/baseline_results_md_full.json` explicitly. Measure the bar under the policy's env: `h1_bar.yaml`
-  (env_hinge).
+  `--baseline <dir>/baseline_results_md_full.json` explicitly. Measure the bar under the policy's own
+  config.
 - `eval_policy.py --run-dir runs/<net>/<run> --baseline <bar>` replays the run's `run_spec.json` config on every
   scenario (`--scenario-set eval|stress|train`); `--checkpoint step_<N>.pkl` resolves bare names under the run dir and
   writes `eval_md_<set>_<N>.json`.
@@ -297,16 +296,16 @@ obs norm on.
 
 | task | command |
 |---|---|
-| MD catalog | `python scripts/data/build_catalog.py <net>` |
-| Continuous spec | `python scripts/data/build_continuous_spec.py -n <net>` |
+| MD catalog | `python scripts/data/build_catalog.py <cfg>` |
+| Continuous spec | `python scripts/data/build_continuous_spec.py -c <cfg>` |
 | Graph spec | `python scripts/data/export_graph_spec.py --inp data/networks/<net>/<net>.inp --obs-map data/networks/<net>/specs/observation_map.json --out data/networks/<net>/specs/graph_spec.json` |
 | Scenario corpus | `python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml` |
-| Sampling labels | `python scripts/data/compute_scenario_baselines.py --network <net>` (severity comes with the corpus) |
+| Sampling labels | `python scripts/data/compute_scenario_baselines.py --config <cfg>` (severity comes with the corpus) |
 | Checks | `python scripts/validation/validate_reward_config.py --config <cfg>`, `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` |
 | Train | `python scripts/train_ppo.py --config <md or cont cfg> --num-envs 12 --seed <s>` (`action_space.type` picks the track) |
-| Do-nothing bar | `python scripts/eval_baselines.py --config data/networks/<net>/configs/h1_bar.yaml --output-dir <dir>` |
+| Do-nothing bar | `python scripts/eval_baselines.py --config <md cfg> --output-dir <dir>` |
 | Evaluate | `python scripts/eval_policy.py --run-dir runs/<net>/<run> --baseline <bar> [--checkpoint step_<N>.pkl] [--force]` |
 | Diagnostics | optimiser health `python scripts/analysis/run_health.py --run-glob "runs/<net>/*"` |
-| Figures | `figures/fig1/make_fig1a.py <net>`; `figures/anim/make_zoned_animation.py -n <net>` (the circular-corpus figure fig3 and its fig2/fig_panel cache were removed with that corpus) |
+| Figures | `figures/fig1/make_fig1a.py <net>`; `figures/anim/make_zoned_animation.py -c <cfg>` (the circular-corpus figure fig3 and its fig2/fig_panel cache were removed with that corpus) |
 
 Tests: `python -m pytest -q` from the repo root with the `wdsrl` conda python (`pyproject.toml` sets `pythonpath = ["."]`).

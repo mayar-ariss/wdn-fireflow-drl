@@ -3,8 +3,8 @@ message: "If you use this software, please cite it as below."
 title: "wdn-fireflow-drl"
 type: software
 abstract: >-
-  Deep reinforcement learning control of a Kentucky water distribution
-  network under wildfire fire-flow demand. A PPO agent sets pump speeds and
+  Deep reinforcement learning control of Kentucky water distribution
+  networks under wildfire fire-flow demand. A PPO agent sets pump speeds and
   pressure-reducing-valve setpoints on an EPANET model to avoid pressure
   collapse while keeping customer pressures inside the 25-55 m service band.
 authors:

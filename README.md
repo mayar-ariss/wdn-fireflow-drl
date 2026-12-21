@@ -1,9 +1,9 @@
 # wdn-fireflow-drl
 
-Deep reinforcement learning control of a Kentucky water distribution network under
+Deep reinforcement learning control of Kentucky water distribution networks under
 wildfire fire-flow demand. A PPO agent sets pump speeds and pressure-reducing-valve (PRV)
-setpoints on an EPANET model over a 288-step day (one step per EPANET hydraulic step,
-nominally 5 minutes and shorter when a tank event falls inside it) while a wildfire draws
+setpoints on an EPANET model, one decision per EPANET hydraulic step (shorter when a tank
+event falls inside it) over an episode of `horizon_steps` steps, while a wildfire draws
 fire flow from hydrants. The objective is to avoid pressure collapse while keeping customer
 pressures inside the 25-55 m service band.
 
@@ -17,14 +17,14 @@ and baseline tools, and figure scripts. Project rules and conventions are in [NO
 flowchart LR
     subgraph P1["Data"]
         direction TB
-        s1["<b>Network model</b><br/>pumps, PRVs<br/>synthetic demand"]
+        s1["<b>Network model</b><br/>pumps, PRVs<br/>demand"]
         s2["<b>Wildfire scenarios</b><br/>train<br/>eval<br/>stress"]
         s1 --> s2
     end
     subgraph P2["Learning"]
         direction TB
         s3["<b>Hydraulic model</b><br/>EPANET (PDA)<br/>reward: 25-55 m<br/>pressure band"]
-        s4["<b>PPO agent</b><br/>pump speeds<br/>PRV setpoints<br/>288 steps/day"]
+        s4["<b>PPO agent</b><br/>pump speeds<br/>PRV setpoints<br/>every hydraulic step"]
         s3 --> s4
     end
     subgraph P3["Evaluation"]
@@ -37,19 +37,21 @@ flowchart LR
 
 ## Network
 
-The repository ships no network. A network `<net>` drops in as:
+The repository ships no network. The input format is being redone for the rebuilt networks
+this project will train on; until it is settled, a network `<net>` drops in as what the code
+reads today ([NOTES.md §2](NOTES.md#2-network-model-and-data) has the build order):
 
-- `data/networks/<net>/<net>.inp`: the actuated model the environment runs, with its demand
-  written in;
-- `actuator_spec.yaml` beside it: its pumps and PRVs (a PRV whose role contains `isolat`,
-  or whose design setpoint is a sentinel, is an isolator held closed outside the action space)
-  and a `verified:` block recording the band check over the 24 h cycle;
-- `scenario_config.yaml`, `configs/`, `specs/`, `landscape/` and `scenarios/` in the same
-  directory (see *Repository layout*);
-- `data/fireflow/classes_<net>.json`: the demand category of each junction.
+- `data/networks/<net>/<net>.inp`: the model the environment runs, with its demand written
+  in. Every pump and every PRV in it is an actuator;
+- `scenario_config.yaml` and `configs/<run>.yaml` beside it, copied from `templates/` and
+  filled in;
+- `specs/observation_map.json` and `specs/customer_junctions*.json`, written by hand (no
+  script writes them yet);
+- `landscape/` (`fetch_landscape.py`) and `scenarios/` (`generate_scenarios.py`);
+- optionally `actuator_spec.yaml`: catalog builds drop a PRV whose `role` contains `isolat`,
+  and the animation draws the devices it lists.
 
-Episodes start with the tanks full. The actuator design is produced outside this repository;
-[NOTES.md §2](NOTES.md#2-network-model-and-data) covers replacing it.
+Episodes start with the tanks full. The actuator design is produced outside this repository.
 
 Only consumer junctions (`J-*`) are scored; the other junctions of an actuated model are pump
 flanges (`I-Pump-*`) and the split nodes each actuator sits between (`MA_*`, `MB_*`). A fire
@@ -57,12 +59,10 @@ can be placed at any junction except the ends of pump and PRV links.
 
 ## Demand
 
-The demand is fixed data: base demands and one 288-point, 5-minute pattern per junction,
-written into `data/networks/<net>/<net>.inp`. It is one synthetic realisation
-from the sibling research repository `salhab_tunable` (`cl_wdn`);
-[NOTES.md §2](NOTES.md#2-network-model-and-data) describes the generator. The
-categories (residential, commercial, industrial) come from
-`data/fireflow/classes_<net>.json`. This repository does not regenerate the demand.
+The demand is fixed data: base demands and their patterns, written into
+`data/networks/<net>/<net>.inp`. This repository does not generate or regenerate it. Figure 1
+also reads `data/fireflow/classes_<net>.json`, each junction's demand category, to colour
+its traces.
 
 ## Fire scenarios
 
@@ -120,7 +120,7 @@ flowchart TB
 
     subgraph ENV["Environment · wds/envs"]
         direction LR
-        SIM["<b>EPANET step</b><br/>5 min, up to 288 a day<br/>fire flow, leaks, outages"]
+        SIM["<b>EPANET step</b><br/>one hydraulic step<br/>fire flow, leaks, outages"]
         OBS["<b>Observation s</b><br/>pressures, tank levels,<br/>actuators, time, fire"]
         REW["<b>Reward r</b><br/>minus the demand-<br/>weighted deficit<br/>outside 25-55 m"]
         SIM --> OBS
@@ -131,15 +131,15 @@ flowchart TB
 
     SC --> ENV
     ENV -->|"state s, reward r"| AGENT
-    AGENT -->|"action a<br/>every 5 min"| ENV
+    AGENT -->|"action a<br/>every step"| ENV
     AGENT -->|"transitions"| LEARN
     LEARN -->|"new weights<br/>every 512 steps"| AGENT
     LEARN -.->|"checkpoints"| EVAL
 ```
 
 Two feedback loops run. In the **control loop**, each step the agent reads the state and sets
-every actuator it controls; EPANET advances the network 5 minutes under the scenario's fire
-demand and returns the next state and the reward. A day ends after 288 steps, or early when
+every actuator it controls; EPANET advances the network one step under the scenario's fire
+demand and returns the next state and the reward. An episode ends after `horizon_steps`, or early when
 a consumer junction loses pressure (collapse, charged an absorbing penalty for every
 remaining step); a solver failure ends it as a truncation, valued by the critic. In the
 **learning loop**, twelve days run in parallel, and every 512 steps their transitions feed
@@ -165,7 +165,7 @@ directory's `observation_map.json` and checked against the loaded model at the f
 Policies use an MLP or a sum-aggregation GNN trunk (`rl/model_factory.py`); with the GNN,
 each actuator's head also reads the two junctions it sits between.
 
-The reward (`configs/env_hinge.yaml`) is the negative demand-weighted band deficit in
+The reward (the training config's `env` block) is the negative demand-weighted band deficit in
 metres: how far each consumer junction sits outside [25, 55] m, weighted by its base plus
 fire demand, under pressure-dependent analysis and on normalised observations. Artifacts
 carry reward, design, corpus and code fingerprints, and the paired comparison against
@@ -210,11 +210,12 @@ scripts/validation/ reward-config check, solver stress test
 scripts/analysis/   run_health.py: training health and paired eval per run
 figures/            fig1/, anim/, common.py, assets/ (actuator glyphs)
 data/fireflow/      classes_<net>.json demand classes (fig1); not shipped
-data/networks/<net>/   <net>.inp, actuator_spec.yaml, scenario_config.yaml; not shipped
-    configs/        env_hinge.yaml (dynamics, reward), h1_* run configs
+data/networks/<net>/   <net>.inp, scenario_config.yaml, optional actuator_spec.yaml; not shipped
+    configs/        training configs (env and reward, PPO, network)
     specs/          observation map, multi-discrete catalog, graph spec, continuous action spec
     landscape/      fire landscape (fetch_landscape.py)
     scenarios/      train/, eval/, stress/
+templates/          the scenario and training configs to copy for a new network
 docs/, references/  fire-spread model design note; reference papers
 tests/              pytest suite
 ```
@@ -226,22 +227,22 @@ are unchanged; `--force` redoes it.
 ## Quick start
 
 ```bash
-python scripts/validation/validate_reward_config.py --config data/networks/<net>/configs/h1_prv_hinge.yaml
+python scripts/validation/validate_reward_config.py --config data/networks/<net>/configs/<run>.yaml
 python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml   # + severity, corpus.json
-python scripts/data/compute_scenario_baselines.py --network <net>   # train labels; continuous configs need them
+python scripts/data/compute_scenario_baselines.py --config data/networks/<net>/configs/<run>.yaml   # train labels; continuous configs need them
 
-# training, both tracks
-python scripts/train_ppo.py --config data/networks/<net>/configs/h1_bar.yaml --seed 42
-python scripts/train_ppo.py --config data/networks/<net>/configs/h1_prv_hinge.yaml --num-envs 12 --seed 42
+# training, both tracks (action_space.type picks the track)
+python scripts/train_ppo.py --config data/networks/<net>/configs/<md run>.yaml --seed 42
+python scripts/train_ppo.py --config data/networks/<net>/configs/<continuous run>.yaml --num-envs 12 --seed 42
 
 # do-nothing bar under the same reward, then a paired evaluation against it
-python scripts/eval_baselines.py --config data/networks/<net>/configs/h1_bar.yaml --output-dir runs/<net>/baselines_hinge
+python scripts/eval_baselines.py --config data/networks/<net>/configs/<md run>.yaml --output-dir runs/<net>/baselines_hinge
 python scripts/eval_policy.py --run-dir runs/<net>/<run name>_s42 \
     --baseline runs/<net>/baselines_hinge/baseline_results_md_full.json
 
 # figures
 python figures/fig1/make_fig1a.py <net>                # -> figures/fig1/fig1a.{png,pdf}
-python figures/anim/make_zoned_animation.py -n <net>   # -> figures/anim/<net>_cycle.gif
+python figures/anim/make_zoned_animation.py -c data/networks/<net>/configs/<run>.yaml   # -> figures/anim/<net>_cycle.gif
 
 python -m pytest -q
 ```

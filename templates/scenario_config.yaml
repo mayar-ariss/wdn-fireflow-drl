@@ -1,0 +1,69 @@
+# Scenario config template. Copy to data/networks/<net>/scenario_config.yaml and fill it in.
+# Read by scripts/data/generate_scenarios.py (and wds/fire/chain.py), scripts/data/fetch_landscape.py
+# and scripts/validation/scenario_sensitivity.py. docs/fire_impact_chain.md gives the source of
+# each value. "<required: ...>" must be filled; "per network" values were set for a network that is
+# no longer used and must be checked for the new one.
+
+inp_path: "<required: data/networks/<net>/<net>.inp, repo-relative>"
+episode:
+  dt_minutes: "<required: the model's hydraulic step, minutes>"
+  horizon_steps: "<required: control steps per episode>"
+generation:
+  n_train: "<required: training scenarios>"
+  n_eval: 300
+  n_stress: 50
+  seed: 42
+  stress_overrides:              # replaces `fire` keys for the stress split only
+    tier_distribution: [0, 0, 1]
+    chain:
+      tiers:
+        3:
+          wind_20ft_m_s: [12.0, 16.0]
+      spread_duration_hours: [8.0, 16.0]
+fire:
+  tier_distribution: [0.5, 0.35, 0.15]   # the day's fire-danger class, not the fire's size
+  chain:
+    tiers:                       # per network: the region's fire weather
+      1:
+        moisture: D3L3
+        wind_20ft_m_s: [1.0, 4.0]
+      2:
+        moisture: D2L2
+        wind_20ft_m_s: [4.0, 8.0]
+      3:
+        moisture: D1L1
+        wind_20ft_m_s: [8.0, 12.0]
+    wind:
+      station: "<required: ASOS station id nearest the network>"
+      years: [2005, 2025]
+      nearest: 50
+    landscape:
+      dir: landscape             # data/networks/<net>/landscape/, written by fetch_landscape.py
+      cdl_year: 2025
+      cell_m: 40.0
+      cropland_as: GR2
+      crop_fuels:                # per network: CDL crop class -> fuel model (null: does not burn)
+        1: GR2
+        5: GR1
+        24: null
+        26: null
+      exposure_m: 30.0
+      max_gap_m: 30.0
+      fire_resistant: 0.0
+    ignition_buffer_m: 2000.0
+    ignition_hours: [0.0, 24.0]  # per network: ignitions fall in this window of the episode
+    spread_duration_hours: [2.0, 8.0]
+    damage:
+      structure_loss_prob: 0.1
+      structure_burn_hours: [0.5, 2.0]
+      service_flow_gpm: 20.0
+      service_loss_psi: 15.0
+      service_connections: "<required: the system's service connections (EPA SDWIS)>"
+      isolation_delay_hours: [2.0, 8.0]
+      power_loss_buffer_m: 100.0
+      power_restore_hours: [4.0, 24.0]
+    response:
+      building_spacing_ft: 101.0           # per network: sets the ISO needed fire flow
+      engines: "<required: [min, max] engines the responding departments can send>"
+      response_minutes: [8.0, 14.0]
+      site_hours: [1.0, 3.0]

@@ -1,0 +1,137 @@
+# Training config template. Copy to data/networks/<net>/configs/<run>.yaml and fill it in.
+# Values are the code's defaults; each comment names the file that reads the key.
+# "<required: ...>" must be filled. "per network" values come from the network model and its
+# scenario corpus, and were tuned on a network that is no longer used ("old" gives that value).
+# Used as --config by scripts/train_ppo.py, scripts/eval_baselines.py,
+# scripts/data/{build_catalog,build_continuous_spec,compute_scenario_baselines}.py and
+# scripts/validation/*. !include paths resolve relative to the file.
+# Never leave a block header with no children: it parses as null and crashes the readers.
+
+
+seed: 42  # scripts/train_common.py; scripts/common.py
+
+run:
+  name: ppo_md_run  # scripts/common.py; default ppo_md_run / ppo_cont_run by track (scripts/train_ppo.py)
+  # output_dir: runs/<network>  # scripts/train_common.py; default from env.inp_path (scripts/runs.py), CWD-relative; null crashes
+
+env:
+  inp_path: "<required: data/networks/<network>/<network>.inp>"  # wds/envs/epanet_control.py; wds/paths.py; per network
+  spec_dir: "<required: data/networks/<network>/specs>"  # wds/paths.py; per network
+  customer_junctions_path: "<required: the network's specs/customer_junctions*.json>"  # wds/envs/epanet_control.py; scripts/provenance.py; per network
+  dt_minutes: "<required: the corpus's episode.dt_minutes>"  # wds/envs/epanet_control.py; per network; feeds time features, clock indexing and eval; nothing checks it against the corpus
+  horizon_steps: "<required: the corpus's episode.horizon_steps>"  # wds/envs/epanet_control.py; per network; same as dt_minutes
+  service_pressure_min_m: 25.0  # wds/envs/epanet_control.py; per network (band floor)
+  service_pressure_max_m: 55.0  # wds/envs/epanet_control.py; per network (band ceiling)
+  hinge_cap_m: 25.0  # wds/envs/epanet_control.py; per network (derive from the floor)
+  in_band_bonus_weight: 1.0  # wds/envs/epanet_control.py
+  hinge_weight_floor_lps: 0.01  # wds/envs/epanet_control.py
+  step_penalty_clip: 30.0  # wds/envs/epanet_control.py; per network: >= in_band_bonus_weight * hinge_cap_m (wds/envs/epanet_scoring.py)
+  absorbing_charge_per_step: "<required: >= in_band_bonus_weight * hinge_cap_m>"  # wds/envs/epanet_control.py; per network; null means step_penalty_clip, but scripts/validation/validate_reward_config.py refuses null; old 25
+  terminate_below_m: null  # wds/envs/epanet_control.py; null = no collapse gate; old 0
+  reward_scale: 1.0  # wds/envs/env.py; per network (re-pick for the horizon); old 0.1
+  solver_failure_is_truncation: false  # wds/envs/epanet_control.py; old true, which needs ppo.bootstrap_truncation: true (scripts/train_common.py)
+  solve_final_step: false  # wds/envs/epanet_control.py; old true
+  pattern_index_by_clock: false  # wds/envs/epanet_control.py; old true
+  initial_tank_mode: full  # wds/envs/epanet_control.py; only "full" accepted
+  pda_required_pressure: 25.0  # wds/envs/epanet_control.py; per network: equal to service_pressure_min_m
+  pda_minimum_pressure: 0.1  # wds/envs/epanet_control.py; per network
+  pda_pressure_exponent: 0.5  # wds/envs/epanet_control.py; per network
+  observation_norm:
+    enabled: false  # wds/envs/env.py; old true; its ranges are hard-coded per network (wds/envs/env.py)
+  # Accepted, never read: factory, action_space (wds/envs/env.py).
+  # Refused: scenario_baseline (scripts/train_common.py); reward_clip and any other non-constructor key (wds/envs/env.py).
+
+masking:
+  rate_limits:  # wds/envs/env.py; multi_discrete at run time; the continuous step is built from the two deltas (scripts/data/build_continuous_spec.py)
+    enabled: false  # wds/envs/mask.py; when true a 0.0 delta freezes the actuator (wds/envs/mask.py)
+    pump_max_delta: "<required: largest pump speed change per step>"  # wds/envs/mask.py; scripts/data/build_catalog.py; scripts/data/build_continuous_spec.py; per network; 0.0 freezes the pump when enabled; old 0.06
+    valve_max_delta: "<required: largest PRV setpoint change per step, m>"  # wds/envs/mask.py; scripts/data/build_catalog.py (asserts >= 2.5); scripts/data/build_continuous_spec.py; per network; old 2.6
+    pump_dwell_steps: 0  # wds/envs/mask.py; per network (counted in steps)
+    valve_dwell_steps: 0  # wds/envs/mask.py; per network (counted in steps)
+    emergency_bypass_head_m: 0.0  # wds/envs/mask.py; wds/envs/env.py; per network; old 25.0 (the old floor)
+    emergency_delta_multiplier: 1.0  # wds/envs/mask.py
+    epsilon: 1.0e-6  # wds/envs/mask.py
+
+action_space:
+  type: "<required: multi_discrete or continuous>"  # scripts/train_ppo.py
+  spec_dir: null  # scripts/train_ppo.py; when set, replaces env.spec_dir (continuous: data/networks/<network>/specs/continuous); per network
+  catalog_path: null  # wds/envs/env.py; null = <spec_dir>/multi_discrete/action_catalog_md.json; per network
+  continuous_spec: "<required for continuous: data/networks/<network>/specs/continuous/action_spec_cont.json>"  # wds/envs/continuous.py; per network; unused by multi_discrete
+  deadband: 0.0  # wds/envs/continuous.py; scripts/provenance.py; continuous only
+  extra_features: false  # wds/envs/continuous.py; continuous only
+  # Refused: action_cost, deviation_cost (scripts/train_common.py).
+
+scenarios:
+  train_path: null  # wds/paths.py; null = data/networks/<network>/scenarios/train/scenarios.jsonl (wds/paths.py); per network
+  eval_path: null  # wds/paths.py; null = .../scenarios/eval/scenarios.jsonl; per network
+  stress_path: null  # wds/paths.py; null = .../scenarios/stress/scenarios.jsonl; per network
+  sampling: null  # scripts/train_common.py; null = corpus as is. A mapping turns sampling on:
+  #   labels_path: "<required with sampling: data/networks/<network>/scenarios/train/scenario_labels.json>"  # wds/paths.py; per network
+  #   tier_exclude: []  # scripts/train_common.py
+  #   oversample: rescuable  # scripts/train_common.py; default rescuable (multi_discrete) / deaths (continuous), scripts/train_ppo.py
+  #   oversample_weight: 1  # scripts/train_common.py
+  #   exclude_conveyance_limited: false  # scripts/train_common.py
+
+collection:
+  num_envs: auto  # scripts/train_common.py (null/0/auto = memory-aware); --num-envs wins
+  max_env_steps: 1000000  # scripts/train_common.py; per network (episode length); --max-env-steps wins
+  scenario_seed: null  # scripts/train_common.py; null = base_seed, else seed; --seed wins (scripts/common.py)
+  base_seed: null  # scripts/train_common.py; read only when scenario_seed is null
+  scenario_shuffle: true  # scripts/train_common.py
+
+checkpoint:
+  every_env_steps: 50000  # scripts/train_ppo.py
+  probe_scenarios: 12  # scripts/train_ppo.py; continuous only
+
+ppo:
+  clip_epsilon: 0.2  # scripts/train_common.py
+  vf_coef: 0.5  # scripts/train_common.py
+  entropy_coef: 0.01  # scripts/train_common.py; the continuous configs used 0.0 (Gaussian entropy is unbounded)
+  gae_lambda: 0.95  # scripts/train_common.py; per network (time base, with learner.gamma)
+  normalize_advantage: true  # scripts/train_common.py
+  n_epochs: 4  # scripts/train_common.py
+  minibatch_size: 256  # scripts/train_common.py
+  target_kl: null  # scripts/train_common.py; null = off
+  rollout_steps: 256  # scripts/train_common.py; per network (episode length)
+  normalize_returns: false  # scripts/train_common.py
+  bootstrap_truncation: false  # scripts/train_common.py; must be true if env.solver_failure_is_truncation is
+  reward_clip: 10.0  # scripts/train_common.py; acts only with normalize_returns; null = off
+  init_log_std: -1.2  # scripts/train_ppo.py; scripts/eval_policy.py; continuous only; per network (rate-limit step)
+  min_log_std: -1.9  # scripts/train_ppo.py; scripts/eval_policy.py; continuous only; per network (rate-limit step)
+  # Refused (scripts/train_common.py): per_head_clipping, clip_value, per_head_entropy,
+  # entropy_floor > 0, entropy_rampup, warm_start, advantage_control_variate.enabled.
+
+learner:
+  lr: 3.0e-4  # scripts/train_common.py
+  lr_schedule: constant  # scripts/train_common.py; linear | cosine, anything else is constant
+  lr_end: 0.0  # scripts/train_common.py; linear/cosine only
+  gamma: 0.99  # scripts/train_common.py; per network (time base); lives here, not under ppo
+  max_grad_norm: 0.5  # scripts/train_common.py
+
+network:
+  type: mlp  # rl/model_factory.py; mlp | gnn | graph_gnn (gnn = graph_gnn)
+  trunk_hidden: [256, 256]  # rl/model_factory.py; alias hidden_sizes
+  actor_hidden: []  # rl/model_factory.py
+  critic_hidden: []  # rl/model_factory.py
+  critic_obs_compress_dim: 64  # rl/model_factory.py
+  use_embedding_norm: true  # rl/model_factory.py
+  use_critic_skip: true  # rl/model_factory.py
+  node_feature_segments: [junction_service, junction_fire_request]  # rl/model_factory.py; GNN only
+  gnn_hidden: 64  # rl/model_factory.py; GNN only
+  message_passing_steps: 3  # rl/model_factory.py; alias gnn_layers; GNN only
+  pool: mean  # rl/model_factory.py; mean | sum | max (rl/gnn.py); GNN only
+  use_edge_attr: true  # rl/model_factory.py; GNN only
+  residual: true  # rl/model_factory.py; alias gnn_skip; GNN only
+  # graph_spec_path: <spec_dir>/graph_spec.json  # rl/model_factory.py; omit: null skips the default and a GNN build raises
+  # obs_map_path: <spec_dir>/observation_map.json  # rl/model_factory.py; omit, same reason
+  # Refused unless at these values (rl/model_factory.py): activation: relu, layer_norm: false, use_node_attr: true.
+
+evaluation: {}  # wds/envs/env.py; scripts/eval_baselines.py; optional overrides:
+  # env: {...}  # replaces the whole env block in make_env, in training too; spec_dir and inp_path still come from env
+  # action_space: {...}  # scripts/eval_baselines.py, reward fingerprint only
+
+# Other top-level keys the code reads:
+# inp_path: fallback for env.inp_path in the network name only (wds/paths.py)
+# scenario_sampling: copied over scenarios.sampling (scripts/train_ppo.py; wds/paths.py)
+# action_abstraction: must be absent or null (wds/envs/env.py)
+# bc_warmstart.enabled: refused (scripts/train_common.py)
