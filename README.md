@@ -33,7 +33,7 @@ flowchart LR
     P1 --> P2 --> P3
 ```
 
-[Quick start](#quick-start) has the commands for each stage.
+[NOTES.md §8](NOTES.md#8-entry-points) has the commands for each stage, in pipeline order.
 
 ## Network
 
@@ -178,6 +178,7 @@ Python 3.10 or later. The tests are run with Python 3.13 and the exact versions 
 python3.13 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-lock.txt && pip install -e . --no-deps
 # or, with minimum versions only: pip install -e ".[dev]"
+python -m pytest -q
 ```
 
 Core dependencies: JAX, Flax, Optax, Orbax, Gymnasium, WNTR (which bundles the EPANET
@@ -220,24 +221,6 @@ tests/              pytest suite
 Trainers write `runs/<net>/<run name>/` (`--seed` appends `_s<seed>`), where
 `eval_policy.py` adds `eval_md_<set>.json`. Trainers and evaluators skip work whose inputs
 are unchanged; `--force` redoes it.
-
-## Quick start
-
-```bash
-python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml   # + severity, corpus.json
-python scripts/data/compute_scenario_baselines.py --config data/networks/<net>/configs/<run>.yaml   # train labels; continuous configs need them
-
-# training, both tracks (action_space.type picks the track)
-python scripts/train_ppo.py --config data/networks/<net>/configs/<md run>.yaml --seed 42
-python scripts/train_ppo.py --config data/networks/<net>/configs/<continuous run>.yaml --num-envs 12 --seed 42
-
-# do-nothing bar under the same reward, then a paired evaluation against it
-python scripts/eval_baselines.py --config data/networks/<net>/configs/<md run>.yaml --output-dir runs/<net>/baselines_hinge
-python scripts/eval_policy.py --run-dir runs/<net>/<run name>_s42 \
-    --baseline runs/<net>/baselines_hinge/baseline_results_md_full.json
-
-python -m pytest -q
-```
 
 ## Acknowledgements
 

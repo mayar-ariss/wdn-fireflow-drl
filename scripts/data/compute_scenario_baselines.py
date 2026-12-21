@@ -6,6 +6,7 @@
      posture ran the full horizon), used for the trainers' oversampling. A PDA
      solver failure is undecidable: neither a death nor a rescue.
 
+Optional: only a config that sets ``scenarios.sampling`` reads the labels.
 Writes ``scenarios/train/scenario_labels.json`` next to the corpus so they travel
 together, stamped with the corpus hash: the trainers refuse labels of another
 corpus. Roughly an hour per network at 4 workers; run once per corpus.

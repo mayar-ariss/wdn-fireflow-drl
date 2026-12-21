@@ -53,16 +53,9 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
   Detect a dead pump by flow, never by status (a pump at shutoff head reads OPEN with |Q| ~ 1e-8).
 - After a design change, in order, with `PYTHONIOENCODING=utf-8 PYTHONUTF8=1`: edit `specs/customer_junctions*.json`
   by hand if the junction set changed (no script writes it now; the removed onboarding script is in git history);
-  `build_catalog.py`;
-  `build_continuous_spec.py`; a new corpus if the junction set or coordinates moved, then
-  `compute_scenario_baselines.py`; new bars. Every bar, label, checkpoint and figure
-  from the previous design is stale.
-  The regeneration commands:
-
-  ```bash
-  python scripts/data/build_catalog.py data/networks/<net>/configs/<run>.yaml          # specs/multi_discrete
-  python scripts/data/build_continuous_spec.py -c data/networks/<net>/configs/<run>.yaml  # specs/continuous
-  ```
+  `build_catalog.py`; `build_continuous_spec.py`; a new corpus if the junction set or coordinates moved, then
+  `compute_scenario_baselines.py` if a config sets `scenarios.sampling`; new bars. Every bar, label, checkpoint and
+  figure from the previous design is stale. The commands are in §8.
 
 ## 3. Fire scenarios
 
@@ -294,7 +287,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 | MD catalog | `python scripts/data/build_catalog.py <cfg>` |
 | Continuous spec | `python scripts/data/build_continuous_spec.py -c <cfg>` |
 | Scenario corpus | `python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml` |
-| Sampling labels | `python scripts/data/compute_scenario_baselines.py --config <cfg>` (severity comes with the corpus) |
+| Sampling labels (optional) | `python scripts/data/compute_scenario_baselines.py --config <cfg>`, only for a config that sets `scenarios.sampling` (severity comes with the corpus) |
 | Checks | `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` (the env checks the reward settings when it is built) |
 | Train | `python scripts/train_ppo.py --config <md or cont cfg> --num-envs 12 --seed <s>` (`action_space.type` picks the track) |
 | Do-nothing bar | `python scripts/eval_baselines.py --config <md cfg> --output-dir <dir>` |
