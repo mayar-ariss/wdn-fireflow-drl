@@ -51,9 +51,9 @@ The repository ships no network. A network `<net>` drops in as:
 Episodes start with the tanks full. The actuator design is produced outside this repository;
 [NOTES.md §2](NOTES.md#2-network-model-and-data) covers replacing it.
 
-Only consumer junctions (`J-*`) are scored and can burn; the other junctions of an actuated
-model are pump flanges (`I-Pump-*`) and the split nodes each actuator sits between (`MA_*`,
-`MB_*`).
+Only consumer junctions (`J-*`) are scored; the other junctions of an actuated model are pump
+flanges (`I-Pump-*`) and the split nodes each actuator sits between (`MA_*`, `MB_*`). A fire
+can be placed at any junction except the ends of pump and PRV links.
 
 ## Demand
 

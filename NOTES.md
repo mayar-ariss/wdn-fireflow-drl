@@ -33,7 +33,9 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
 - Band [25, 55] m (`service_pressure_min_m`, `service_pressure_max_m`); PDA always, with
   `pda_required_pressure 25.0`, `pda_minimum_pressure 0.1`, `pda_pressure_exponent 0.5` (env defaults match; the
   config sets all three), so the floor is delivery physics as well as scoring.
-- The `J-*` rule: score, terminate and place fire only on `J-*` junctions (`scripts.eps.real_junctions`,
+- Fire sites are every junction except the ends of pump and PRV links, found from the links
+  (`wds.fire.chain.hydrant_junctions`), not from ID prefixes.
+- The `J-*` rule: score and terminate only on `J-*` junctions (`scripts.eps.real_junctions`,
   one prefix test); the rest are flanges and split nodes. Traps: an elevation
   test is not equivalent, and flange demand is a reallocation artifact, not service.
   The scored set is `specs/customer_junctions_all_j.json` (every `J-*`) in `env_hinge.yaml`;

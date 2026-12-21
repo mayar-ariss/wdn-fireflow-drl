@@ -67,13 +67,23 @@ class Geometry:
     junctions: List[str]
     xy: np.ndarray              # [N, 2] m
     base_lps: np.ndarray        # [N] EPANET base demand, L/s
-    consumer: np.ndarray        # [N] bool, a service point (J-*)
+    consumer: np.ndarray        # [N] bool, a fire site (hydrant_junctions)
     pipes: List[str]
     pipe_pts: List[np.ndarray]  # each [k, 2] m, start, vertices, end, densified
     pumps: List[str]
     pump_xy: np.ndarray         # [P, 2] m, the pump's suction node
     catch_pts: List[np.ndarray]  # per junction [k, 2] m: nearer half of each incident pipe
     catch_w: List[np.ndarray]    # per junction [k] m of pipe each point stands for
+
+
+def hydrant_junctions(wn) -> List[str]:
+    """Fire sites: every junction except the start and end nodes of pump and PRV links.
+
+    Found from the links, never from ID prefixes. Tanks and reservoirs are not junctions.
+    """
+    ends = {n for link in map(wn.get_link, list(wn.pump_name_list) + list(wn.prv_name_list))
+            for n in (link.start_node_name, link.end_node_name)}
+    return [j for j in wn.junction_name_list if j not in ends]
 
 
 def load_geometry(inp_path, consumers: Sequence[str], sample_m: float = 25.0) -> Geometry:

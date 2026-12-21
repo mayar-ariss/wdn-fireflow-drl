@@ -78,16 +78,15 @@ def main() -> None:
     out_root = Path(args.output_dir or ROOT / "data" / "networks" / net / "scenarios")
 
     import wntr
-    from scripts.eps import real_junctions
-    from wds.fire.chain import load_geometry
+    from wds.fire.chain import hydrant_junctions, load_geometry
     wn = wntr.network.WaterNetworkModel(str(inp_path))
     junctions = wn.junction_name_list
-    consumers = real_junctions(wn)
-    if not consumers:
-        raise ValueError(f"{inp_path.stem}: no consumer (J-*) junctions; refusing to put "
-                         "fires on assembly flanges")
-    geometry = load_geometry(inp_path, consumers)
-    print(f"[*] {inp_path.name}: fire sites are the {len(consumers)} consumer (J-*) junctions of {len(junctions)}")
+    sites = hydrant_junctions(wn)
+    if not sites:
+        raise ValueError(f"{inp_path.stem}: every junction is a pump or PRV end; nowhere to put a fire")
+    geometry = load_geometry(inp_path, sites)
+    print(f"[*] {inp_path.name}: fire sites are the {len(sites)} of {len(junctions)} junctions "
+          "that are not pump or PRV ends")
 
     from scripts.common import resolve_num_workers
     workers = resolve_num_workers(args.workers, mem_per_worker_mb=1500)    # a stress fire's hourly graphs peak ~1.5 GB
