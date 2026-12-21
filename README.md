@@ -202,7 +202,7 @@ scripts/            trainers (train_common.py holds what both share), evaluators
                     episodes.py (the one episode loop every evaluator plays),
                     paired_stats.py (the paired comparison against do-nothing),
                     provenance.py (fingerprints), runs.py (run cache), common.py
-                    (logging, workers, config loading), config loader, EPS helpers
+                    (logging, workers, config loading)
 scripts/data/       scenario generation and severity labels, action catalogs and
                     specs, per-scenario labels
 scripts/validation/ solver stress test, scenario sensitivity

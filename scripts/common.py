@@ -1,5 +1,5 @@
 """Utilities shared by every script: worker sizing, logging setup, config
-loading (re-exported from :mod:`scripts.config_loader`) and the seed override.
+loading (YAML with ``!include``) and the seed override.
 
 The network pin and path resolution live in :mod:`wds.paths`, run
 directories in :mod:`scripts.runs`, fingerprints in :mod:`scripts.provenance`.
@@ -7,9 +7,44 @@ directories in :mod:`scripts.runs`, fingerprints in :mod:`scripts.provenance`.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict
+from pathlib import Path
+from typing import Any, Dict, Union
 
-from scripts.config_loader import load_config  # noqa: F401  (re-export)
+import yaml
+
+
+# ---------------------------------------------------------------------------
+# Config loading
+# ---------------------------------------------------------------------------
+
+class IncludeLoader(yaml.SafeLoader):
+    """YAML loader whose ``!include`` tag inserts another file's contents,
+    resolved relative to the including file's directory."""
+
+    def __init__(self, stream):
+        super().__init__(stream)
+        self._base_path = Path(stream.name).parent.resolve()
+
+    def include(self, node: yaml.Node) -> Any:
+        include_path = (self._base_path / self.construct_scalar(node)).resolve()
+        if not include_path.exists():
+            raise FileNotFoundError(f"Include file not found: {include_path}\n"
+                                    f"Referenced from: {self._base_path}")
+        with open(include_path, "r") as f:
+            return yaml.load(f, Loader=IncludeLoader)
+
+
+IncludeLoader.add_constructor("!include", IncludeLoader.include)
+
+
+def load_config(config_path: Union[str, Path]) -> Dict[str, Any]:
+    """A YAML config, with ``!include`` resolved; raises FileNotFoundError for a
+    missing config or include."""
+    config_path = Path(config_path).resolve()
+    if not config_path.exists():
+        raise FileNotFoundError(f"Config file not found: {config_path}")
+    with open(config_path, "r") as f:
+        return yaml.load(f, Loader=IncludeLoader) or {}
 
 
 # ---------------------------------------------------------------------------
