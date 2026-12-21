@@ -6,7 +6,7 @@
   2. Excluded: isolators and open-by-design valves (design > 60 m); a ladder
      on an open main can sever the network.
   3. Screen: each (head, level) alone from design, one step, no fire;
-     termination or min service pressure < 10 m prunes the level.
+     an early end or min service pressure < 10 m prunes the level.
   4. BFS: a head with no reachable non-design level over the surviving
      levels is removed.
 
@@ -96,8 +96,8 @@ def screen(net: str, catalog: MultiDiscreteActionCatalog, cfg: dict) -> list[tup
 
     def one_step(action):
         env.reset(options={"scenario": scenario})
-        _, _, term, _, info = env.step(action)
-        return bool(term), float(info.get("service_min_pressure_m", 0.0))
+        _, _, term, trunc, info = env.step(action)     # truncated here = the solver failed
+        return bool(term or trunc), float(info.get("service_min_pressure_m", 0.0))
 
     hold = np.zeros(catalog.n_actuators, dtype=int)
     t, p = one_step(hold)

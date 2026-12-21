@@ -147,6 +147,21 @@ class ToolkitMixin:
             self._tank_max_levels = self._h_to_si(tk[:, 1])
             self._tank_min_levels = self._h_to_si(tk[:, 2])
 
+    def _solve(self) -> None:
+        """Solve at the current clock; sets ``_pda_convergence_failure`` when it fails.
+
+        An unbalanced solve is only warning 1, which WNTR does not raise. Left alone,
+        EPANET then halts (ENnextH returns 0) and the day reads as survived.
+        """
+        try:
+            self._t_sec = int(self._tk.ENrunH())
+            error = "unbalanced" if self._tk.errcode == 1 else None
+        except Exception as e:
+            error = e
+        if error is not None:
+            logger.warning("EPANET hydraulic solver failed at step %s: %s", self._step, error)
+            self._pda_convergence_failure = True
+
     def _close_toolkit(self) -> None:
         if self._tk is None:
             return

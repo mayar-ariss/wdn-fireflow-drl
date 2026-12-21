@@ -35,7 +35,7 @@ _ENDINGS = {"pda_failure": "PDA convergence fail", "pressure_invalid": "Pressure
 
 def run_episode(env, spec, rng: np.random.Generator) -> dict:
     """One :func:`play_episode` row under uniformly random masked actions, plus
-    ``converged``: no exception, finite return, worst pressure above -20 m.
+    ``converged``: no exception or solver failure, finite return, worst pressure above -20 m.
     The env raises on a non-finite step observation; ``act`` checks the reset one."""
     from wds.envs.env import sample_valid_action
 
@@ -48,7 +48,7 @@ def run_episode(env, spec, rng: np.random.Generator) -> dict:
         row = play_episode(env, act, spec)
     except Exception as e:  # noqa: BLE001 - the whole point is to catch solver blow-ups
         return {"scenario_id": spec.scenario_id, "converged": False, "error": str(e)}
-    row["converged"] = bool(np.isfinite(row["episode_return"]) and row["min_pressure_m"] >= -20.0)
+    row["converged"] = bool(not row["convergence_failure"] and np.isfinite(row["episode_return"]) and row["min_pressure_m"] >= -20.0)
     row["done_early"] = row["episode_length"] < spec.horizon_steps
     return row
 

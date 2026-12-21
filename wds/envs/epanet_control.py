@@ -314,13 +314,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         # Solve at t=0
         self._apply_fire_uplift(self._step)
         self._pda_convergence_failure = False
-        try:
-            self._t_sec = int(self._tk.ENrunH())
-        except Exception as e:
-            # PDA can fail to converge in extreme pressure scenarios
-            logger.warning(f"EPANET hydraulic solver failed at t=0: {e}")
-            self._pda_convergence_failure = True
-            self._t_sec = 0
+        self._solve()
 
         # customer indices for reward/metrics
         self._customer_idx = self._compute_customer_indices()
@@ -360,13 +354,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
             # Solve hydraulics at the advanced time. ENnextH has already moved
             # the clock, so the upcoming solve lands at `t_sec + tstep`.
             self._apply_fire_uplift(self._step, solve_t_sec=int(self._t_sec) + int(max(tstep, 0)))
-            try:
-                self._t_sec = int(self._tk.ENrunH())
-            except Exception as e:
-                # PDA can fail to converge in extreme pressure scenarios
-                logger.warning(f"EPANET hydraulic solver failed at step {self._step}: {e}")
-                self._pda_convergence_failure = True
-                done = True  # End episode early on convergence failure
+            self._solve()
 
         done = done or bool(self._pda_convergence_failure)
 
@@ -392,7 +380,11 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         _clipped = float(np.clip(reward, -_clipC, _clipC))
         self._rc_step_clip = _clipped - reward
         reward = _clipped
-        _absorb_pen = -float(self.absorbing_charge_per_step) * max(
+        # A NUMERICAL failure is not a hydraulic collapse: under the flag no gate below
+        # charges it, whatever pressures the failed solve left, and WDSEnv reports it
+        # as `truncated` (value bootstrapped).
+        _uncharged = self._pda_convergence_failure and self.solver_failure_is_truncation
+        _absorb_pen = 0.0 if _uncharged else -float(self.absorbing_charge_per_step) * max(
             1, int(self._current.horizon_steps) - self._step)
         _absorb_used = False
         if self._pressure_invalid:
@@ -404,13 +396,8 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
             self._rc_pressure_invalid = 0.0
         # PDA convergence failure handling
         if self._pda_convergence_failure:
-            if self.solver_failure_is_truncation:
-                # A NUMERICAL failure is not a hydraulic collapse: no charge,
-                # and WDSEnv reports it as `truncated` (value bootstrapped).
-                self._rc_pda_failure = 0.0
-            else:
-                self._rc_pda_failure = 0.0 if _absorb_used else _absorb_pen
-                _absorb_used = True
+            self._rc_pda_failure = 0.0 if _absorb_used else _absorb_pen
+            _absorb_used = True
             reward += self._rc_pda_failure
             done = True
         else:
@@ -436,8 +423,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         # Signed parts of the raw (pre-reward_scale) reward:
         # sum(reward_components.values()) == reward. WDSEnv applies reward_scale downstream.
         info["band_fraction"] = float(getattr(self, "band_fraction", 0.0))
-        info["solver_failure_truncated"] = bool(
-            self._pda_convergence_failure and self.solver_failure_is_truncation)
+        info["solver_failure_truncated"] = bool(_uncharged)
         info["reward_components"] = {
             "in_band_income": float(getattr(self, "_rc_in_band", 0.0)),
             "step_clip_correction": float(getattr(self, "_rc_step_clip", 0.0)),
@@ -447,12 +433,12 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         }
         info["reward_total"] = float(reward)
 
-        # Termination reason, in the priority order of the checks above.
+        # Solver failure first: the pressures it leaves are not a collapse.
         if done:
-            if self._pressure_invalid:
-                info["termination_reason"] = "pressure_invalid"
-            elif self._pda_convergence_failure:
+            if self._pda_convergence_failure:
                 info["termination_reason"] = "pda_failure"
+            elif self._pressure_invalid:
+                info["termination_reason"] = "pressure_invalid"
             elif info.get("terminate_violation", False):
                 info["termination_reason"] = "terminate_below_m"
             else:
