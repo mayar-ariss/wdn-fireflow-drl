@@ -51,7 +51,7 @@ ASOS = "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py"
 FIRE_SEASONS = ((215, 430), (1001, 1215))      # month * 100 + day, inclusive (KRS 149.400)
 CELL = 30.0
 GRID_OFFSET = 15.0      # LANDFIRE CONUS cell edges sit at 15 m + k * 30 m in EPSG:5070
-CRS_INP = "EPSG:3089"   # Kentucky Single Zone, US survey feet (figures/common.py)
+CRS_INP = "EPSG:3089"   # Kentucky Single Zone, US survey feet
 
 
 def main() -> None:

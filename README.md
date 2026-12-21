@@ -48,8 +48,7 @@ reads today ([NOTES.md §2](NOTES.md#2-network-model-and-data) has the build ord
 - `specs/customer_junctions*.json`, the scored junction set, written by hand (no script
   writes it yet). The observation map and the GNN graph are built from the `.inp`;
 - `landscape/` (`fetch_landscape.py`) and `scenarios/` (`generate_scenarios.py`);
-- optionally `actuator_spec.yaml`: catalog builds drop a PRV whose `role` contains `isolat`,
-  and the animation draws the devices it lists.
+- optionally `actuator_spec.yaml`: catalog builds drop a PRV whose `role` contains `isolat`.
 
 Episodes start with the tanks full. The actuator design is produced outside this repository.
 
@@ -60,9 +59,7 @@ can be placed at any junction except the ends of pump and PRV links.
 ## Demand
 
 The demand is fixed data: base demands and their patterns, written into
-`data/networks/<net>/<net>.inp`. This repository does not generate or regenerate it. Figure 1
-also reads `data/fireflow/classes_<net>.json`, each junction's demand category, to colour
-its traces.
+`data/networks/<net>/<net>.inp`. This repository does not generate or regenerate it.
 
 ## Fire scenarios
 
@@ -180,12 +177,12 @@ Python 3.10 or later. The tests are run with Python 3.13 and the exact versions 
 ```bash
 python3.13 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-lock.txt && pip install -e . --no-deps
-# or, with minimum versions only: pip install -e ".[dev,figures]"
+# or, with minimum versions only: pip install -e ".[dev]"
 ```
 
 Core dependencies: JAX, Flax, Optax, Orbax, Gymnasium, WNTR (which bundles the EPANET
-toolkit), NumPy, SciPy, pandas, PyYAML, Matplotlib; the `figures` extra adds svgpath2mpl,
-pyproj and pillow. Run every command from the repository root. NOTES.md covers the
+toolkit), NumPy, SciPy, pandas, PyYAML, Matplotlib, and rasterio and pyproj for the fire
+landscape. Run every command from the repository root. NOTES.md covers the
 Windows encoding settings ([§7](NOTES.md#7-operational-pitfalls)) and thread caps for
 trainers sharing a machine ([§5](NOTES.md#5-training)).
 
@@ -209,8 +206,7 @@ scripts/data/       scenario generation and severity labels, action catalogs and
                     specs, per-scenario labels
 scripts/validation/ solver stress test, scenario sensitivity
 scripts/analysis/   run_health.py: training health and paired eval per run
-figures/            fig1/, anim/, common.py, assets/ (actuator glyphs)
-data/fireflow/      classes_<net>.json demand classes (fig1); not shipped
+figures/            fire_dashboard/: browse a scenario corpus in a browser
 data/networks/<net>/   <net>.inp, scenario_config.yaml, optional actuator_spec.yaml; not shipped
     configs/        training configs (env and reward, PPO, network)
     specs/          scored junction sets, multi-discrete catalog, continuous action spec
@@ -239,10 +235,6 @@ python scripts/train_ppo.py --config data/networks/<net>/configs/<continuous run
 python scripts/eval_baselines.py --config data/networks/<net>/configs/<md run>.yaml --output-dir runs/<net>/baselines_hinge
 python scripts/eval_policy.py --run-dir runs/<net>/<run name>_s42 \
     --baseline runs/<net>/baselines_hinge/baseline_results_md_full.json
-
-# figures
-python figures/fig1/make_fig1a.py <net>                # -> figures/fig1/fig1a.{png,pdf}
-python figures/anim/make_zoned_animation.py -c data/networks/<net>/configs/<run>.yaml   # -> figures/anim/<net>_cycle.gif
 
 python -m pytest -q
 ```

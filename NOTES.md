@@ -32,8 +32,7 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
     written by hand. The observation map and the GNN graph are built from the `.inp` when a run starts
     (`wds.envs.env.build_observation_map`, `wds.graph_spec`).
   - Optionally `actuator_spec.yaml` (`actuators[].id`, `type`, `role`): `build_catalog.py` drops a PRV whose role
-    contains `isolat`, and `figures/anim` draws the devices it lists. `figures/fig1/make_fig1a.py` reads
-    `data/fireflow/classes_<net>.json` (each junction's demand category) to colour its traces.
+    contains `isolat`.
 - Still to come with the rebuilt networks: which pumps and PRVs are controllable and their safe ranges, the consumer
   set, the time base, and the starting state.
 - Tanks start full: the env accepts only `initial_tank_mode: full` (`tests/test_tanks_start_full.py`). Storage stress must come from the scenarios.
@@ -42,11 +41,10 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
   config sets all three), so the floor is delivery physics as well as scoring.
 - Fire sites are every junction except the ends of pump and PRV links, found from the links
   (`wds.fire.chain.hydrant_junctions`), not from ID prefixes.
-- The `J-*` rule: score and terminate only on `J-*` junctions (`scripts.eps.real_junctions`,
-  one prefix test); the rest are flanges and split nodes. Traps: an elevation
-  test is not equivalent, and flange demand is a reallocation artifact, not service.
-  The scored set is `specs/customer_junctions_all_j.json` (every `J-*`), named by the training config; it is also
-  the GNN graph's `is_customer` node feature. Termination excludes pump/valve I/O nodes.
+- The scored set is the customer file the training config names (`env.customer_junctions_path`); it is also the GNN
+  graph's `is_customer` node feature, and nothing in the code tests junction names. On the old network it was every
+  `J-*` junction: the rest were pump and valve flanges and split nodes, whose demand is a reallocation artifact, not
+  service, and an elevation test did not separate them. Termination excludes pump/valve I/O nodes.
 - The actuator design is produced outside this repo; nothing here places, sizes or re-verifies one.
 - Pump curves are `H(Q) = H0 (1 - (Q/Qr)^2)`, H0 the shutoff head, Qr = 2 x the RATED duty `design_flow_lps`;
   `measured_peak_flow_lps` is diagnostic. Never derive a curve from achieved flow (a weaker pump achieves less, which
@@ -272,7 +270,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 ## 7. Operational pitfalls
 
 - WNTR's `EpanetSimulator.run_sim()` writes `temp.*` into the working directory, and concurrent solves read each other's
-  files: pass a private `file_prefix` in the temp dir, as `scripts/eps.run` does
+  files: pass a private `file_prefix` in the temp dir
   (`test_no_run_sim_call_writes_scratch_into_the_working_directory` checks every call site).
 - Each `EpanetControlEnv` makes `TEMP/wdsrl_epanet_ctl_<pid>_*`, removed by `close()`; a killed worker leaks its dir:
   after a mass kill, delete dirs older than every live process.
@@ -304,6 +302,6 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 | Do-nothing bar | `python scripts/eval_baselines.py --config <md cfg> --output-dir <dir>` |
 | Evaluate | `python scripts/eval_policy.py --run-dir runs/<net>/<run> --baseline <bar> [--checkpoint step_<N>.pkl] [--force]` |
 | Diagnostics | optimiser health `python scripts/analysis/run_health.py --run-glob "runs/<net>/*"` |
-| Figures | `figures/fig1/make_fig1a.py <net>`; `figures/anim/make_zoned_animation.py -c <cfg>` (the circular-corpus figure fig3 and its fig2/fig_panel cache were removed with that corpus) |
+| Corpus browser | `python figures/fire_dashboard/make_dashboard.py --config data/networks/<net>/scenario_config.yaml` |
 
 Tests: `python -m pytest -q` from the repo root with the `wdsrl` conda python (`pyproject.toml` sets `pythonpath = ["."]`).

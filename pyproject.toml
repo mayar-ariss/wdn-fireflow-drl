@@ -33,14 +33,6 @@ dev = [
     "pytest>=7.0",
     "psutil",
 ]
-# Figure-only extras. The figures follow ../salhab_tunable's plotting
-# conventions: svgpath2mpl parses the actuator glyphs in figures/assets/ into matplotlib
-# markers, pillow backs the GIF writer, and contextily (with xyzservices) draws the basemaps.
-figures = [
-    "svgpath2mpl>=1.0",
-    "pillow>=10.0",
-    "contextily>=1.7",
-]
 
 [project.scripts]
 fr-train = "scripts.train_ppo:main"
