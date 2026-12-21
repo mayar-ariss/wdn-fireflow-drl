@@ -112,8 +112,6 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
   mains and drains storage), and never filter training scenarios on `rescuable`, which a posture defines.
 - `scenario_labels.json` (`compute_scenario_baselines.py`) must be computed for the corpus
   before any config that reads it is trained.
-- `docs/fire_spread_model.md` plans an external landscape engine; §9-12 there record the in-repo landscape hazard
-  that replaced the ellipse.
 
 ## 4. Environment and reward
 

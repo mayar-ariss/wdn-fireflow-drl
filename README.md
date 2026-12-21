@@ -213,7 +213,7 @@ data/networks/<net>/   <net>.inp, scenario_config.yaml, optional actuator_spec.y
     landscape/      fire landscape (fetch_landscape.py)
     scenarios/      train/, eval/, stress/
 templates/          the scenario and training configs to copy for a new network
-docs/, references/  fire-spread model design note; reference papers
+docs/, references/  the fire scenario model (fire_impact_chain.md); reference papers
 tests/              pytest suite
 ```
 
