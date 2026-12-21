@@ -6,8 +6,8 @@ tree it was trained with. ``network.type`` selects the trunk::
 
     mlp        -> rl.networks.MLPTrunk(trunk_hidden)
     gnn / graph_gnn
-               -> rl.gnn.HEAGNNTrunk built from <spec_dir>/graph_spec.json and
-                  observation_map.json (junction segments become node features;
+               -> rl.gnn.HEAGNNTrunk built from the graph spec (wds.graph_spec) and
+                  the observation map the caller passes (junction segments become node features;
                   segments listing pumps/valves become features of their edges
                   and of each actuator's policy head; the graph_spec critical_mask
                   nodes are read out individually and, with every non-junction
@@ -15,9 +15,7 @@ tree it was trained with. ``network.type`` selects the trunk::
 """
 from __future__ import annotations
 
-import json
 import logging
-from pathlib import Path
 from typing import Any, Dict, List, Sequence, Tuple
 
 import jax.numpy as jnp
@@ -58,8 +56,6 @@ def normalize_network_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "use_embedding_norm": bool(net_cfg.get("use_embedding_norm", True)),
         "use_critic_skip": bool(net_cfg.get("use_critic_skip", True)),
         # --- graph trunk ---
-        "graph_spec_path": net_cfg.get("graph_spec_path"),
-        "obs_map_path": net_cfg.get("obs_map_path"),
         "node_feature_segments": list(
             net_cfg.get("node_feature_segments", ["junction_service", "junction_fire_request"])
         ),
@@ -76,7 +72,7 @@ def normalize_network_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
 _KNOWN_NETWORK_KEYS = frozenset({
     "type", "trunk_hidden", "hidden_sizes", "actor_hidden", "critic_hidden",
     "activation", "layer_norm", "critic_obs_compress_dim", "use_embedding_norm",
-    "use_critic_skip", "graph_spec_path", "obs_map_path", "node_feature_segments",
+    "use_critic_skip", "node_feature_segments",
     "gnn_hidden", "message_passing_steps", "gnn_layers", "pool", "use_edge_attr",
     "use_node_attr", "residual", "gnn_skip",
 })
@@ -107,38 +103,6 @@ def describe_network_config(cfg: Dict[str, Any]) -> str:
 # =============================================================================
 # Graph spec / observation map plumbing for the GNN trunk
 # =============================================================================
-
-
-def graph_spec_file(spec_dir: Path | str) -> Path:
-    """The ``graph_spec.json`` a spec folder uses, as an absolute path.
-
-    The graph is kept once per network in ``specs/``; a track subfolder
-    (``specs/continuous``) uses its parent's.
-    """
-    d = Path(__file__).resolve().parents[1] / Path(spec_dir)  # absolute stays absolute
-    return d / "graph_spec.json" if (d / "graph_spec.json").exists() else d.parent / "graph_spec.json"
-
-
-def graph_spec_used(network_cfg: Dict[str, Any], spec_dir: Path | str) -> Path:
-    """The ``graph_spec.json`` a GNN built from ``network_cfg`` reads: the trainers
-    copy it into the run dir, and the evaluator rebuilds from that copy."""
-    p = network_cfg.get("graph_spec_path")
-    return Path(__file__).resolve().parents[1] / p if p else graph_spec_file(spec_dir)
-
-
-def _load_graph_payloads(cfg: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
-    for key in ("graph_spec_path", "obs_map_path"):
-        if not cfg.get(key):  # no default network to fall back on
-            raise ValueError(f"graph_gnn trunk has no {key}: set network.{key} "
-                             "or pass spec_dir to the actor-critic builder")
-    root = Path(__file__).resolve().parents[1]  # `root / p` is `p` when p is absolute
-    graph_path = root / Path(cfg["graph_spec_path"])
-    obs_path = root / Path(cfg["obs_map_path"])
-    if not graph_path.exists():
-        raise FileNotFoundError(f"graph_spec.json not found: {graph_path}")
-    if not obs_path.exists():
-        raise FileNotFoundError(f"observation_map.json not found: {obs_path}")
-    return json.loads(graph_path.read_text(encoding="utf-8")), json.loads(obs_path.read_text(encoding="utf-8"))
 
 
 def _extract_graph_arrays(
@@ -179,12 +143,12 @@ def _segment_slices(obs_map: Dict[str, Any], names: Sequence[str]) -> Tuple[List
     """Start/length of the named observation segments (the per-node features)."""
     segments = obs_map.get("segments", [])
     if not isinstance(segments, list):
-        raise ValueError("observation_map.json segments must be a list")
+        raise ValueError("observation map segments must be a list")
     starts, lengths = [], []
     for name in names:
         seg = next((s for s in segments if s.get("name") == name), None)
         if seg is None:
-            raise ValueError(f"observation_map.json missing segment '{name}'")
+            raise ValueError(f"observation map has no segment '{name}'")
         starts.append(int(seg.get("start", 0)))
         lengths.append(int(seg.get("length", 0)))
     return starts, lengths
@@ -216,7 +180,7 @@ def _actuator_nodes(graph_spec: Dict[str, Any], actuator_ids: Sequence[str]) -> 
     for a in actuator_ids:
         if a not in ends:
             raise ValueError(f"actuator {a!r} is not a pump or valve of graph_spec; "
-                             "re-run scripts/data/export_graph_spec.py on this network")
+                             "the graph spec was built for another network")
         i, j = ends[a]
         if i < 0 and j < 0:
             raise ValueError(f"actuator {a!r} touches no junction of the graph")
@@ -245,10 +209,12 @@ def _assert_segment_alignment(
 # =============================================================================
 
 
-def build_trunk(cfg: Dict[str, Any], actuator_ids: Sequence[str] | None = None):
+def build_trunk(cfg: Dict[str, Any], actuator_ids: Sequence[str] | None = None, *,
+                graph_spec: Dict[str, Any] | None = None, observation_map: Dict[str, Any] | None = None):
     """Encoder trunk (``MLPTrunk`` or ``HEAGNNTrunk``) from a normalized network config.
 
-    A GNN needs ``actuator_ids`` (action order) for its per-actuator output.
+    A GNN needs the ``graph_spec`` and ``observation_map``, and ``actuator_ids``
+    (action order) for its per-actuator output.
     """
     net_type = cfg["type"]
     if net_type == "mlp":
@@ -256,7 +222,9 @@ def build_trunk(cfg: Dict[str, Any], actuator_ids: Sequence[str] | None = None):
     if net_type != "graph_gnn":
         raise ValueError(f"Unknown network type '{net_type}'")
 
-    graph_spec, obs_map = _load_graph_payloads(cfg)
+    if graph_spec is None or observation_map is None:
+        raise ValueError("a graph_gnn trunk needs the graph spec and the observation map")
+    obs_map = observation_map
     senders, receivers, edge_attr, node_attr, node_ids = _extract_graph_arrays(graph_spec)
     segment_names = list(cfg["node_feature_segments"])
     if not segment_names:
@@ -268,9 +236,9 @@ def build_trunk(cfg: Dict[str, Any], actuator_ids: Sequence[str] | None = None):
     critical = graph_spec["nodes"].get("critical_mask")
     if not critical or len(critical) != len(node_ids):
         raise ValueError("graph_spec.nodes.critical_mask is missing or does not match node_ids; "
-                         "re-run scripts/data/export_graph_spec.py")
+                         "the graph spec does not describe this network")
     if "actuator_ends" not in graph_spec.get("edges", {}):
-        raise ValueError("graph_spec.edges.actuator_ends is missing; re-run scripts/data/export_graph_spec.py")
+        raise ValueError("graph_spec.edges.actuator_ends is missing")
     if actuator_ids is None:
         raise ValueError("a graph_gnn trunk needs the actuator ids, in action order")
     links = set(graph_spec["edges"]["actuator_ends"])
@@ -305,20 +273,16 @@ def build_actor_critic_md(
     n_actuators: int,
     max_levels: int,
     action_nvec: Sequence[int],
-    spec_dir: Path | None = None,
     actuator_ids: Sequence[str] | None = None,
+    graph_spec: Dict[str, Any] | None = None,
+    observation_map: Dict[str, Any] | None = None,
 ) -> ActorCriticMD:
     """The multi-discrete actor-critic for a ``network`` config block.
 
-    ``spec_dir`` supplies ``graph_spec.json`` / ``observation_map.json`` for GNN
-    trunks when the config does not name them; a GNN also needs ``actuator_ids``.
+    A GNN trunk also needs ``actuator_ids``, the ``graph_spec`` and the ``observation_map``.
     """
-    net = dict(network_cfg)
-    if spec_dir is not None and _GNN_ALIASES.get(str(net.get("type", "mlp")).lower()) == "graph_gnn":
-        net.setdefault("graph_spec_path", str(graph_spec_file(spec_dir)))
-        net.setdefault("obs_map_path", str(Path(spec_dir) / "observation_map.json"))
-    cfg = normalize_network_config(net)
-    trunk = build_trunk(cfg, actuator_ids)
+    cfg = normalize_network_config(network_cfg)
+    trunk = build_trunk(cfg, actuator_ids, graph_spec=graph_spec, observation_map=observation_map)
     logger.info("Trunk: %s (config network.type=%r)", type(trunk).__name__, network_cfg.get("type"))
     return ActorCriticMD(
         encoder_fn=trunk,
@@ -338,8 +302,9 @@ def build_actor_critic_cont(
     network_cfg: Dict[str, Any],
     *,
     n_actions: int,
-    spec_dir: Path | None = None,
     actuator_ids: Sequence[str] | None = None,
+    graph_spec: Dict[str, Any] | None = None,
+    observation_map: Dict[str, Any] | None = None,
     init_log_std: float = -1.2,
     min_log_std: float = -1.9,
 ):
@@ -350,12 +315,8 @@ def build_actor_critic_cont(
     """
     from rl.networks_cont import ActorCriticCont
 
-    net = dict(network_cfg)
-    if spec_dir is not None and _GNN_ALIASES.get(str(net.get("type", "mlp")).lower()) == "graph_gnn":
-        net.setdefault("graph_spec_path", str(graph_spec_file(spec_dir)))
-        net.setdefault("obs_map_path", str(Path(spec_dir) / "observation_map.json"))
-    cfg = normalize_network_config(net)
-    trunk = build_trunk(cfg, actuator_ids)
+    cfg = normalize_network_config(network_cfg)
+    trunk = build_trunk(cfg, actuator_ids, graph_spec=graph_spec, observation_map=observation_map)
     logger.info("Trunk: %s (config network.type=%r), continuous actor over %d dims",
                 type(trunk).__name__, network_cfg.get("type"), int(n_actions))
     return ActorCriticCont(

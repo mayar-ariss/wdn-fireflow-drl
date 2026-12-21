@@ -30,7 +30,7 @@ Usage::
     python scripts/train_ppo.py --config data/networks/<net>/configs/<continuous run>.yaml --num-envs 12 --seed 42
 
 Outputs under ``runs/<network>/<run.name>/``: ``config.yaml``, ``run_spec.json``,
-``observation_map.json``, the action contract (``action_catalog_md.json`` or
+``observation_map.json``, ``graph_spec.json`` (GNN), the action contract (``action_catalog_md.json`` or
 ``action_spec_cont.json``), ``checkpoints/step_*.pkl`` + ``final.pkl``,
 ``logs/metrics.jsonl`` (one row per PPO update, plus probe rows) and
 ``logs/episodes.jsonl`` (one row per finished episode).
@@ -63,7 +63,7 @@ from scripts.train_common import (
     sample_train_scenarios, save_checkpoint, save_run_artifacts, scenario_hashes_for,
     truncation_bootstrap,
 )
-from wds.paths import network_name_from_config, resolve_spec_dir
+from wds.paths import network_name_from_config
 
 logger = logging.getLogger("train_ppo")
 
@@ -219,10 +219,8 @@ def main(argv=None) -> None:
         raise ValueError(f"action_space.type is {space!r}; expected multi_discrete or continuous")
     is_cont = space == "continuous"
 
-    # `env:` and `scenarios:` come in through `!include`, so a track's spec dir and
-    # sampling overrides are applied here instead of duplicating those files.
-    if cfg["action_space"].get("spec_dir"):
-        cfg.setdefault("env", {})["spec_dir"] = cfg["action_space"]["spec_dir"]
+    # `scenarios:` comes in through `!include`, so a track's sampling override is
+    # applied here instead of duplicating that file.
     if cfg.get("scenario_sampling"):
         cfg.setdefault("scenarios", {})["sampling"] = cfg["scenario_sampling"]
 
@@ -245,21 +243,24 @@ def main(argv=None) -> None:
 
     from scripts.logger import JsonlLogger
     from rl.buffer import RolloutBufferCont, RolloutBufferMD, ppo_batch_cont_to_jax, ppo_batch_md_to_jax
-    from rl.model_factory import build_actor_critic_cont, build_actor_critic_md
+    from rl.model_factory import build_actor_critic_cont, build_actor_critic_md, normalize_network_config
     from rl.networks import make_rollout_step_md, recompute_log_prob_and_entropy_md
     from rl.networks_cont import make_rollout_step_cont
     from rl.ppo import make_ppo_update_step
     from rl.ppo_cont import ppo_loss_cont
     from wds.envs.catalog import MultiDiscreteActionCatalog
-    from wds.envs.continuous import ContinuousActionSpec, continuous_spec_path, make_continuous_env
-    from wds.envs.env import catalog_path_from_config, make_env, stack_action_masks
+    from wds.envs.continuous import (ContinuousActionSpec, augment_observation_map, continuous_spec_path,
+                                     make_continuous_env)
+    from wds.envs.env import build_observation_map, catalog_path_from_config, make_env, stack_action_masks
+    from wds.graph_spec import graph_spec_for_env
     from wds.envs.vector_env import VectorEnv
 
     logger.info("JAX devices: %s", jax.devices())
 
-    spec_dir = resolve_spec_dir(cfg)
-    obs_map = json.loads((spec_dir / "observation_map.json").read_text(encoding="utf-8"))
-    obs_dim = int(obs_map["obs_dim"])
+    # both derived from the model; the run dir keeps copies for evaluation
+    obs_map = build_observation_map(cfg["env"]["inp_path"])
+    graph_spec = (graph_spec_for_env(cfg["env"])
+                  if normalize_network_config(cfg)["type"] == "graph_gnn" else None)
 
     # the corpus as loaded, before sampling rewrites it (for `train_corpus_hash`)
     _raw_train_scenarios, train_path = load_scenario_split(cfg, "train")
@@ -282,12 +283,14 @@ def main(argv=None) -> None:
     num_envs = int(collection.get("num_envs", 8))
     if is_cont:
         action_spec = ContinuousActionSpec.from_json(continuous_spec_path(cfg))
+        obs_map = augment_observation_map(obs_map, action_spec)
+        obs_dim = int(obs_map["obs_dim"])
         logger.info("Observation dim: %d, continuous action dims: %d (%d pump / %d PRV)",
                     obs_dim, action_spec.n, int(action_spec.is_pump.sum()),
                     int((~action_spec.is_pump).sum()))
         network = build_actor_critic_cont(
-            cfg.get("network", {}), n_actions=action_spec.n, spec_dir=spec_dir,
-            actuator_ids=action_spec.actuator_ids,
+            cfg.get("network", {}), n_actions=action_spec.n, actuator_ids=action_spec.actuator_ids,
+            graph_spec=graph_spec, observation_map=obs_map,
             init_log_std=float(cfg.get("ppo", {}).get("init_log_std", -1.2)),
             min_log_std=float(cfg.get("ppo", {}).get("min_log_std", -1.9)))
         artifacts = dict(
@@ -303,12 +306,13 @@ def main(argv=None) -> None:
             "loss_fn": ppo_loss_cont}
     else:
         catalog = MultiDiscreteActionCatalog.from_json(str(catalog_path_from_config(cfg)))
+        obs_dim = int(obs_map["obs_dim"])
         logger.info("Observation dim: %d, Actuators: %d, Max levels: %d",
                     obs_dim, catalog.n_actuators, catalog.max_levels)
         network = build_actor_critic_md(
             cfg.get("network", {}), n_actuators=catalog.n_actuators,
             max_levels=catalog.max_levels, action_nvec=catalog.action_nvec,
-            spec_dir=spec_dir, actuator_ids=catalog.actuator_ids)
+            actuator_ids=catalog.actuator_ids, graph_spec=graph_spec, observation_map=obs_map)
         artifacts = dict(
             action_files={"action_catalog_md.json": catalog.to_catalog_json()},
             contracts={"action_catalog_md_hash": catalog.hash()},
@@ -325,7 +329,7 @@ def main(argv=None) -> None:
     params = network.init(init_rng, jnp.zeros((1, obs_dim)))
     logger.info("Network initialized: %s parameters",
                 f"{sum(x.size for x in jax.tree_util.tree_leaves(params)):,}")
-    save_run_artifacts(run_dir, cfg, obs_map, params, scenario_hashes, **artifacts)
+    save_run_artifacts(run_dir, cfg, obs_map, params, scenario_hashes, graph_spec=graph_spec, **artifacts)
     # the run_spec's provenance stamp, also stored inside every checkpoint
     _provenance = training_provenance(cfg, scenario_hashes)
 

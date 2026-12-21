@@ -45,7 +45,7 @@ from scripts.provenance import (
 from scripts.runs import compute_input_hash, mark_done, resolve_checkpoint, should_skip
 from wds.paths import (
     network_name_from_config,
-    resolve_scenario_path, resolve_spec_dir
+    resolve_scenario_path
 )
 
 #: Stamped, never keyed (see `code_fingerprint`). Shared with eval_baselines.py
@@ -302,27 +302,14 @@ def print_eval_summary(results: Dict[str, Any], title: str, scenario_set: str, *
 # =============================================================================
 
 
-def load_contract(run_dir: Path, filename: str, cfg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """A contract JSON from the run dir, else the config's ``env.spec_dir``."""
-    candidates = [run_dir / filename]
-    if cfg:
-        candidates.append(resolve_spec_dir(cfg) / filename)
-    for p in candidates:
-        if p.exists():
-            return json.loads(p.read_text(encoding="utf-8"))
-    raise FileNotFoundError(f"Contract not found: {filename}")
+def run_graph_spec(run_dir: Path) -> Optional[Dict[str, Any]]:
+    """The graph a GNN run trained on (saved beside it), or None for an MLP run:
+    the graph is not in the checkpoint, and today's model may differ."""
+    p = run_dir / "graph_spec.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
-def network_cfg_of_run(run_dir: Path, cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """The run's ``network`` block, pinned to the graph the run trained on when it
-    saved one: the graph is not in the checkpoint, and today's may differ."""
-    net = dict(cfg.get("network", {}))
-    if (run_dir / "graph_spec.json").exists():
-        net["graph_spec_path"] = str(run_dir / "graph_spec.json")
-    return net
-
-
-def load_policy_cont(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], action_spec):
+def load_policy_cont(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], action_spec, obs_map):
     """``(params, apply_fn, action_fn)`` for a CONTINUOUS checkpoint.
 
     Greedy is the Gaussian's mode; the mask argument is ignored (a continuous
@@ -334,8 +321,8 @@ def load_policy_cont(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], action
     with open(ckpt_path, "rb") as f:
         params = pickle.load(f)["params"]
     network = build_actor_critic_cont(
-        network_cfg_of_run(run_dir, cfg), n_actions=action_spec.n, spec_dir=resolve_spec_dir(cfg),
-        actuator_ids=action_spec.actuator_ids,
+        cfg.get("network", {}), n_actions=action_spec.n, actuator_ids=action_spec.actuator_ids,
+        graph_spec=run_graph_spec(run_dir), observation_map=obs_map,
         init_log_std=float(cfg.get("ppo", {}).get("init_log_std", -1.2)),
         min_log_std=float(cfg.get("ppo", {}).get("min_log_std", -1.9)))
 
@@ -355,7 +342,7 @@ def load_policy_cont(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], action
     return params, apply_fn, action_fn
 
 
-def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog):
+def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, obs_map):
     """``(params, apply_fn, action_fn)`` for a checkpoint, rebuilt through the trainer's factory."""
     import jax.numpy as jnp
 
@@ -366,12 +353,13 @@ def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog):
         params = pickle.load(f)["params"]
 
     network = build_actor_critic_md(
-        network_cfg_of_run(run_dir, cfg),
+        cfg.get("network", {}),
         n_actuators=catalog.n_actuators,
         max_levels=catalog.max_levels,
         action_nvec=catalog.action_nvec,
-        spec_dir=resolve_spec_dir(cfg),
         actuator_ids=catalog.actuator_ids,
+        graph_spec=run_graph_spec(run_dir),
+        observation_map=obs_map,
     )
 
     def apply_fn(p, obs):
@@ -482,7 +470,7 @@ def main(argv=None) -> None:
     from wds.envs.catalog import MultiDiscreteActionCatalog
     from wds.envs.env import catalog_path_from_config, make_env
 
-    obs_map = load_contract(run_dir, "observation_map.json", cfg)
+    obs_map = json.loads((run_dir / "observation_map.json").read_text(encoding="utf-8"))
     catalog_path = run_dir / "action_catalog_md.json"
     if not catalog_path.exists():
         catalog_path = catalog_path_from_config(cfg)
@@ -553,10 +541,10 @@ def main(argv=None) -> None:
     if is_cont:
         from wds.envs.continuous import make_continuous_env
 
-        params, apply_fn, action_fn = load_policy_cont(run_dir, ckpt_path, cfg, action_spec)
+        params, apply_fn, action_fn = load_policy_cont(run_dir, ckpt_path, cfg, action_spec, obs_map)
         env = make_continuous_env(cfg, observation_map=obs_map, spec=action_spec)
     else:
-        params, apply_fn, action_fn = load_policy(run_dir, ckpt_path, cfg, catalog)
+        params, apply_fn, action_fn = load_policy(run_dir, ckpt_path, cfg, catalog, obs_map)
         env = make_env(cfg, observation_map=obs_map, catalog=catalog)
 
     t0 = time.time()

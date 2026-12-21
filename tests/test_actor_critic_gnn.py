@@ -4,7 +4,6 @@ Fixtures ``dummy_graph_spec`` and ``dummy_obs_map`` come from ``tests/conftest.p
 """
 from __future__ import annotations
 
-import json
 
 import jax
 import jax.numpy as jnp
@@ -59,7 +58,7 @@ class TestActorCriticWithGNN:
         assert readout_d == 0.0
         assert attn_d > 5 * mean_d
 
-    def test_actuator_state_reaches_the_messages(self, tmp_path, dummy_graph_spec, dummy_obs_map):
+    def test_actuator_state_reaches_the_messages(self, dummy_graph_spec, dummy_obs_map):
         """A valve's status is no junction's feature, so only its edge carries it
         into the junction embeddings (the pools)."""
         from rl.model_factory import build_trunk, normalize_network_config
@@ -68,12 +67,9 @@ class TestActorCriticWithGNN:
         dummy_obs_map["segments"].append({"name": "valve_status", "start": 20, "length": 2,
                                           "meta": {"ids": valves}})
         dummy_obs_map["obs_dim"] = 22
-        (tmp_path / "graph_spec.json").write_text(json.dumps(dummy_graph_spec))
-        (tmp_path / "observation_map.json").write_text(json.dumps(dummy_obs_map))
-        trunk = build_trunk(normalize_network_config(
-            {"type": "gnn", "gnn_hidden": 32, "graph_spec_path": str(tmp_path / "graph_spec.json"),
-             "obs_map_path": str(tmp_path / "observation_map.json")}),
-            actuator_ids=list(dummy_graph_spec["edges"]["actuator_ends"]))
+        trunk = build_trunk(normalize_network_config({"type": "gnn", "gnn_hidden": 32}),
+                            actuator_ids=list(dummy_graph_spec["edges"]["actuator_ends"]),
+                            graph_spec=dummy_graph_spec, observation_map=dummy_obs_map)
         obs = jax.random.normal(jax.random.PRNGKey(0), (4, 22))
         params = jax.jit(trunk.init)(jax.random.PRNGKey(1), obs)
         apply = jax.jit(trunk.apply)
@@ -81,15 +77,13 @@ class TestActorCriticWithGNN:
         assert not jnp.allclose(emb[:, :64], emb2[:, :64])
         assert local.shape == (4, K, 2 * 32 + 2)  # end junctions + status + its has-status flag
 
-    def test_factory_requires_the_critical_mask(self, tmp_path, dummy_graph_spec, dummy_obs_map):
+    def test_factory_requires_the_critical_mask(self, dummy_graph_spec, dummy_obs_map):
         from rl.model_factory import build_actor_critic_md
 
         del dummy_graph_spec["nodes"]["critical_mask"]
-        (tmp_path / "graph_spec.json").write_text(json.dumps(dummy_graph_spec))
-        (tmp_path / "observation_map.json").write_text(json.dumps(dummy_obs_map))
         with pytest.raises(ValueError, match="critical_mask"):
-            build_actor_critic_md({"type": "gnn"}, n_actuators=K, max_levels=L,
-                                  action_nvec=[L] * K, spec_dir=tmp_path)
+            build_actor_critic_md({"type": "gnn"}, n_actuators=K, max_levels=L, action_nvec=[L] * K,
+                                  graph_spec=dummy_graph_spec, observation_map=dummy_obs_map)
 
 
 class TestBuildActorCriticMD:
@@ -115,16 +109,15 @@ class TestBuildActorCriticMD:
             normalize_network_config({"type": "mlp", **retired})
         normalize_network_config({"type": "mlp", "activation": "ReLU", "layer_norm": False, "use_node_attr": True})
 
-    def test_build_gnn_network_with_files(self, tmp_path, dummy_graph_spec, dummy_obs_map):
+    def test_build_gnn_network(self, dummy_graph_spec, dummy_obs_map):
         from rl.gnn import HEAGNNTrunk
         from rl.model_factory import build_actor_critic_md
 
-        (tmp_path / "graph_spec.json").write_text(json.dumps(dummy_graph_spec))
-        (tmp_path / "observation_map.json").write_text(json.dumps(dummy_obs_map))
         network = build_actor_critic_md(
             {"type": "gnn", "gnn_hidden": 32, "gnn_layers": 2},
-            n_actuators=K, max_levels=L, action_nvec=[4, 4, 3, 2, 4], spec_dir=tmp_path,
+            n_actuators=K, max_levels=L, action_nvec=[4, 4, 3, 2, 4],
             actuator_ids=list(dummy_graph_spec["edges"]["actuator_ends"]),
+            graph_spec=dummy_graph_spec, observation_map=dummy_obs_map,
         )
         assert isinstance(network.encoder_fn, HEAGNNTrunk)
         assert network.encoder_fn.message_passing_steps == 2
@@ -135,19 +128,18 @@ class TestBuildActorCriticMD:
         assert out.logits.shape == (4, K, L) and out.value.shape == (4, 1)
         assert jnp.all(jnp.isfinite(out.logits)) and jnp.all(jnp.isfinite(out.value))
 
-    def test_actuators_share_the_policy_head(self, tmp_path, dummy_graph_spec, dummy_obs_map):
+    def test_actuators_share_the_policy_head(self, dummy_graph_spec, dummy_obs_map):
         """The GNN's policy head is one set of weights applied per actuator: its
         parameter shapes do not depend on how many actuators there are."""
         from rl.model_factory import build_actor_critic_md
 
-        (tmp_path / "graph_spec.json").write_text(json.dumps(dummy_graph_spec))
-        (tmp_path / "observation_map.json").write_text(json.dumps(dummy_obs_map))
         ids = list(dummy_graph_spec["edges"]["actuator_ends"])
         obs = jnp.zeros((1, 20))
         shapes = []
         for k in (K, 2):
             net = build_actor_critic_md({"type": "gnn", "gnn_hidden": 32}, n_actuators=k, max_levels=L,
-                                        action_nvec=[L] * k, spec_dir=tmp_path, actuator_ids=ids[:k])
+                                        action_nvec=[L] * k, actuator_ids=ids[:k],
+                                        graph_spec=dummy_graph_spec, observation_map=dummy_obs_map)
             params = jax.eval_shape(net.init, jax.random.PRNGKey(0), obs)  # shapes only, nothing runs
             assert jax.eval_shape(net.apply, params, obs).logits.shape == (1, k, L)
             shapes.append(jax.tree_util.tree_map(jnp.shape, params))

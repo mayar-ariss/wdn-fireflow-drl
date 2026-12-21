@@ -25,6 +25,14 @@ negligible vs system total of ~560 L/s.
 """
 
 
+def observed_ids(wn) -> Dict[str, list]:
+    """The junctions, tanks, pumps and PRVs the env observes and controls, in .inp
+    order, never sorted: it is the observation layout. Every pump; every PRV."""
+    return {"junctions": list(wn.junction_name_list), "tanks": list(wn.tank_name_list),
+            "pumps": list(wn.pump_name_list),
+            "prvs": [v for v in wn.valve_name_list if str(wn.get_link(v).valve_type) == "PRV"]}
+
+
 class ScenarioMixin:
     """Mixin of :class:`wds.envs.epanet_control.EpanetControlEnv`; reads and writes its state."""
 
@@ -241,8 +249,8 @@ class ScenarioMixin:
         wn.options.hydraulic.minimum_pressure = self.pda_minimum_pressure
         wn.options.hydraulic.pressure_exponent = self.pda_pressure_exponent
 
-        # Record junction ordering
-        self._junction_ids = list(wn.junction_name_list)
+        ids = observed_ids(wn)
+        self._junction_ids = ids["junctions"]
 
         # Pump/valve I/O nodes: their pressures are solver artifacts, so termination ignores them.
         self._infra_node_ids: set = {
@@ -250,17 +258,15 @@ class ScenarioMixin:
             for link in map(wn.get_link, list(wn.pump_name_list) + list(wn.valve_name_list))
             for n in (link.start_node_name, link.end_node_name)
         }
-        # The controlled actuators in .inp order, never sorted: it is the layout
-        # of the pump/valve observation segments. Every pump; every PRV.
-        self._pump_ids = list(wn.pump_name_list)
-        self._valve_ids = [v for v in wn.valve_name_list if str(wn.get_link(v).valve_type) == "PRV"]
+        self._pump_ids = ids["pumps"]
+        self._valve_ids = ids["prvs"]
 
         # Load per-junction pressure thresholds
         self._load_per_junction_thresholds()
 
         # Record tank ids and start each tank FULL, at max_level (tank geometry
         # is read from the toolkit in _open_toolkit, in the .inp's native units)
-        self._tank_ids = list(wn.tank_name_list)
+        self._tank_ids = ids["tanks"]
         for tank_id in self._tank_ids:
             tank = wn.get_node(tank_id)
             tank_max = float(getattr(tank, "max_level", 10.0))

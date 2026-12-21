@@ -28,7 +28,9 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
     `[OPTIONS] EMITTER EXPONENT 0.5`: EPANET applies one exponent to every emitter, so the env refuses another once a
     leak starts.
   - `scenario_config.yaml` and `configs/<run>.yaml`, copied from `templates/` and filled in.
-  - `specs/observation_map.json` and `specs/customer_junctions*.json`, written by hand.
+  - `specs/customer_junctions*.json`, the scored junction set the config names (`env.customer_junctions_path`),
+    written by hand. The observation map and the GNN graph are built from the `.inp` when a run starts
+    (`wds.envs.env.build_observation_map`, `wds.graph_spec`).
   - Optionally `actuator_spec.yaml` (`actuators[].id`, `type`, `role`): `build_catalog.py` drops a PRV whose role
     contains `isolat`, and `figures/anim` draws the devices it lists. `figures/fig1/make_fig1a.py` reads
     `data/fireflow/classes_<net>.json` (each junction's demand category) to colour its traces.
@@ -43,26 +45,23 @@ Data lives under `data/` (the repo ships no network); the trainers write to `run
 - The `J-*` rule: score and terminate only on `J-*` junctions (`scripts.eps.real_junctions`,
   one prefix test); the rest are flanges and split nodes. Traps: an elevation
   test is not equivalent, and flange demand is a reallocation artifact, not service.
-  The scored set is `specs/customer_junctions_all_j.json` (every `J-*`), named by the training config;
-  `specs/customer_junctions.json` (`J-*` with peak demand > 0) feeds the graph spec's `critical_mask`. Termination excludes pump/valve I/O nodes.
+  The scored set is `specs/customer_junctions_all_j.json` (every `J-*`), named by the training config; it is also
+  the GNN graph's `is_customer` node feature. Termination excludes pump/valve I/O nodes.
 - The actuator design is produced outside this repo; nothing here places, sizes or re-verifies one.
 - Pump curves are `H(Q) = H0 (1 - (Q/Qr)^2)`, H0 the shutoff head, Qr = 2 x the RATED duty `design_flow_lps`;
   `measured_peak_flow_lps` is diagnostic. Never derive a curve from achieved flow (a weaker pump achieves less, which
   weakens the next curve). Movable settings may be fire-blind; fixed hardware (valve diameters) must pass fire flow.
   A passively fire-resilient design leaves no control problem. A device idle on the design day can carry fire flow.
   Detect a dead pump by flow, never by status (a pump at shutoff head reads OPEN with |Q| ~ 1e-8).
-- After a design change, in order, with `PYTHONIOENCODING=utf-8 PYTHONUTF8=1`: edit `specs/observation_map.json`
-  and `specs/customer_junctions*.json` by hand if actuator counts or the junction set changed (no script writes them
-  now; the removed onboarding script is in git history); `export_graph_spec.py`; `build_catalog.py`;
+- After a design change, in order, with `PYTHONIOENCODING=utf-8 PYTHONUTF8=1`: edit `specs/customer_junctions*.json`
+  by hand if the junction set changed (no script writes it now; the removed onboarding script is in git history);
+  `build_catalog.py`;
   `build_continuous_spec.py`; a new corpus if the junction set or coordinates moved, then
   `compute_scenario_baselines.py`; new bars. Every bar, label, checkpoint and figure
   from the previous design is stale.
   The regeneration commands:
 
   ```bash
-  python scripts/data/export_graph_spec.py --inp data/networks/<net>/<net>.inp \
-      --obs-map data/networks/<net>/specs/observation_map.json \
-      --out data/networks/<net>/specs/graph_spec.json
   python scripts/data/build_catalog.py data/networks/<net>/configs/<run>.yaml          # specs/multi_discrete
   python scripts/data/build_continuous_spec.py -c data/networks/<net>/configs/<run>.yaml  # specs/continuous
   ```
@@ -140,14 +139,14 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   C x (H - L)), the deadband, the env flags and the PDA parameters. Change any and re-measure the bar;
   never convert. A truncated-horizon corpus keeps its parent's ids and is a different unit. A rate conditioned on
   survival (fire delivery ratio) favours the arm that dies soonest: report the fire-step count beside it.
-- Observation `specs/observation_map.json`, in order: `junction_service` (m), `tank_levels`, `tank_level_deltas`,
-  `time_features`, `pump_speeds`, `pump_status`, `valve_settings`, `valve_status`, `junction_fire_request` (L/s). The
-  continuous wrapper appends, in `specs/continuous`: `actuator_delta`, `fire_active`, `tank_state`, `fire_phase`,
-  `prv_regime` (needs `action_space.extra_features: true`). That subfolder holds only its observation map and
-  `action_spec_cont.json`; the graph (`rl.model_factory.graph_spec_file`), scored sets and catalogs exist once, in
-  `specs/` and `multi_discrete/`.
-- `validate_observation_contract` raises at the first reset when a map's segment counts do not match the loaded model
-  (fill sites truncate silently). Regenerate specs; never borrow a map from another design.
+- Observation, built from the model (`wds.envs.env.build_observation_map`), in order: `junction_service` (m),
+  `tank_levels`, `tank_level_deltas`, `time_features`, `pump_speeds`, `pump_status`, `valve_settings`, `valve_status`,
+  `junction_fire_request` (L/s). The continuous wrapper appends (`wds.envs.continuous.augment_observation_map`):
+  `actuator_delta`, `fire_active`, `tank_state`, `fire_phase`, `prv_regime` (needs `action_space.extra_features:
+  true`). `specs/continuous` holds only `action_spec_cont.json`; scored sets and catalogs exist once, in `specs/` and
+  `multi_discrete/`. A run saves its map; evaluation uses that copy.
+- `validate_observation_contract` raises at the first reset when a run's saved map does not match the model it is
+  evaluated on (fill sites truncate silently): a run trained before the model changed cannot be evaluated on it.
 - Only `valve_settings` is scaled at source (clipped, `_PRV_OBS_RANGE` (10, 80)). Opt-in `env.observation_norm.enabled`
   (on in the previous network's config) maps each segment through `OBS_SEGMENT_RANGES` (`junction_service` (-5, 55): 25 m -> 0,
   55 m -> 1) and clips; it changes the MDP and is stamped as `observation_norm_fingerprint` (`"none"` when off).
@@ -208,9 +207,9 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   available, always next to a learned attention pool); the trainers log `describe_network_config`, which names keys
   that do nothing. Observation segments that list pumps/valves (speeds, settings, statuses) ride on their edges, and
   the policy head is one shared layer per actuator over its two end junctions and its own observations
-  (`graph_spec.edges.actuator_ends`; re-export an older graph spec). Both trainers copy `graph_spec.json` into the run
-  dir and stamp `graph_spec_hash`; `eval_policy.py` rebuilds the GNN from that copy. An edge index outside the node
-  set raises.
+  (`graph_spec.edges.actuator_ends`). The graph is built from the model in SI units (`wds.graph_spec`); the trainer
+  saves it as `graph_spec.json` in the run dir and stamps `graph_spec_hash`; `eval_policy.py` rebuilds the GNN from
+  that copy. An edge index outside the node set raises.
 - The continuous trainer's greedy probe (`checkpoint.probe_scenarios`, default 12 deduplicated train scenarios, rescuable
   deaths first) runs against a do-nothing reference measured at run start (`probe_reference.json`) and logs
   `probe_ddeficit_vs_dn_m`, `probe_survival_delta`, `probe_delta_vs_dn`. It is a collapse tripwire, not a selector, and
@@ -298,7 +297,6 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 |---|---|
 | MD catalog | `python scripts/data/build_catalog.py <cfg>` |
 | Continuous spec | `python scripts/data/build_continuous_spec.py -c <cfg>` |
-| Graph spec | `python scripts/data/export_graph_spec.py --inp data/networks/<net>/<net>.inp --obs-map data/networks/<net>/specs/observation_map.json --out data/networks/<net>/specs/graph_spec.json` |
 | Scenario corpus | `python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml` |
 | Sampling labels | `python scripts/data/compute_scenario_baselines.py --config <cfg>` (severity comes with the corpus) |
 | Checks | `python scripts/validation/validate_reward_config.py --config <cfg>`, `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` |

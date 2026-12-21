@@ -51,6 +51,40 @@ _CORE_SEGMENTS = frozenset({"junction_service", "tank_levels", "tank_level_delta
                             "pump_status", "valve_settings", "valve_status", "junction_fire_request"})
 
 
+def build_observation_map(inp_path: str | Path) -> Dict[str, Any]:
+    """The core's observation layout for a model, built from the same device lists the
+    env reads (``observed_ids``), in the order ``_build_observation`` fills it."""
+    import hashlib
+
+    import wntr
+
+    from wds.envs.epanet_scenario import observed_ids
+    from wds.paths import ROOT
+
+    ids = observed_ids(wntr.network.WaterNetworkModel(str(ROOT / inp_path)))
+    layout = [("junction_service", ids["junctions"], "pressure, m"),
+              ("tank_levels", ids["tanks"], "m"),
+              ("tank_level_deltas", ids["tanks"], "m per control interval"),
+              ("time_features", ["sin", "cos"], "hour of day"),
+              ("pump_speeds", ids["pumps"], "relative speed"),
+              ("pump_status", ids["pumps"], "binary"),
+              ("valve_settings", ids["prvs"], "PRV setpoint, normalised"),
+              ("valve_status", ids["prvs"], "binary"),
+              ("junction_fire_request", ids["junctions"], "L/s")]
+    feats, segs = [], []
+    for name, names, units in layout:
+        start = len(feats)
+        feats += [{"index": start + i, "name": f"{name}/{x}", "meta": {"segment": name, "units": units}}
+                  for i, x in enumerate(names)]
+        segs.append({"name": name, "start": start, "length": len(names),
+                     "meta": {} if name == "time_features" else {"ids": list(names)}})
+    out = {"obs_dim": len(feats), "features": feats, "segments": segs,
+           "id_lists": {"junction_ids": ids["junctions"], "ordering": "inp_order"}}
+    out["contract_hash"] = "sha256:" + hashlib.sha256(json.dumps(
+        {"obs_dim": out["obs_dim"], "names": [f["name"] for f in feats]}, sort_keys=True).encode()).hexdigest()
+    return out
+
+
 class WDSEnv(gym.Env):
     """Multi-discrete actuator control of a water network under wildfire stress."""
 
@@ -291,8 +325,8 @@ def validate_observation_contract(core, observation_map: Dict[str, Any]) -> None
             "observation map does not describe the loaded network model -- "
             f"{detail}. The fill sites truncate with min(length, actual), so this "
             "would load SILENTLY and the policy would read wrong columns. "
-            "Rebuild the spec directory for this model "
-            "or point env.spec_dir at the matching specs.")
+            "The map was built for another model: a run trained before the model "
+            "changed cannot be evaluated on it.")
 
 # =============================================================================
 # Construction from a training / evaluation config
@@ -308,28 +342,26 @@ def make_env(
     """Build a :class:`WDSEnv` from a full training/eval config dict.
 
     Reads ``cfg["env"]`` (or ``cfg["evaluation"]["env"]`` when present) for the
-    simulator parameters, ``cfg["env"]["spec_dir"]`` for the observation and
-    action contracts, and ``cfg["masking"]["rate_limits"]`` for the masker.
+    simulator parameters (the observation map is built from its ``inp_path``
+    unless given), ``cfg["env"]["spec_dir"]`` for the action catalog, and
+    ``cfg["masking"]["rate_limits"]`` for the masker.
     Picklable by construction (module-level function + plain dicts), so
     ``functools.partial(make_env, cfg)`` is a valid :class:`VectorEnv` factory.
     """
     import inspect
 
-    from wds.paths import resolve_spec_dir
-
     env_cfg = dict(cfg.get("evaluation", {}).get("env") or cfg.get("env", {}))
-    spec_dir = resolve_spec_dir(cfg)
 
     if observation_map is None:
-        observation_map = json.loads((spec_dir / "observation_map.json").read_text(encoding="utf-8"))
+        observation_map = build_observation_map(env_cfg["inp_path"])
     # Any segment the core does not fill would be a silent constant-0.0 column.
     extra = sorted({(f.get("meta") or {}).get("segment", "") for f in observation_map.get("features", [])}
                    - _CORE_SEGMENTS)
     if extra or cfg.get("action_abstraction") is not None:
         raise ValueError(
             f"observation map declares segments the simulator core does not fill ({extra}) or the config sets "
-            "action_abstraction; the multi-discrete env supports neither. Use the canonical specs/ map; "
-            "a continuous spec map goes through make_continuous_env, which appends its own features.")
+            "action_abstraction; the multi-discrete env supports neither. A continuous map "
+            "goes through make_continuous_env, which appends its own features.")
     if catalog is None:
         catalog = MultiDiscreteActionCatalog.from_json(str(catalog_path_from_config(cfg)))
 

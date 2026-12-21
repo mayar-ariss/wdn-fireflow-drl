@@ -45,8 +45,8 @@ reads today ([NOTES.md §2](NOTES.md#2-network-model-and-data) has the build ord
   in. Every pump and every PRV in it is an actuator;
 - `scenario_config.yaml` and `configs/<run>.yaml` beside it, copied from `templates/` and
   filled in;
-- `specs/observation_map.json` and `specs/customer_junctions*.json`, written by hand (no
-  script writes them yet);
+- `specs/customer_junctions*.json`, the scored junction set, written by hand (no script
+  writes it yet). The observation map and the GNN graph are built from the `.inp`;
 - `landscape/` (`fetch_landscape.py`) and `scenarios/` (`generate_scenarios.py`);
 - optionally `actuator_spec.yaml`: catalog builds drop a PRV whose `role` contains `isolat`,
   and the animation draws the devices it lists.
@@ -149,8 +149,9 @@ greedily on the eval split, paired scenario by scenario with the do-nothing base
 `wds.envs.env.make_env(cfg)` builds `WDSEnv`, a `gymnasium.Env` around `EpanetControlEnv`
 (`wds/envs/epanet_control.py`), which steps the EPANET toolkit through the day. The
 observation holds junction pressures, tank levels and their changes, time features,
-actuator settings and status, and the per-junction fire request, laid out by the spec
-directory's `observation_map.json` and checked against the loaded model at the first reset.
+actuator settings and status, and the per-junction fire request, laid out by a map built
+from the model (`build_observation_map`). A run saves its map, and evaluation checks it
+against the loaded model at the first reset.
 
 `scripts/train_ppo.py` trains either track; the config's `action_space.type` picks it.
 
@@ -205,14 +206,14 @@ scripts/            trainers (train_common.py holds what both share), evaluators
                     provenance.py (fingerprints), runs.py (run cache), common.py
                     (logging, workers, config loading), config loader, EPS helpers
 scripts/data/       scenario generation and severity labels, action catalogs and
-                    specs, graph spec, per-scenario labels
+                    specs, per-scenario labels
 scripts/validation/ reward-config check, solver stress test
 scripts/analysis/   run_health.py: training health and paired eval per run
 figures/            fig1/, anim/, common.py, assets/ (actuator glyphs)
 data/fireflow/      classes_<net>.json demand classes (fig1); not shipped
 data/networks/<net>/   <net>.inp, scenario_config.yaml, optional actuator_spec.yaml; not shipped
     configs/        training configs (env and reward, PPO, network)
-    specs/          observation map, multi-discrete catalog, graph spec, continuous action spec
+    specs/          scored junction sets, multi-discrete catalog, continuous action spec
     landscape/      fire landscape (fetch_landscape.py)
     scenarios/      train/, eval/, stress/
 templates/          the scenario and training configs to copy for a new network

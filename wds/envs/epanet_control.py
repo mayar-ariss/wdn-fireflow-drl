@@ -469,7 +469,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
     def _build_observation(self, pressures: np.ndarray | None = None) -> np.ndarray:
         """Build the full observation vector with all 9 segments, normalized.
 
-        Layout and sizes come from ``observation_map.json``
+        Layout and sizes come from the observation map (``build_observation_map``)
         (``validate_observation_contract`` raises on a mismatch). With J junctions,
         T tanks, P pumps and V PRVs, obs_dim = 2J + 2T + 2P + 2V + 2:
 

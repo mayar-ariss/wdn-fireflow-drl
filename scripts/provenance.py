@@ -69,20 +69,17 @@ def code_mismatch(a: str | None, b: str | None) -> str | None:
     return None
 
 
-def graph_spec_hash(spec_dir: Path | str) -> str | None:
-    """Content hash of the graph a GNN trunk is built from, or None.
+def graph_spec_hash(graph_spec: Dict[str, Any] | None) -> str | None:
+    """Content hash of the graph a GNN trunk is built from, or None (no GNN).
 
     The graph fully determines a GNN model, and a valve resize changes
     ``edge_attr`` with ids and counts unchanged, which no shape check catches.
     """
     import hashlib as _h
 
-    from rl.model_factory import graph_spec_file
-
-    p = graph_spec_file(spec_dir)
-    if not p.exists():
+    if graph_spec is None:
         return None
-    return "sha256:" + _h.sha256(p.read_bytes()).hexdigest()[:16]
+    return "sha256:" + _h.sha256(json.dumps(graph_spec, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def customer_set_hash(env_cfg: Dict[str, Any]) -> str | None:

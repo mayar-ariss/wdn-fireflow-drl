@@ -54,7 +54,6 @@ masking:
 
 action_space:
   type: "<required: multi_discrete or continuous>"  # scripts/train_ppo.py
-  spec_dir: null  # scripts/train_ppo.py; when set, replaces env.spec_dir (continuous: data/networks/<network>/specs/continuous); per network
   catalog_path: null  # wds/envs/env.py; null = <spec_dir>/multi_discrete/action_catalog_md.json; per network
   continuous_spec: "<required for continuous: data/networks/<network>/specs/continuous/action_spec_cont.json>"  # wds/envs/continuous.py; per network; unused by multi_discrete
   deadband: 0.0  # wds/envs/continuous.py; scripts/provenance.py; continuous only
@@ -122,8 +121,6 @@ network:
   pool: mean  # rl/model_factory.py; mean | sum | max (rl/gnn.py); GNN only
   use_edge_attr: true  # rl/model_factory.py; GNN only
   residual: true  # rl/model_factory.py; alias gnn_skip; GNN only
-  # graph_spec_path: <spec_dir>/graph_spec.json  # rl/model_factory.py; omit: null skips the default and a GNN build raises
-  # obs_map_path: <spec_dir>/observation_map.json  # rl/model_factory.py; omit, same reason
   # Refused unless at these values (rl/model_factory.py): activation: relu, layer_norm: false, use_node_attr: true.
 
 evaluation: {}  # wds/envs/env.py; scripts/eval_baselines.py; optional overrides:

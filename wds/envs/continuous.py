@@ -23,6 +23,8 @@ observation.
 """
 from __future__ import annotations
 
+import hashlib
+
 import json
 from pathlib import Path
 from typing import Any, Dict, List
@@ -399,6 +401,51 @@ def continuous_spec_path(cfg: Dict[str, Any]) -> Path:
 
     p = Path(cfg["action_space"]["continuous_spec"])
     return p if p.is_absolute() else ROOT / p
+
+
+def augment_observation_map(base: dict, spec: "ContinuousActionSpec") -> dict:
+    """Base map + ``actuator_delta`` (K) + ``fire_active`` (1) + the extra features
+    ``tank_state`` (2 x n_tanks), ``fire_phase`` (4), ``prv_regime`` (n_prv),
+    in the exact order :class:`~wds.envs.continuous.ContinuousWDSEnv` appends them."""
+    actuator_ids = list(spec.actuator_ids)
+    prv_ids = [aid for aid, p in zip(spec.actuator_ids, spec.is_pump) if not bool(p)]
+    out = dict(base)
+    feats = list(base.get("features", []))
+    segs = list(base.get("segments", []))
+    cursor = int(base["obs_dim"])
+
+    def _seg(name: str, names: list[str], units: str, meta_extra: dict | None = None):
+        nonlocal cursor
+        for i, nm in enumerate(names):
+            feats.append({"index": cursor + i, "name": nm,
+                          "meta": {"segment": name, "units": units, "synthetic": True}})
+        segs.append({"name": name, "start": cursor, "length": len(names),
+                     "meta": {"synthetic": True, **(meta_extra or {})}})
+        cursor += len(names)
+
+    _seg("actuator_delta", [f"actuator_delta/{aid}" for aid in actuator_ids],
+         "fraction of the actuator's operating span", {"ids": list(actuator_ids)})
+    _seg("fire_active", ["fire_active"], "binary")
+    # every tank_levels feature is named "tank_level"; the ids live in the segment metadata
+    _tseg = next((sg for sg in base.get("segments", []) if sg.get("name") == "tank_levels"), {})
+    tank_ids = [str(t) for t in (_tseg.get("meta") or {}).get("ids") or []]
+    _seg("tank_state", [f"tank_state/usable_frac/{t}" for t in tank_ids]
+         + [f"tank_state/time_to_empty/{t}" for t in tank_ids],
+         "usable fraction [0,1]; projected time-to-empty / horizon [0,1]",
+         {"tank_ids": tank_ids})
+    _seg("fire_phase", ["fire_phase/steps_since_onset", "fire_phase/total_request",
+                        "fire_phase/delta_request", "fire_phase/t_frac"],
+         "steps/horizon; L/s /400; L/s per step /50; t/horizon")
+    _seg("prv_regime", [f"prv_regime/{aid}" for aid in prv_ids],
+         "(setpoint - downstream pressure) / 20 m, clipped to [-1, 1]",
+         {"ids": list(prv_ids)})
+    out["features"] = feats
+    out["segments"] = segs
+    out["obs_dim"] = cursor
+    out["contract_hash"] = "sha256:" + hashlib.sha256(
+        json.dumps({"obs_dim": out["obs_dim"],
+                    "names": [f["name"] for f in feats]}, sort_keys=True).encode()).hexdigest()
+    return out
 
 
 def make_continuous_env(cfg: Dict[str, Any], *, observation_map: Dict[str, Any] | None = None,

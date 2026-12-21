@@ -19,7 +19,7 @@ import numpy as np
 from scripts.common import apply_seed_override, resolve_num_workers
 from scripts.runs import find_completed_run, mark_done, runs_dir_for_config
 from wds.paths import (load_conveyance_labels, network_name_from_config, resolve_labels_path,
-                       resolve_scenario_path, resolve_spec_dir)
+                       resolve_scenario_path)
 from wds.scenarios.library import load_scenarios, load_stamped, scenario_list_hash
 
 logger = logging.getLogger(__name__)
@@ -372,7 +372,8 @@ def save_checkpoint(path: Path, params, opt_state, rng, env_step: int, update_co
 
 
 def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, Any], params,
-                       scenario_hashes: Dict[str, Any], *, action_files: Dict[str, Any],
+                       scenario_hashes: Dict[str, Any], *, graph_spec: Dict[str, Any] | None,
+                       action_files: Dict[str, Any],
                        contracts: Dict[str, Any], dims: Dict[str, Any],
                        action_space: Dict[str, Any]) -> None:
     """The contract copies evaluation rebuilds from, ``config.yaml`` and ``run_spec.json``.
@@ -387,17 +388,15 @@ def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, An
     import jax
     import yaml
 
-    from rl.model_factory import graph_spec_used
     from scripts.provenance import graph_spec_hash, training_provenance
     from wds.envs.env import observation_norm_fingerprint
 
-    spec_dir = resolve_spec_dir(cfg)
-    for name, doc in {"observation_map.json": obs_map, **action_files}.items():
-        (run_dir / name).write_text(json.dumps(doc, indent=2))
     # the graph is part of a GNN model, so it travels with the run (eval rebuilds from this copy)
-    gs = graph_spec_used(cfg.get("network", {}), spec_dir)
-    if gs.exists():
-        (run_dir / "graph_spec.json").write_bytes(gs.read_bytes())
+    files = {"observation_map.json": obs_map, **action_files}
+    if graph_spec is not None:
+        files["graph_spec.json"] = graph_spec
+    for name, doc in files.items():
+        (run_dir / name).write_text(json.dumps(doc, indent=2))
     with open(run_dir / "config.yaml", "w") as f:
         yaml.dump(cfg, f, default_flow_style=False)
 
@@ -413,7 +412,7 @@ def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, An
         "contracts": {
             "obs_contract_hash": obs_map.get("contract_hash", ""),
             **contracts,
-            "graph_spec_hash": graph_spec_hash(spec_dir),
+            "graph_spec_hash": graph_spec_hash(graph_spec),
             # observation conditioning actually applied ("none" when off);
             # an absent stamp is not matching
             "observation_norm_fingerprint": observation_norm_fingerprint(
