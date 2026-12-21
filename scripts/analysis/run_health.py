@@ -9,8 +9,8 @@ UP marks a run that got more exploratory), critic failure
 (``clip_fraction`` median above 0.20, ``approx_kl``, KL-guard stops). A clip
 median above 0.20 is not evidence about the task.
 
-Select checkpoints on the paired evaluation, printed under each run when
-``eval_md_eval.json`` exists. The curve is ``episode_return_mean``;
+Select checkpoints on the ``val`` split, never on ``eval``, whose paired result
+(printed under each run when ``eval_md_eval.json`` exists) is the one reported. The curve is ``episode_return_mean``;
 ``return_mean`` is discounted.
 
 Usage:
@@ -47,7 +47,7 @@ def load_runs(run_glob: str, min_steps: int):
 
 
 def paired_eval(run_dir: Path) -> dict | None:
-    """The eval-set paired delta vs do-nothing; a stress, train or mid-run
+    """The eval-set paired delta vs do-nothing; a val, stress, train or mid-run
     checkpoint eval answers a different question."""
     ev = run_dir / "eval_md_eval.json"
     if not ev.exists():
@@ -156,7 +156,7 @@ def main(argv=None) -> int:
           f"points from their peak.")
     if decayed:
         print("A fixed step budget is the wrong stopping rule here — select "
-              "checkpoints by eval sweep, not by the curve.")
+              "checkpoints on the val split, not by the curve.")
     if args.json:
         Path(args.json).write_text(json.dumps(recs, indent=1, default=float), encoding="utf-8")
         print(f"wrote {args.json}")

@@ -461,7 +461,7 @@ $('play').onclick = () => { if (playing) return stop(); if (!st.sel) return; if 
 
 const seen = new Set(CLS);
 $('ground').innerHTML = '<li><b>Ground</b></li>' + G.class_names.map((n, i) => seen.has(i) ? `<li><span class="sw" style="background:var(--g${i})"></span>${esc(n)}</li>` : '').join('');
-const hm = /^#(train|eval|stress)-(\d+)$/.exec(location.hash);
+const hm = /^#(train|val|eval|stress)-(\d+)$/.exec(location.hash);
 if (hm && SPLITS[hm[1]]) st.split = hm[1];
 refresh();
 if (hm) { const r = SPLITS[st.split].find(r => r.id === `${hm[1]}_${hm[2]}`); if (r && F.includes(r)) select(r); }

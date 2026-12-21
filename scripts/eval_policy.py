@@ -373,7 +373,8 @@ def main(argv=None) -> None:
     # Default 0 = all scenarios: a prefix has a different tier mix than the
     # full-set bar and can reverse sign.
     parser.add_argument("--n-episodes", type=int, default=0, help="Episodes to evaluate (0 = all scenarios, the default).")
-    parser.add_argument("--scenario-set", default="eval", choices=["eval", "stress", "train"])
+    parser.add_argument("--scenario-set", default="eval", choices=["val", "eval", "stress", "train"],
+                        help="Choose checkpoints on val; report eval (the default).")
     parser.add_argument("--baseline", default="",
                         help="do-nothing baseline_results_md_full.json for the PAIRED comparison. "
                              "Default runs/<net>/baselines_md/...; pass a bar measured under this "

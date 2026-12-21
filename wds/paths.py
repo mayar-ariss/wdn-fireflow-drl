@@ -54,7 +54,7 @@ def resolve_scenario_path(cfg: Dict[str, Any], split: str,
 
     Args:
         cfg: Full training/eval config dict.
-        split: ``train``, ``eval`` or ``stress``.
+        split: ``train``, ``val``, ``eval`` or ``stress``.
         filename: Leaf file name, or None for the directory.
 
     Returns:

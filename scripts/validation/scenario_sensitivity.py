@@ -77,7 +77,7 @@ def _override(name: str, base: dict) -> dict:
 def _run(name: str, base: dict, out: Path, n: int, workers: int, config: str) -> str:
     cfg = copy.deepcopy(base)
     ov = _override(name, base)
-    cfg["generation"].update(n_train=0, n_eval=0, n_stress=n, stress_overrides={"chain": ov} if ov else {})
+    cfg["generation"].update(n_train=0, n_val=0, n_eval=0, n_stress=n, stress_overrides={"chain": ov} if ov else {})
     (out / f"{name}.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
     py = sys.executable
     with open(out / f"{name}.log", "w") as log:

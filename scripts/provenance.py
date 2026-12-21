@@ -152,7 +152,7 @@ def training_provenance(cfg: Dict[str, Any],
         "design_fingerprint": design_fingerprint(env),
         "inp_path": str(env.get("inp_path", "") or ""),
     }
-    for split in ("train", "eval", "stress"):
+    for split in ("train", "val", "eval", "stress"):
         try:
             out[f"{split}_scenarios_path"] = str(resolve_scenario_path(cfg, split, filename=None))
         except Exception:                                       # noqa: BLE001
@@ -185,7 +185,7 @@ def provenance_drift(recorded: Dict[str, Any] | None,
         msgs.append("design fingerprint absent from run_spec; the design these "
                     "weights were trained on is UNVERIFIED")
 
-    for split in ("train", "eval", "stress"):
+    for split in ("train", "val", "eval", "stress"):
         # `*_corpus_hash`, not `*_scenarios_hash`: on the train split the
         # latter hashes the oversampled slot list, not the corpus.
         k = f"{split}_corpus_hash"

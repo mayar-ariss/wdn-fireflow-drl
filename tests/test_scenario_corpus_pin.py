@@ -23,7 +23,7 @@ def _cfg(net: str) -> dict:
     return {"env": {"inp_path": f"data/networks/{net}/{net}.inp"}}
 
 
-@pytest.mark.parametrize("split", ("train", "eval", "stress"))
+@pytest.mark.parametrize("split", ("train", "val", "eval", "stress"))
 def test_default_corpus_follows_the_configs_network(split):
     """With no scenarios block at all, the corpus is the config's OWN network."""
     net = "net_a"
@@ -87,7 +87,7 @@ def test_every_run_config_resolves_to_its_own_corpus(cfg_path):
     cfg = load_config(str(cfg_path))
     parts = cfg_path.as_posix().split("/networks/")[-1].split("/")
     net = parts[0]
-    for split in ("train", "eval"):
+    for split in ("train", "val", "eval"):
         p = resolve_scenario_path(cfg, split)          # raises on a mismatch
         assert f"/networks/{net}/" in p.as_posix(), (cfg_path, split, p)
 

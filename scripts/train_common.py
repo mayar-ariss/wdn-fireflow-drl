@@ -184,10 +184,10 @@ def build_optimizer(cfg: Dict[str, Any], ppo_cfg) -> Tuple[Any, int]:
 
 
 def load_scenario_split(cfg: Dict[str, Any], split: str) -> Tuple[list, Path]:
-    """Scenarios for ``train`` / ``eval`` / ``stress``.
+    """Scenarios for ``train`` / ``val`` / ``eval`` / ``stress``.
 
     A missing train corpus raises ``FileNotFoundError`` (training on it would
-    run fire-free days); a missing eval or stress split is an empty list and a
+    run fire-free days); any other missing split is an empty list and a
     warning. Takes the whole config: the corpus is pinned to the network of
     ``env.inp_path`` (see ``wds.paths.resolve_scenario_path``), so a missing
     ``scenarios`` block cannot fall back to another network's fires.
@@ -262,7 +262,7 @@ def scenario_hashes_for(cfg: Dict[str, Any], train_scenarios: list,
     # `train_scenarios_hash` covers the oversampled slot list; `*_corpus_hash` covers
     # each split as it sits on disk and is the one to compare for drift.
     scenario_hashes = {}
-    for split in ("train", "eval", "stress"):
+    for split in ("train", "val", "eval", "stress"):
         raw = raw_train_scenarios if split == "train" else load_scenario_split(cfg, split)[0]
         specs = train_scenarios if split == "train" else raw
         if specs:

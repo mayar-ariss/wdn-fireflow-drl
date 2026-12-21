@@ -58,6 +58,7 @@ action_space:
 
 scenarios:
   train_path: null  # wds/paths.py; null = data/networks/<network>/scenarios/train/scenarios.jsonl (wds/paths.py); per network
+  val_path: null  # wds/paths.py; null = .../scenarios/val/scenarios.jsonl; per network
   eval_path: null  # wds/paths.py; null = .../scenarios/eval/scenarios.jsonl; per network
   stress_path: null  # wds/paths.py; null = .../scenarios/stress/scenarios.jsonl; per network
   sampling: null  # scripts/train_common.py; null = corpus as is. A mapping turns sampling on:

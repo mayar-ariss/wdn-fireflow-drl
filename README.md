@@ -18,7 +18,7 @@ flowchart LR
     subgraph P1["Data"]
         direction TB
         s1["<b>Network model</b><br/>pumps, PRVs<br/>demand"]
-        s2["<b>Wildfire scenarios</b><br/>train<br/>eval<br/>stress"]
+        s2["<b>Wildfire scenarios</b><br/>train<br/>val<br/>eval<br/>stress"]
         s1 --> s2
     end
     subgraph P2["Learning"]
@@ -84,7 +84,8 @@ an impact chain (`wds/fire/`, `docs/fire_impact_chain.md`):
   draw, and a step the profile doesn't list has no fire, even though every burst carries
   `t_end_step: 288`. The env applies `fire.impacts` (leaks, pump outages) every step.
 
-`data/networks/<net>/scenarios/{train,eval,stress}/` holds the scenarios. The stress split
+`data/networks/<net>/scenarios/{train,val,eval,stress}/` holds the scenarios. Checkpoints are
+chosen on val, and eval gives the reported result. The stress split
 is a worse fire day than any in training (top danger class, 12-16 m/s wind, 8-16 h of
 growth). [NOTES.md §3](NOTES.md#3-fire-scenarios) lists the files in each split and the
 corpus checks, and `docs/fire_impact_chain.md` brackets each assumption's effect on the
@@ -140,8 +141,9 @@ demand and returns the next state and the reward. An episode ends after `horizon
 a consumer junction loses pressure (collapse, charged an absorbing penalty for every
 remaining step); a solver failure ends it as a truncation, valued by the critic. In the
 **learning loop**, twelve days run in parallel, and every 512 steps their transitions feed
-one PPO update whose new weights act from the next step on. Checkpoints are evaluated
-greedily on the eval split, paired scenario by scenario with the do-nothing baseline.
+one PPO update whose new weights act from the next step on. Checkpoints are
+compared greedily on the val split, and the chosen one is reported on the eval split, each paired
+scenario by scenario with the do-nothing baseline.
 
 `wds.envs.env.make_env(cfg)` builds `WDSEnv`, a `gymnasium.Env` around `EpanetControlEnv`
 (`wds/envs/epanet_control.py`), which steps the EPANET toolkit through the day. The
@@ -207,7 +209,7 @@ data/networks/<net>/   <net>.inp, scenario_config.yaml, optional actuator_spec.y
     configs/        training configs (env and reward, PPO, network)
     specs/          scored junction sets, multi-discrete catalog
     landscape/      fire landscape (fetch_landscape.py)
-    scenarios/      train/, eval/, stress/
+    scenarios/      train/, val/, eval/, stress/
 templates/          the scenario and training configs to copy for a new network
 docs/, references/  the fire scenario model (fire_impact_chain.md); reference papers
 tests/              pytest suite

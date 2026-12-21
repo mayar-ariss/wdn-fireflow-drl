@@ -87,7 +87,7 @@ Data lives under `data/` (the repo ships no network); the trainer writes to `run
 - The env divides injected fire by the demand pattern (floored at 0.05) and the demand multiplier, so EPANET applies
   the absolute flow. Scenario ids repeat across corpora; only content
   hashes tell corpora apart.
-- Corpus `data/networks/<net>/scenarios/{train,eval,stress}/`: split seed offsets 0 / 10000 / 20000, `episode.horizon_steps`
+- Corpus `data/networks/<net>/scenarios/{train,val,eval,stress}/`: split seed offsets 0 / 30000 / 10000 / 20000, `episode.horizon_steps`
   steps of `episode.dt_minutes`, from `python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml`. The bytes
   do not depend on the worker count, or on the x86 machine: the generator keeps numpy and OpenBLAS off AVX-512, whose
   rounding can move a fire's burned area. The stress split replaces `fire` keys through `generation.stress_overrides` (top danger class,
@@ -193,7 +193,10 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   (`graph_spec.edges.actuator_ends`). The graph is built from the model in SI units (`wds.graph_spec`); the trainer
   saves it as `graph_spec.json` in the run dir and stamps `graph_spec_hash`; `eval_policy.py` rebuilds the GNN from
   that copy. An edge index outside the node set raises.
-- The training curve mis-ranks checkpoints: select on the paired evaluation over a checkpoint shortlist, and read
+- The training curve mis-ranks checkpoints: select on the paired evaluation of the `val` split over a checkpoint
+  shortlist, never on `eval`: the best of several noisy scores is biased high, so `eval` is run once, on the chosen
+  checkpoint. `val` needs its own bar (`eval_baselines.py --scenarios-path .../scenarios/val/scenarios.jsonl
+  --output-dir runs/<net>/baselines_val`), passed as `--baseline`. Read
   `episode_return_mean` (undiscounted), never `return_mean` (discounted).
 - `--seed` passes through `apply_seed_override` before hashing: it sets `seed` and `collection.scenario_seed` (replacing
   a pinned value, logged) and suffixes the run name `_s<seed>`.
@@ -217,7 +220,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   `--baseline <dir>/baseline_results_md_full.json` explicitly. Measure the bar under the policy's own
   config.
 - `eval_policy.py --run-dir runs/<net>/<run> --baseline <bar>` replays the run's `run_spec.json` config on every
-  scenario (`--scenario-set eval|stress|train`); `--checkpoint step_<N>.pkl` resolves bare names under the run dir and
+  scenario (`--scenario-set val|eval|stress|train`); `--checkpoint step_<N>.pkl` resolves bare names under the run dir and
   writes `eval_md_<set>_<N>.json`.
 - `paired_vs_do_nothing` compares `reward_fingerprint` (`<keyset>:<payload>`: a keyset difference means not comparable,
   a payload difference a different reward; the scored junction set enters by content), `design_fingerprint`

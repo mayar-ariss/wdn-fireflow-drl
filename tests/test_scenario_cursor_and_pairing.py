@@ -191,11 +191,12 @@ def test_eval_defaults_to_every_scenario(eval_mod, tmp_path, monkeypatch) -> Non
     (tmp_path / "run_spec.json").write_text("{}", encoding="utf-8")
     keys = []
     monkeypatch.setattr(eval_mod, "should_skip", lambda out, key, label="": keys.append(key) or True)
-    for extra in ([], ["--n-episodes", "0"], ["--n-episodes", "5"], ["--scenario-set", "stress"]):
+    for extra in ([], ["--n-episodes", "0"], ["--n-episodes", "5"], ["--scenario-set", "stress"],
+                  ["--scenario-set", "val"]):
         eval_mod.main(["--run-dir", str(tmp_path), *extra])
     assert keys[0] == keys[1]
     # the eval PARAMETERS must be in the cache key, or a corrective re-run is a no-op
-    assert len(set(keys)) == 3
+    assert len(set(keys)) == 4
 
 
 # The two failure rules a stored bar can carry: the legacy -20 m pressure

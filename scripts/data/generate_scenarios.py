@@ -56,8 +56,9 @@ import yaml
 from wds.scenarios.library import load_scenarios, scenario_list_hash
 from wds.scenarios.scenario_spec import ScenarioSpec, canonical_json
 
-#: split -> seed offset; ids and seeds of a split never depend on the others' sizes
-SPLIT_SEED_OFFSET = {"train": 0, "eval": 10000, "stress": 20000}
+#: split -> seed offset; ids and seeds of a split never depend on the others' sizes.
+#: Checkpoints are chosen on ``val``, so ``eval`` stays unseen until the reported result.
+SPLIT_SEED_OFFSET = {"train": 0, "val": 30000, "eval": 10000, "stress": 20000}
 
 
 def main() -> None:

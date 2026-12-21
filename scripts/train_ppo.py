@@ -13,7 +13,8 @@ Standard on-policy loop over a subprocess :class:`VectorEnv`::
         GAE -> n_epochs x minibatch PPO updates -> metrics.jsonl -> checkpoint
 
 The training curve mis-ranks checkpoints, so never select on
-``episode_return_mean``. Select on the paired evaluation (``eval_policy.py``).
+``episode_return_mean``. Select on the paired evaluation of the ``val``
+split (``eval_policy.py --scenario-set val``); ``eval`` is for the reported result.
 
 Usage::
 
