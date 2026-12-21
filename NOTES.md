@@ -236,8 +236,9 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   `band_full_both_survive`. Under the hinge objective these are the headline; the return delta is secondary.
   Survival comes from `termination_reason` (`horizon`), never from episode length; a solver failure counts as
   neither. Survival and band differences need very different n: a sample that settles one may not settle the other.
-- Report every sign test with W/L/T, tie fraction and explicit direction under both conventions; the primary is ties as
-  losses. A two-sided binomial p is direction-blind. Put the median beside every mean (a positive mean with a losing
+- Report every sign test with W/L/T, tie fraction and explicit direction. Ties are left out of the test: the best
+  policy ties on every day do-nothing already keeps in band (161 of 300 eval days on the old network), so counting
+  ties as losses calls a policy that never loses worse. A two-sided binomial p is direction-blind. Put the median beside every mean (a positive mean with a losing
   sign test is tail-carried), and per-tier and the do-nothing-outcome strata (`by_do_nothing_outcome`: clean / deficit /
   collapse) beside aggregates.
 - Never difference two summaries over shared units (scenarios, seeds): join on the unit and difference per unit. Watch

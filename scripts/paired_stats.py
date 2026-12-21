@@ -49,8 +49,7 @@ def sign_test_p(wins: int, n: int) -> float:
 
     Used because the deltas are heavy-tailed: one collapse or a few rescues can
     carry a mean whose CI spans zero. `math.comb` avoids a scipy dependency.
-    Ties count as losses when the caller includes them in `n`, which is
-    conservative.
+    `n` is wins + losses: a tie carries no direction.
     """
     if n <= 0:
         return float("nan")
@@ -59,10 +58,11 @@ def sign_test_p(wins: int, n: int) -> float:
 
 
 def paired_delta_stats(vals) -> Dict[str, Any] | None:
-    """Mean/CI/median plus both sign-test conventions, with direction.
+    """Mean/CI/median plus the exact sign test over the non-tied pairs, with direction.
 
-    Ties-as-losses answers "on a random scenario, does it win?"; ties-excluded
-    answers "given that it deviated, was it better?". Ties-as-losses is primary.
+    Ties are left out because the best policy ties on every day do-nothing already
+    keeps in band: counted as losses, they call a policy that never loses worse.
+    ``win_rate`` is over all pairs; read it beside ``tie_fraction``.
     """
     v = np.asarray(vals, dtype=np.float64)
     if v.size == 0:
@@ -71,18 +71,14 @@ def paired_delta_stats(vals) -> Dict[str, Any] | None:
     wins = int((v > 0).sum())
     losses = int((v < 0).sum())
     ties = int(v.size) - wins - losses
-    p_uncond = sign_test_p(wins, int(v.size))
-    p_cond = sign_test_p(wins, wins + losses) if wins + losses else float("nan")
     return {"n_paired": int(v.size), "delta_mean": mean,
             "delta_ci_low": lo, "delta_ci_high": hi,
             "delta_median": float(np.median(v)),
             "win_rate": float(wins / v.size),
             "wins": wins, "losses": losses, "ties": ties,
             "tie_fraction": float(ties / v.size),
-            "sign_test_p": p_uncond,
-            "sign_test_direction": ("for" if wins > v.size - wins else "against"),
-            "sign_test_p_ties_excluded": p_cond,
-            "sign_test_direction_ties_excluded": ("for" if wins > losses else "against")}
+            "sign_test_p": sign_test_p(wins, wins + losses),
+            "sign_test_direction": "for" if wins > losses else ("against" if losses > wins else "tie")}
 
 
 def survived(row: Dict[str, Any], horizon: int | None = None) -> bool | None:

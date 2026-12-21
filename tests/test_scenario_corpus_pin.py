@@ -112,29 +112,28 @@ def test_design_fingerprint_reports_unverifiable_rather_than_failing():
 # =========================================================================
 
 def test_sign_test_reports_counts_ties_and_direction():
-    """A bare two-sided binomial p cannot be read; the block must be self-describing.
-
-    Uses 126 wins / 65 losses / 109 ties, a shape where the two tie conventions
-    are BOTH significant at 1 % and point in OPPOSITE directions. Both
-    statements are true and they answer different questions: given the policy
-    deviated, was it better (yes), and on a scenario drawn at random, does it
-    win (no).
-    """
+    """A bare two-sided binomial p cannot be read; the block must be self-describing."""
     from scripts.paired_stats import paired_delta_stats, sign_test_p
 
     wins, losses, ties = 126, 65, 109
-    n = wins + losses + ties
-    p_uncond = sign_test_p(wins, n)                 # ties counted as losses
-    p_cond = sign_test_p(wins, wins + losses)       # ties excluded
-
-    # the exhibit: same data, both significant, opposite directions (126 of 300; 126 vs 65)
-    assert p_uncond < 0.01 and p_cond < 0.01
-
-    # and the reporting block must expose enough to tell them apart; its use as
-    # `paired_vs_do_nothing`'s `clean` block is checked in test_scenario_cursor_and_pairing.py
     stats = paired_delta_stats([1.0] * wins + [-1.0] * losses + [0.0] * ties)
     assert (stats["wins"], stats["losses"], stats["ties"]) == (wins, losses, ties)
-    assert stats["tie_fraction"] == pytest.approx(ties / n)
-    assert stats["sign_test_direction"] == "against"
-    assert stats["sign_test_direction_ties_excluded"] == "for"
-    assert stats["sign_test_p"] == p_uncond and stats["sign_test_p_ties_excluded"] == p_cond
+    assert stats["tie_fraction"] == pytest.approx(ties / 300)
+    assert stats["win_rate"] == pytest.approx(wins / 300)       # over all days, ties included
+    assert stats["sign_test_direction"] == "for"
+    assert stats["sign_test_p"] == sign_test_p(wins, wins + losses) < 0.01
+
+
+def test_a_policy_that_never_loses_is_not_called_worse():
+    """Do-nothing keeps most days in band, where the best policy can only tie."""
+    from scripts.analysis.run_health import verdict
+    from scripts.paired_stats import paired_delta_stats
+
+    stats = paired_delta_stats([10.0] * 30 + [0.0] * 270)
+    assert stats["sign_test_direction"] == "for" and stats["sign_test_p"] < 0.01
+    assert verdict(stats) == "CROSSED (mean and sign test agree)"
+    # nothing but ties: no direction and no p-value
+    flat = paired_delta_stats([0.0] * 10)
+    assert flat["sign_test_direction"] == "tie" and flat["sign_test_p"] != flat["sign_test_p"]
+    # a mean carried by a few big days is still called out
+    assert "sign test is AGAINST" in verdict(paired_delta_stats([100.0] * 20 + [-0.1] * 60))

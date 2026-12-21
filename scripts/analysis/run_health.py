@@ -84,9 +84,9 @@ def summarise(run_dir, rows):
 
 def verdict(e: dict) -> str:
     """The mean alone can call a tail-carried result a crossing; name which statistics agree."""
-    win, p = e.get("win_rate") or 0.0, e.get("sign_test_p")
-    robust_for = win > 0.5 and p is not None and p < 0.05
-    robust_against = win < 0.5 and p is not None and p < 0.05
+    side, p = e.get("sign_test_direction"), e.get("sign_test_p")
+    robust_for = side == "for" and p is not None and p < 0.05
+    robust_against = side == "against" and p is not None and p < 0.05
     if e["delta_ci_low"] > 0:
         return ("CROSSED (mean and sign test agree)" if robust_for
                 else "crossed on the MEAN only, TAIL-CARRIED"
@@ -108,7 +108,7 @@ def print_table(recs):
             p = e.get("sign_test_p")
             print(f"{'':34s} EVAL n={e['n_paired']}  delta {e['delta_mean']:+.2f} "
                   f"[{e['delta_ci_low']:+.2f}, {e['delta_ci_high']:+.2f}]  "
-                  f"med {e['delta_median']:+.2f}  win {e.get('win_rate') or 0.0:.0%}  "
+                  f"med {e['delta_median']:+.2f}  W/L/T {e.get('wins')}/{e.get('losses')}/{e.get('ties')}  "
                   f"p={'n/a' if p is None else format(p, '.2g')}  -> {verdict(e)}")
 
 
