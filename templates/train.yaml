@@ -113,10 +113,6 @@ network:
   residual: true  # rl/model_factory.py; alias gnn_skip; GNN only
   # Refused unless at these values (rl/model_factory.py): activation: relu, layer_norm: false, use_node_attr: true.
 
-evaluation: {}  # wds/envs/env.py; scripts/eval_baselines.py; optional overrides:
-  # env: {...}  # replaces the whole env block in make_env, in training too; spec_dir and inp_path still come from env
-  # action_space: {...}  # scripts/eval_baselines.py, reward fingerprint only
-
 # Other top-level keys the code reads:
 # inp_path: fallback for env.inp_path in the network name only (wds/paths.py)
 # scenario_sampling: copied over scenarios.sampling (scripts/train_ppo.py; wds/paths.py)

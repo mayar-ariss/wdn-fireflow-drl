@@ -267,7 +267,7 @@ def main(argv=None) -> int:
         return 1
     print(f"Loaded {len(scenarios)} scenarios")
 
-    env_cfg = config.get("evaluation", {}).get("env", config.get("env", {}))
+    env_cfg = config["env"]
     n_eps = len(scenarios) if args.episodes <= 0 else min(args.episodes, len(scenarios))
     results: Dict[str, Any] = {
         "config_path": str(config_path),

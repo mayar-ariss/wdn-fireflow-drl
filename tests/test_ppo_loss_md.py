@@ -137,12 +137,19 @@ class TestUnknownKeysRefused:
         ({"masking": {"rate_limits": {"valve_max": 2.6}}}, "masking.rate_limits.valve_max"),
         ({"scenarios": {"sampling": {"oversampling": 2}}}, "scenarios.sampling.oversampling"),
         ({"network": {"n_heads": 4}}, "network.n_heads"),
+        ({"evaluation": {"env": {"reward_scale": 1.0}}}, "evaluation"),   # it replaced the training env too
     ])
     def test_a_key_nothing_reads_is_refused(self, cfg, name):
         from scripts.train_common import check_config_keys
 
         with pytest.raises(ValueError, match=re.escape(f"'{name}'")):
             check_config_keys(cfg)
+
+    def test_every_env_refuses_a_second_env_block(self):
+        from wds.envs.env import make_env
+
+        with pytest.raises(ValueError, match="evaluation.env"):
+            make_env({"env": {}, "evaluation": {"env": {"reward_scale": 1.0}}})
 
     def test_the_template_names_only_known_keys(self):
         from scripts import ROOT

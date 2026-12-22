@@ -341,7 +341,7 @@ def make_env(
 ) -> WDSEnv:
     """Build a :class:`WDSEnv` from a full training/eval config dict.
 
-    Reads ``cfg["env"]`` (or ``cfg["evaluation"]["env"]`` when present) for the
+    Reads ``cfg["env"]`` for the
     simulator parameters (the observation map is built from its ``inp_path``
     unless given), ``cfg["env"]["spec_dir"]`` for the action catalog, and
     ``cfg["masking"]["rate_limits"]`` for the masker.
@@ -350,7 +350,10 @@ def make_env(
     """
     import inspect
 
-    env_cfg = dict(cfg.get("evaluation", {}).get("env") or cfg.get("env", {}))
+    env_cfg = dict(cfg.get("env", {}))
+    if (cfg.get("evaluation") or {}).get("env"):
+        # removed because it replaced the training env too, past the checks on `env`
+        raise ValueError("evaluation.env is not supported; put its settings under env")
 
     if observation_map is None:
         observation_map = build_observation_map(env_cfg["inp_path"])

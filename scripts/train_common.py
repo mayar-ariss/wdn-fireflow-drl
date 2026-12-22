@@ -135,7 +135,7 @@ def check_config_keys(cfg: Dict[str, Any]) -> None:
     sampling = {"labels_path", "tier_exclude", "oversample", "oversample_weight", "exclude_conveyance_limited"}
     known = {
         "": {"seed", "inp_path", "run", "env", "masking", "action_space", "scenarios", "scenario_sampling",
-             "collection", "checkpoint", "ppo", "learner", "network", "evaluation"},
+             "collection", "checkpoint", "ppo", "learner", "network"},
         "run": {"name", "output_dir"},
         "masking": {"rate_limits"},
         "masking.rate_limits": {f.name for f in fields(MultiDiscreteRateLimitConfig)},
