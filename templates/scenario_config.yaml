@@ -1,7 +1,7 @@
 # Scenario config template. Copy to data/networks/<net>/scenario_config.yaml and fill it in.
 # Read by scripts/data/generate_scenarios.py (and wds/fire/chain.py), scripts/data/fetch_landscape.py
-# and scripts/validation/scenario_sensitivity.py. docs/fire_impact_chain.md gives the source of
-# each value. "<required: ...>" must be filled; "per network" values were set for a network that is
+# and scripts/validation/scenario_sensitivity.py.
+# "<required: ...>" must be filled; "per network" values were set for a network that is
 # no longer used and must be checked for the new one.
 
 inp_path: "<required: data/networks/<net>/<net>.inp, repo-relative>"

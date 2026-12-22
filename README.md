@@ -65,7 +65,7 @@ The demand is fixed data: base demands and their patterns, written into
 
 `scripts/data/generate_scenarios.py` reads `data/networks/<net>/scenario_config.yaml`,
 where every parameter is marked SOURCED or ASSUMPTION. Each scenario is one fire through
-an impact chain (`wds/fire/`, `docs/fire_impact_chain.md`):
+an impact chain (`wds/fire/`):
 
 - hazard: Behave surface spread (Rothermel, Scott & Burgan fuels) by minimum travel time
   over the real ground, crops and buildings, under the hourly wind of a real day from a
@@ -88,8 +88,8 @@ an impact chain (`wds/fire/`, `docs/fire_impact_chain.md`):
 chosen on val, and eval gives the reported result. The stress split
 is a worse fire day than any in training (top danger class, 12-16 m/s wind, 8-16 h of
 growth). [NOTES.md §3](NOTES.md#3-fire-scenarios) lists the files in each split and the
-corpus checks, and `docs/fire_impact_chain.md` brackets each assumption's effect on the
-collapse rate.
+corpus checks. `scripts/validation/scenario_sensitivity.py` measures each assumption's effect
+on the collapse rate.
 
 ## RL framework
 
@@ -211,7 +211,7 @@ data/networks/<net>/   <net>.inp, scenario_config.yaml, optional actuator_spec.y
     landscape/      fire landscape (fetch_landscape.py)
     scenarios/      train/, val/, eval/, stress/
 templates/          the scenario and training configs to copy for a new network
-docs/, references/  the fire scenario model (fire_impact_chain.md); reference papers
+references/         reference papers
 tests/              pytest suite
 ```
 

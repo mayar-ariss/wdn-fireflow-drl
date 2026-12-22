@@ -59,7 +59,7 @@ Data lives under `data/` (the repo ships no network); the trainer writes to `run
 
 ## 3. Fire scenarios
 
-- One fire model, the impact chain (`wds/fire/chain.py`, `docs/fire_impact_chain.md`); the circular front and its
+- One fire model, the impact chain (`wds/fire/chain.py`); the circular front and its
   corpus were removed on 2026-12-07 (in git history before that). Parameters live in `fire.chain`, each marked SOURCED
   or ASSUMPTION in `data/networks/<net>/scenario_config.yaml`, the only copy.
 - Hazard: minimum travel time on 40 m pixels (`cell_m`; `wds/fire/landscape.py`), each the most common fuel of its 10 m
@@ -92,7 +92,7 @@ Data lives under `data/` (the repo ships no network); the trainer writes to `run
   do not depend on the worker count, or on the x86 machine: the generator keeps numpy and OpenBLAS off AVX-512, whose
   rounding can move a fire's burned area. The stress split replaces `fire` keys through `generation.stress_overrides` (top danger class,
   12-16 m/s wind, 8-16 h of growth; damage and response stay at their training values). One-at-a-time sensitivity:
-  `scripts/validation/scenario_sensitivity.py`, `docs/fire_impact_chain.md`.
+  `scripts/validation/scenario_sensitivity.py`.
 - Each split also holds `scenarios.jsonl` and `fire_manifest.csv` (one row per scenario: fire and impact summary).
 - `generate_scenarios.py` writes `scenario_severity.json` per split, stamped with the split's `corpus_hash`, and
   `corpus.json` (config hash, library versions, split hashes); readers refuse a severity or `scenario_labels.json` of

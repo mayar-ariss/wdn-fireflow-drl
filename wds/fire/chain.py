@@ -1,6 +1,6 @@
 """Wildfire impact chain: hazard -> exposure -> damage -> response.
 
-Model described in ``docs/fire_impact_chain.md``; parameters in ``fire.chain``.
+Parameters in ``fire.chain`` of ``scenario_config.yaml``.
 
 HAZARD    Minimum travel time on pixels of fuel and terrain (40 m, from 10 m
           land cover and the crop in each field) and buildings, building to

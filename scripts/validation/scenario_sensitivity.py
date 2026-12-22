@@ -5,8 +5,7 @@ Each arm regenerates ``--n`` training-distribution fires on the stress seeds
 with one ``fire.chain`` key of ``scenario_config.yaml`` changed, runs
 do-nothing on them (``eval_baselines.py`` under ``--config``) and reports collapse,
 clean days and the change in collapse against the base arm, paired by
-scenario, with a bootstrap 95 % interval. ``docs/fire_impact_chain.md``
-(Sensitivity) holds the 200-fire result.
+scenario, with a bootstrap 95 % interval.
 
 Usage:
     python scripts/validation/scenario_sensitivity.py --network <net> --config <training config> --out runs/<net>/sensitivity

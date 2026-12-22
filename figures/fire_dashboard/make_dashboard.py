@@ -214,7 +214,7 @@ def main() -> None:
         "pumps": [local(p) for p in geo.pump_xy],
         "pump_ids": geo.pumps,
         "nff_lps": sample["fire"]["metadata"]["needed_fire_flow_lps"],
-        # an open service's flow at 40 m of pressure head (the doc's yardstick)
+        # an open service's flow at 40 m of pressure head
         "leak_lps_per_service": meter_coef_si(dmg["service_flow_gpm"], dmg["service_loss_psi"])
         * math.sqrt(40.0) * 1000.0,
         "tiers": tiers,

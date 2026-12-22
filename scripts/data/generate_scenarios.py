@@ -1,8 +1,7 @@
 """
 Wildfire scenario generator: one fire per scenario through the impact chain.
 
-hazard -> exposure -> damage -> response, in ``wds/fire/chain.py`` (see
-``docs/fire_impact_chain.md``): the fire's minimum travel time over the real fuels,
+hazard -> exposure -> damage -> response, in ``wds/fire/chain.py``: the fire's minimum travel time over the real fuels,
 terrain and buildings under an hourly wind record; services exposed along pipe catchments; lost
 structures leave meter-limited leaks and stop consuming; pumps lose power near
 the front; engines draw the ISO needed fire flow. Each scenario's fire is a
