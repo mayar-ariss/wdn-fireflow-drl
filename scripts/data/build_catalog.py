@@ -28,7 +28,7 @@ import wntr  # noqa: E402
 import yaml  # noqa: E402
 
 from scripts.common import load_config  # noqa: E402
-from wds.envs.catalog import MultiDiscreteActionCatalog  # noqa: E402
+from wds.envs.catalog import ACTUATOR_TYPE_PUMP, MultiDiscreteActionCatalog  # noqa: E402
 from wds.paths import network_name_from_config  # noqa: E402
 
 PUMP_LEVELS = [0.85, 0.90, 0.95, 1.0]
@@ -134,7 +134,7 @@ def reachability(catalog: MultiDiscreteActionCatalog, design: dict[str, float], 
     dead, stats = [], {}
     for k in range(catalog.n_actuators):
         aid = str(catalog.actuator_ids[k])
-        is_pump = aid.startswith("PU")
+        is_pump = catalog.actuator_types[k] == ACTUATOR_TYPE_PUMP
         lim = limits["pump_max_delta"] if is_pump else limits["valve_max_delta"]
         start = 1.0 if is_pump else design.get(aid)
         levels = [(j, float(catalog.values[k, j])) for j in range(catalog.max_levels)
