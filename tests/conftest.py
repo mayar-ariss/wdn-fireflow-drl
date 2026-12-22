@@ -106,6 +106,7 @@ def tiny_cfg(tmp_path_factory):
         "action_space": {"catalog_path": str(d / "cat.json")},
         "scenarios": {f"{s}_path": str(d / f"{s}.jsonl") for s in ("train", "val", "eval", "stress")},
         "collection": {"num_envs": 2, "max_env_steps": 24}, "checkpoint": {"every_env_steps": 12},
+        "learner": {"lr_schedule": "linear"},
         "ppo": {"rollout_steps": 6, "minibatch_size": 6, "n_epochs": 1},
         "network": {"type": "mlp", "trunk_hidden": [16]},
     }

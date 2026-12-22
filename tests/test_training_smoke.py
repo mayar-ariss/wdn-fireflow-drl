@@ -45,6 +45,8 @@ def test_trainer_runs_two_updates(trained):
     ckpts = run_dir / "checkpoints"
     first, final = (pickle.loads((ckpts / n).read_bytes()) for n in ("step_12.pkl", "final.pkl"))
     assert final["env_step"] == 24 and (ckpts / ".run_hash").exists()
+    # the rate follows env steps: full in the first phase, half after half the budget
+    assert [float(c["opt_state"].hyperparams["learning_rate"]) for c in (first, final)] == pytest.approx([3e-4, 1.5e-4])
     a, b = (jax.tree_util.tree_leaves(c["params"]) for c in (first, final))
     assert all(np.isfinite(x).all() for x in b) and any((x != y).any() for x, y in zip(a, b))
 

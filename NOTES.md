@@ -202,6 +202,8 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   (`graph_spec.edges.actuator_ends`). The graph is built from the model in SI units (`wds.graph_spec`); the trainer
   saves it as `graph_spec.json` in the run dir and stamps `graph_spec_hash`; `eval_policy.py` rebuilds the GNN from
   that copy. An edge index outside the node set raises.
+- `lr_schedule` follows env steps, set once per rollout, so it ends with `max_env_steps` even when `target_kl` skips
+  updates.
 - The training curve mis-ranks checkpoints: select on the paired evaluation of the `val` split over a checkpoint
   shortlist, never on `eval`: the best of several noisy scores is biased high, so `eval` is run once, on the chosen
   checkpoint. `val` needs its own bar (`eval_baselines.py --scenarios-path .../scenarios/val/scenarios.jsonl

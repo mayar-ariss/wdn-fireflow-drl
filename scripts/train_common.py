@@ -194,34 +194,26 @@ def build_ppo_config(cfg: Dict[str, Any]):
     )
 
 
-def build_optimizer(cfg: Dict[str, Any], ppo_cfg) -> Tuple[Any, int]:
-    """Adam with an optional linear/cosine LR schedule; ``rl.ppo`` clips the gradients."""
+def build_optimizer(cfg: Dict[str, Any], ppo_cfg) -> Tuple[Any, Any, int]:
+    """``(adam, lr_at, max_env_steps)``; ``rl.ppo`` clips the gradients. The trainer writes
+    ``lr_at(env_step)`` into the optimizer before each PPO phase: a schedule counted in updates
+    would not finish when ``target_kl`` skips some."""
     import optax
 
     learner = cfg.get("learner", {})
     collection = cfg.get("collection", {})
-    lr = float(learner.get("lr", 3e-4))
-    lr_schedule = learner.get("lr_schedule", "constant")
+    lr, lr_end = float(learner.get("lr", 3e-4)), float(learner.get("lr_end", 0.0))
     max_env_steps = int(collection.get("max_env_steps", 1_000_000))
     num_envs = int(collection["num_envs"])
     if ppo_cfg.minibatch_size > ppo_cfg.rollout_steps * num_envs:
         # zero minibatches per epoch: the run would finish without one update
         raise ValueError(f"ppo.minibatch_size ({ppo_cfg.minibatch_size}) is larger than the rollout, "
                          f"rollout_steps x num_envs = {ppo_cfg.rollout_steps} x {num_envs}")
-
-    lr_fn: Any = lr
-    if lr_schedule in ("linear", "cosine"):
-        updates_per_rollout = (ppo_cfg.rollout_steps * num_envs) // ppo_cfg.minibatch_size
-        total_rollouts = max_env_steps // (ppo_cfg.rollout_steps * num_envs)
-        total_updates = max(total_rollouts * ppo_cfg.n_epochs * updates_per_rollout, 1)
-        lr_end = float(learner.get("lr_end", 0.0))
-        if lr_schedule == "linear":
-            lr_fn = optax.linear_schedule(init_value=lr, end_value=lr_end, transition_steps=total_updates)
-        else:
-            lr_fn = optax.cosine_decay_schedule(
-                init_value=lr, decay_steps=total_updates, alpha=lr_end / lr if lr > 0 else 0.0
-            )
-    return optax.adam(learning_rate=lr_fn), max_env_steps
+    lr_at = {"constant": optax.constant_schedule(lr), "linear": optax.linear_schedule(lr, lr_end, max_env_steps),
+             "cosine": optax.cosine_decay_schedule(lr, max_env_steps, alpha=lr_end / lr if lr > 0 else 0.0),
+             }[learner.get("lr_schedule", "constant")]
+    adam = optax.inject_hyperparams(lambda learning_rate: optax.adam(learning_rate))(learning_rate=lr)
+    return adam, lr_at, max_env_steps
 
 
 def load_scenario_split(cfg: Dict[str, Any], split: str) -> Tuple[list, Path]:

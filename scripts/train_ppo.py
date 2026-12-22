@@ -91,7 +91,7 @@ def main(argv=None) -> None:
     # refused before the run dir exists, so a bad config leaves no empty folder
     ppo_cfg = build_ppo_config(cfg)
     assert_truncation_is_bootstrapped(cfg, ppo_cfg)
-    optimizer, max_env_steps = build_optimizer(cfg, ppo_cfg)
+    optimizer, lr_at, max_env_steps = build_optimizer(cfg, ppo_cfg)
     # log what the config resolves to, not what it declares
     from rl.model_factory import describe_network_config
     logger.info("network resolves to: %s", describe_network_config(cfg))
@@ -227,6 +227,9 @@ def main(argv=None) -> None:
                     mask[done_idx] = stack_action_masks(reset_infos)
                 env_step += num_envs
 
+            # the rate at the start of this rollout, so the first phase runs at the full `lr`
+            opt_state.hyperparams["learning_rate"] = jnp.asarray(
+                lr_at(env_step - ppo_cfg.rollout_steps * num_envs), jnp.float32)
             params, opt_state, rng, agg, n_updates = ppo_update(
                 params, opt_state, rng, buffer=buffer, last_obs=obs, ppo_cfg=ppo_cfg,
                 apply_fn=apply_fn_jit, update_step_jit=update_step_jit)
