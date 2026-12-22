@@ -112,7 +112,6 @@ def _get_available_memory_mb() -> float | None:
 
 _NOISY_LOGGERS = [
     "wntr",
-    "wds.scenarios.scenario_spec",      # one line per scenario of a corpus in an older format
     "jax._src.xla_bridge",
     "jax._src.cloud_tpu_init",
 ]

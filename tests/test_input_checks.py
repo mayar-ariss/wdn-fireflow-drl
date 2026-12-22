@@ -53,3 +53,16 @@ def test_a_model_that_overrides_the_agent_is_refused(tmp_path):
             with pytest.raises(ValueError, match="override the agent"):
                 core.reset_with_scenario(_day())
         core.close()
+
+
+def test_an_edited_scenario_changes_the_corpus_hash(tmp_path):
+    from wds.scenarios.library import load_scenarios, scenario_list_hash
+    from wds.scenarios.scenario_spec import ScenarioSpec
+
+    path, hashes = tmp_path / "scenarios.jsonl", []
+    day = ScenarioSpec.from_dict(_day(5.0)).to_dict()
+    for lps in (5.0, 5.0, 999.0):
+        day["fire"]["bursts"][0]["per_step_requested_lps"]["1"]["J3"] = lps      # its stored hash stays
+        path.write_text(json.dumps(day) + "\n")
+        hashes.append(scenario_list_hash(load_scenarios(path)))
+    assert hashes[0] == hashes[1] != hashes[2]

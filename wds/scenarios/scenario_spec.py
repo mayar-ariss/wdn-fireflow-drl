@@ -47,7 +47,6 @@ class ScenarioSpec:
     def from_dict(cls, payload: Dict[str, Any]) -> "ScenarioSpec":
         if not isinstance(payload, dict):
             raise TypeError("ScenarioSpec payload must be a dict")
-        scenario_hash = str(payload.get("scenario_hash", "") or "")
         spec = cls(
             scenario_id=str(payload.get("scenario_id", "")),
             seed=int(payload.get("seed", 0)),
@@ -57,16 +56,9 @@ class ScenarioSpec:
             fire=dict(payload.get("fire", {}) or {}),
             controls=dict(payload.get("controls", {}) or {}),
             version=int(payload.get("version", 1)),
-            scenario_hash="",
         )
-        computed = spec.hash()
-        if scenario_hash and scenario_hash != computed:
-            # Warn, not fail: a format change (e.g. a new metadata field) changes the hash
-            logger.warning(
-                f"scenario_hash mismatch for {spec.scenario_id}: stored={scenario_hash[:20]}... "
-                f"computed={computed[:20]}... (using stored hash)"
-            )
-        return replace(spec, scenario_hash=scenario_hash or computed)
+        # never the stored hash: an edited scenario would keep its old identity
+        return replace(spec, scenario_hash=spec.hash())
 
 
 def canonical_json(payload: Dict[str, Any]) -> str:
