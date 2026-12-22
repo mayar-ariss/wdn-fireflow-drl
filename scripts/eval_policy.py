@@ -311,6 +311,7 @@ def run_graph_spec(run_dir: Path) -> Optional[Dict[str, Any]]:
 
 def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, obs_map):
     """``(params, apply_fn, action_fn)`` for a checkpoint, rebuilt through the trainer's factory."""
+    import jax
     import jax.numpy as jnp
 
     from rl.model_factory import build_actor_critic_md
@@ -329,6 +330,7 @@ def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, ob
         observation_map=obs_map,
     )
 
+    @jax.jit
     def apply_fn(p, obs):
         return network.apply(p, obs, train=False)
 
