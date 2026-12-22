@@ -32,12 +32,6 @@ dev = [
     "psutil",
 ]
 
-[project.scripts]
-fr-train = "scripts.train_ppo:main"
-fr-eval = "scripts.eval_policy:main"
-fr-baselines = "scripts.eval_baselines:main"
-fr-generate-scenarios = "scripts.data.generate_scenarios:main"
-
 [tool.setuptools]
 package-dir = {"" = "."}
 
