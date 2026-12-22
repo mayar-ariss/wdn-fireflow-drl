@@ -19,10 +19,7 @@ def resolve_spec_dir(cfg: Dict[str, Any]) -> Path:
     env_cfg = cfg.get("env", {})
     spec_dir = env_cfg.get("spec_dir")
     if spec_dir:
-        p = Path(spec_dir)
-        if not p.is_absolute():
-            p = ROOT / p
-        return p
+        return ROOT / spec_dir
     raise ValueError(
         "env.spec_dir is required in config. "
         "Set it to data/networks/<network>/specs/."
@@ -68,14 +65,7 @@ def resolve_scenario_path(cfg: Dict[str, Any], split: str,
     net = network_name_from_config(cfg)
     key = f"{split}_path"
     given = (cfg.get("scenarios") or {}).get(key)
-    if given:
-        p = Path(given)
-    else:
-        p = Path("data") / "networks" / net / "scenarios" / split
-        if filename:
-            p = p / filename
-    if not p.is_absolute():
-        p = ROOT / p
+    p = ROOT / (given or Path("data") / "networks" / net / "scenarios" / split / (filename or ""))
     named = _network_of_path(p)
     if named is not None and named.lower() != net.lower():
         raise ValueError(
@@ -111,9 +101,7 @@ def resolve_labels_path(cfg: Dict[str, Any], split: str = "train") -> Path | Non
     if not given:
         return None
     net = network_name_from_config(cfg)
-    p = Path(given)
-    if not p.is_absolute():
-        p = ROOT / p
+    p = ROOT / given
     named = _network_of_path(p)
     if named is not None and named.lower() != net.lower():
         raise ValueError(

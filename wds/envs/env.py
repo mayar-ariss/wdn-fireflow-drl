@@ -391,10 +391,7 @@ def catalog_path_from_config(cfg: Dict[str, Any]) -> Path:
     from wds.paths import ROOT, resolve_spec_dir
 
     p = cfg.get("action_space", {}).get("catalog_path")
-    path = Path(p) if p else resolve_spec_dir(cfg) / "multi_discrete" / "action_catalog_md.json"
-    if not path.is_absolute():
-        path = ROOT / path
-    return path
+    return ROOT / (p or resolve_spec_dir(cfg) / "multi_discrete" / "action_catalog_md.json")
 
 
 # =============================================================================

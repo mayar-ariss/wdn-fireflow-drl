@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
-from wds.paths import resolve_scenario_path
+from wds.paths import ROOT, resolve_scenario_path
 
 
 def code_fingerprint(*paths: Path | str) -> str:
@@ -76,11 +76,9 @@ def graph_spec_hash(graph_spec: Dict[str, Any] | None) -> str | None:
     The graph fully determines a GNN model, and a valve resize changes
     ``edge_attr`` with ids and counts unchanged, which no shape check catches.
     """
-    import hashlib as _h
-
     if graph_spec is None:
         return None
-    return "sha256:" + _h.sha256(json.dumps(graph_spec, sort_keys=True).encode()).hexdigest()[:16]
+    return "sha256:" + hashlib.sha256(json.dumps(graph_spec, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def customer_set_hash(env_cfg: Dict[str, Any]) -> str | None:
@@ -89,15 +87,10 @@ def customer_set_hash(env_cfg: Dict[str, Any]) -> str | None:
 
     The scored set is part of the reward, so it is hashed by content, not path.
     """
-    from scripts import ROOT as _ROOT
-
     p = env_cfg.get("customer_junctions_path")
     if not p:
         return None
-    path = Path(p)
-    if not path.is_absolute():
-        path = _ROOT / path
-    ids = json.loads(path.read_text(encoding="utf-8"))
+    ids = json.loads((ROOT / p).read_text(encoding="utf-8"))
     if isinstance(ids, dict):
         ids = ids.get("junction_ids") or ids.get("customer_junctions") or []
     return hashlib.sha256(json.dumps(sorted(map(str, ids))).encode()).hexdigest()[:16]
@@ -125,14 +118,10 @@ def design_fingerprint(env_cfg: Dict[str, Any]) -> str:
     when it names one that is not on disk, so a stamp is always writable and a
     comparison can say WHY it could not check rather than failing closed.
     """
-    from scripts import ROOT
-
     inp = (env_cfg or {}).get("inp_path")
     if not inp:
         return "missing"
-    q = Path(inp)
-    if not q.is_absolute():
-        q = ROOT / q
+    q = ROOT / inp
     if not q.is_file():
         return f"absent:{q.name}"
     return "inp:" + hashlib.sha256(q.read_bytes()).hexdigest()[:16]
