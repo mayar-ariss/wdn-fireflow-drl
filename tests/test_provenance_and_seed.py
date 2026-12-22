@@ -180,3 +180,23 @@ def test_the_number_of_envs_must_be_written_down(width):
         apply_cli_overrides({"collection": {"num_envs": width}}, SimpleNamespace(num_envs=None, max_env_steps=None))
     cfg = apply_cli_overrides({"collection": {"num_envs": width}}, SimpleNamespace(num_envs=3, max_env_steps=None))
     assert cfg["collection"]["num_envs"] == 3
+
+
+def test_only_code_counts_as_an_uncommitted_change(tmp_path, monkeypatch):
+    import subprocess
+
+    from scripts import provenance
+
+    git = lambda *a: subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *a],   # noqa: E731
+                                    check=True, capture_output=True)
+    monkeypatch.setattr(provenance, "ROOT", tmp_path)
+    (tmp_path / "rl").mkdir()
+    for name in ("rl/a.py", "paper.pdf"):
+        (tmp_path / name).write_text("1")
+    git("init")
+    git("add", "-A")
+    git("commit", "-m", "x")
+    (tmp_path / "paper.pdf").write_text("2")
+    assert provenance.git_state()["uncommitted_changes"] is False
+    (tmp_path / "rl" / "new.py").write_text("1")
+    assert provenance.git_state()["uncommitted_changes"] is True

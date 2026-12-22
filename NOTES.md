@@ -217,7 +217,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   writes no `final.pkl` and no `.run_hash`; Ctrl-C writes `final.pkl` without marking done; `env.close()` always runs.
   Judge a run by `logs/metrics.jsonl`, never by exit code and `final.pkl`. The trainer does not resume: a re-run starts
   from scratch.
-- `run_spec.code` holds the git commit and whether tracked files differed from it (None outside a checkout).
+- `run_spec.code` holds the git commit and whether `rl/`, `scripts/` or `wds/` differed from it (None outside a checkout).
 - `training_provenance` (design fingerprint, model and corpus paths, `<split>_corpus_hash`) goes into
   `run_spec.contracts` and every checkpoint. `train_scenarios_hash` hashes the oversampled slot list: compare corpora
   on `*_corpus_hash` only. A tool that measures a design loads the live config; a `run_spec.json` replays one run.

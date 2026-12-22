@@ -40,7 +40,8 @@ def code_fingerprint(*paths: Path | str) -> str:
 
 
 def git_state() -> Dict[str, Any] | None:
-    """The commit of this code and whether tracked files differ from it; None outside a git checkout."""
+    """The commit of this code and whether ``rl``, ``scripts`` or ``wds`` differ from it, new files
+    included; None outside a git checkout."""
     import subprocess
 
     def git(*args):
@@ -48,7 +49,7 @@ def git_state() -> Dict[str, Any] | None:
 
     try:
         return {"commit": git("rev-parse", "HEAD"),
-                "uncommitted_changes": bool(git("status", "--porcelain", "--untracked-files=no"))}
+                "uncommitted_changes": bool(git("status", "--porcelain", "--", "rl", "scripts", "wds"))}
     except (OSError, subprocess.CalledProcessError):
         return None
 
