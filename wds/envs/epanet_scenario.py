@@ -45,6 +45,7 @@ class ScenarioMixin:
                 base[i] = float(self._tk.ENgetnodevalue(int(node_idx), int(EN.BASEDEMAND)))
             except Exception:
                 base[i] = 0.0
+        self._written_demands = base     # native units, what the open project holds
         # EN.BASEDEMAND is native (GPM); convert once so the attribute really is m3/s.
         self._base_demands_m3s = self._q_to_si(base)
         # Clean copy for the model-reuse fast path (fire injection mutates
@@ -68,17 +69,18 @@ class ScenarioMixin:
         }
         return json.dumps(payload, sort_keys=True, default=str)
 
+    def _write_base_demands(self, demands_m3s: np.ndarray) -> None:
+        """Write BASEDEMAND where it differs from the last write; the only writer of it."""
+        from wntr.epanet.util import EN
+
+        native = self._q_from_si(demands_m3s)       # EN.BASEDEMAND takes the native flow unit (GPM)
+        for i in np.flatnonzero(native != self._written_demands):
+            self._tk.ENsetnodevalue(int(self._junction_node_idx[i]), int(EN.BASEDEMAND), float(native[i]))
+        self._written_demands = native
+
     def _restore_base_demands(self) -> None:
         """Write the clean base demands back into the open project (fast path)."""
-        clean = self._clean_base_demands_m3s
-        from wntr.epanet.util import EN
-        for i, node_idx in enumerate(self._junction_node_idx):
-            try:
-                self._tk.ENsetnodevalue(
-                    int(node_idx), int(EN.BASEDEMAND),
-                    self._q_from_si(float(clean[i])))
-            except Exception:
-                continue
+        self._write_base_demands(self._clean_base_demands_m3s)
 
     def _clear_impacts(self) -> None:
         """Undo the last episode's ``fire.impacts``. Emitter coefficients survive
@@ -181,26 +183,11 @@ class ScenarioMixin:
             uplift[idx] = v / 1000.0
             total_lps += v
 
-        from wntr.epanet.util import EN
-
-        for i, node_idx in enumerate(self._junction_node_idx):
-            try:
-                base_val = float(self._base_demands_m3s[i]) * float(self._demand_scale[i])
-                fire_val = float(uplift[i])
-
-                if fire_val > 0.0 and self._junction_pattern_mults is not None:
-                    fire_val /= max(float(self._junction_pattern_mults[i, self._pattern_column(solve_t_sec)]),
-                                    _PATTERN_FLOOR)
-                # The demand multiplier applies to the base, not to the absolute fire.
-                if fire_val > 0.0:
-                    fire_val = fire_val / max(float(self._demand_multiplier), 1e-9)
-
-                # Both terms are m3/s; EN.BASEDEMAND takes the native flow unit (GPM).
-                self._tk.ENsetnodevalue(
-                    int(node_idx), int(EN.BASEDEMAND), self._q_from_si(base_val + fire_val)
-                )
-            except Exception:
-                continue
+        if self._junction_pattern_mults is not None:
+            uplift /= np.maximum(self._junction_pattern_mults[:, self._pattern_column(solve_t_sec)], _PATTERN_FLOOR)
+        # The demand multiplier applies to the base, not to the absolute fire.
+        uplift /= max(float(self._demand_multiplier), 1e-9)
+        self._write_base_demands(self._base_demands_m3s * self._demand_scale + uplift)
 
         self.fire_injected_total_lps = float(total_lps)
 

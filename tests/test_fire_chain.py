@@ -135,3 +135,32 @@ def test_the_reward_weights_are_the_demand_the_simulator_was_given(tiny_cfg):
         j3.append(weights[3])
     env.close()
     assert j3 == pytest.approx([6.0, 1.5, 1.5], abs=1e-4)      # the leak is closed at step 3; the homes stay lost
+
+
+def test_epanet_holds_this_steps_demand_on_every_step_and_after_reset(tiny_cfg):
+    """Only changed demands are written, so a fire that moves, stops or ends with its day must be undone."""
+    from wntr.epanet.util import EN
+
+    from wds.envs.env import make_env
+
+    env = make_env(tiny_cfg)
+    core = env.core
+    lps = lambda: np.array([core._q_to_si(core._tk.ENgetnodevalue(int(n), int(EN.BASEDEMAND)))      # noqa: E731
+                            for n in core._junction_node_idx]) * 1000.0
+    day = {"scenario_id": "s", "dt_minutes": 5, "horizon_steps": 4, "fire": {"mode": "profile", "bursts": [
+        {"per_step_requested_lps": {"0": {"J1": 0.3}, "1": {"J3": 0.2}, "3": {"J3": 0.4}}}]}}
+    env.reset(options={"scenario": {**day, "fire": {"mode": "none"}}})
+    clean = lps()
+    for _ in range(2):          # the second day reuses the open model
+        env.reset(options={"scenario": day})
+        for step in range(4):
+            want = clean.copy()
+            for jid, q in day["fire"]["bursts"][0]["per_step_requested_lps"].get(str(step), {}).items():
+                want[core._junction_index[jid]] += q
+            np.testing.assert_allclose(lps(), want, rtol=1e-6)
+            if step < 3:
+                env.step(np.zeros(2, dtype=np.int32))
+    env.reset(options={"scenario": {**day, "fire": {"mode": "none"}}})
+    assert core._model_reuse
+    np.testing.assert_allclose(lps(), clean, rtol=1e-6)
+    env.close()

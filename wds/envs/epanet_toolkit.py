@@ -3,6 +3,7 @@ conversion, reading pressures, tanks and links, and the initial actuator state.
 """
 from __future__ import annotations
 
+import ctypes
 import logging
 import os
 from typing import Dict, List, Tuple
@@ -309,9 +310,15 @@ class ToolkitMixin:
             return np.zeros((0,), dtype=np.float32)
         from wntr.epanet.util import EN
 
+        # EPANET called directly: WNTR's per-call wrapper is most of the cost of this read
+        tk, value, code = self._tk, ctypes.c_double(), int(EN.PRESSURE)
+        read, project, ref = tk.ENlib.EN_getnodevalue, tk._project, ctypes.byref(value)
         out = np.empty((self._junction_node_idx.shape[0],), dtype=np.float32)
-        for i, node_idx in enumerate(self._junction_node_idx):
-            out[i] = float(self._tk.ENgetnodevalue(int(node_idx), int(EN.PRESSURE)))
+        for i, node_idx in enumerate(self._junction_node_idx.tolist()):
+            tk.errcode = read(project, node_idx, code, ref)
+            if tk.errcode:
+                tk._error()
+            out[i] = value.value
         # EN.PRESSURE is native (psi under GPM). This is the only entry point for
         # junction pressure, so converting here covers every consumer.
         return self._p_to_si(out)
