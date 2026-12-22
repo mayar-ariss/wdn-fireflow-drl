@@ -98,8 +98,10 @@ Data lives under `data/` (the repo ships no network); the trainer writes to `run
 - `generate_scenarios.py` writes `scenario_severity.json` per split, stamped with the split's `corpus_hash`, and
   `corpus.json` (config hash, library versions, split hashes); readers refuse a severity or `scenario_labels.json` of
   another corpus (`wds.scenarios.library.load_stamped`). Severity holds `peak_draw_lps` (from the per-step profile,
-  never the metadata plateau or `t_end_step`) and `conveyance_limited`, a volume certificate (fire + base demand over
-  the burn window against usable storage + source supply, no hydraulic solve, margin 1.0). Outside the
+  never the metadata plateau or `t_end_step`) and `conveyance_limited`, a volume certificate: from the first to the last
+  fire step, fire + demand (by its pattern, less the homes lost) against full tanks + the pumps' largest flow, no
+  hydraulic solve, margin 1.0. It counts only junctions that reservoir water reaches through a head-curve pump: a
+  source with a gravity path or a constant-power pump has no bound, so those junctions are never limited. Outside the
   conveyance-limited scenarios a collapse fails on head, not volume; and since the env terminates on negative pressure,
   never on unmet fire demand, unservable is not unsurvivable.
 - Never label infeasibility with an "open every valve, pumps at max" posture (opening raises friction through shared

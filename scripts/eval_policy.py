@@ -450,7 +450,7 @@ def main(argv=None) -> Path:
         _sid = str(_d.get("scenario_id"))
         _sev[_sid] = {**scenario_severity(_d),
                       **{k: v for k, v in (_stored.get(_sid) or {}).items()
-                         if k in ("supply_ratio", "conveyance_limited", "supply_ratio_flow")}}
+                         if k in ("supply_ratio", "conveyance_limited")}}
 
     # Were these weights trained on the design and corpus now on disk? The
     # frozen config names both only by path.
