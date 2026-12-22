@@ -53,12 +53,9 @@ def play_episode(env, act: Callable[[Any, Dict[str, Any]], Any], scenario) -> Di
         "band_full": float(np.mean(bands)) if n else None,
         "band_quiet": float(np.mean(quiet)) if quiet else None,
         "min_pressure_m": min(minp) if n else None,
-        "mean_min_pressure_m": float(np.mean(minp)) if n else None,
-        "pressure_p5_m": float(np.percentile(minp, 5)) if n else None,
         "violation_steps": int(viol_steps),
         "deficit_auc": deficit_auc,
         "fire_ratio": float(np.mean(fire)) if fire else None,
         "tank_min_frac": min(tank) if n else None,
-        "tank_final_frac": tank[-1] if n else None,
         "actuators_changed_per_step": float(np.mean(moved)) if n else 0.0,
     }

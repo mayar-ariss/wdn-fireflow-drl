@@ -163,20 +163,19 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], base: Dict[str, An
     # a free delta, so it is dropped from `clean`. One-sided: a failed policy
     # episode is a real outcome and is kept.
     base_failed = {str(e.get("scenario_id")) for e in details if e.get("convergence_failure")}
-    deltas, clean, by_tier, policy_failed = [], [], {}, 0
+    clean, by_tier, matched, policy_failed = [], {}, 0, 0
     for r in episode_results:
         sid = str(r.get("scenario_id"))
         if sid not in ref:
             continue
         d = float(r["episode_return"]) - ref[sid]
-        deltas.append(d)
+        matched += 1
         policy_failed += r.get("termination_reason") == "pda_failure"
         if sid not in base_failed:
             clean.append(d)
             by_tier.setdefault(tier_of.get(sid), []).append(d)
-    unmatched = len(episode_results) - len(deltas)
-    if len(deltas) < 5:
-        return {"skipped": f"only {len(deltas)} of {len(episode_results)} episodes "
+    if matched < 5:
+        return {"skipped": f"only {matched} of {len(episode_results)} episodes "
                            f"have a baseline twin in {Path(base['file']).name}",
                 "baseline_file": base["file"], "n_baseline_episodes": len(ref)}
 
@@ -208,12 +207,7 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], base: Dict[str, An
         "per_tier": per_tier,
         "n_policy_episodes": len(episode_results),
         "n_baseline_episodes": len(ref),
-        "n_unmatched": int(unmatched),
-        # The all-episodes figure (baseline failures included); six keys only,
-        # to keep the stored schema.
-        **{k: v for k, v in paired_delta_stats(deltas).items()
-           if k in ("n_paired", "delta_mean", "delta_ci_low", "delta_ci_high",
-                    "delta_median", "win_rate")},
+        "n_unmatched": len(episode_results) - matched,
         "baseline_file": base["file"],
     }
 
@@ -242,7 +236,6 @@ def aggregate_episode_results(episode_results: List[Dict[str, Any]]) -> Dict[str
         "tank_min_level_frac": float(np.min(tank_fracs)) if tank_fracs else float("nan"),
         "mean_actions_changed_per_step": float(np.mean(of("actuators_changed_per_step"))),
         "length_mean": float(np.mean(lengths)),
-        "per_episode_returns": [float(r) for r in returns],
     }
 
 
@@ -434,10 +427,7 @@ def main(argv=None) -> None:
     # keyed, like `code_fingerprint`.
     _corpus = {"scenario_corpus_path": str(scenario_root),
                "scenario_corpus_hash": scenario_list_hash(scenarios),
-               "scenario_corpus_n": len(scenarios),
-               "scenario_corpus_evaluated_hash": (scenario_list_hash(eval_scenarios)
-                                                  if len(eval_scenarios) != len(scenarios)
-                                                  else scenario_list_hash(scenarios))}
+               "scenario_corpus_n": len(scenarios)}
 
     # Continuous severity beside the tier, since the draw still varies within a
     # tier. `conveyance_limited` marks the overload stratum, kept, not filtered.

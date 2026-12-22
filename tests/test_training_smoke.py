@@ -134,7 +134,7 @@ def test_a_policy_is_compared_with_both_baselines_and_across_seeds(trained, tiny
     ret = {str(r["scenario_id"]): r["episode_return"] for r in ev["per_episode"]}
     for name in ("do_nothing", "static_posture"):
         block = ev[f"paired_vs_{name}"]
-        assert block["n_paired"] == 6 and block["warnings"] == []
+        assert block["clean"]["n_paired"] == 6 and block["warnings"] == []
         assert block["clean"]["delta_mean"] == pytest.approx(
             np.mean([ret[r["scenario_id"]] - r["episode_return"] for r in rows[name]]))
 

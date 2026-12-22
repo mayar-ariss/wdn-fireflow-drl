@@ -148,12 +148,12 @@ def test_pairing_joins_by_scenario_id_not_position(eval_mod, tmp_path) -> None:
                 {"scenario_id": "e0", "episode_return": -80.0},
                 {"scenario_id": "e1", "episode_return": -40.0}]
     out = eval_mod.paired_vs_baseline(episodes, eval_mod.load_baseline(base, CFG["env"]), horizon=288)
-    assert out["n_paired"] == 5
+    assert out["clean"]["n_paired"] == 5
     # deltas are +10, +5, +5, +20, +10 -> mean 10.0, regardless of file order.
     # A positional pairing would have used the baseline order (e2, e0, e1) and
     # produced -80, +55, +45, ... instead.
-    assert out["delta_mean"] == pytest.approx(10.0)
-    assert out["win_rate"] == 1.0
+    assert out["clean"]["delta_mean"] == pytest.approx(10.0)
+    assert out["clean"]["win_rate"] == 1.0
     assert out["n_unmatched"] == 0
 
 
@@ -162,7 +162,7 @@ def test_pairing_reports_unmatched_episodes(eval_mod, tmp_path) -> None:
     episodes = ([{"scenario_id": f"e{i}", "episode_return": -90.0} for i in range(6)]
                 + [{"scenario_id": "ghost", "episode_return": 0.0}])
     out = eval_mod.paired_vs_baseline(episodes, eval_mod.load_baseline(base, CFG["env"]), horizon=288)
-    assert out["n_paired"] == 6
+    assert out["clean"]["n_paired"] == 6
     assert out["n_policy_episodes"] == 7
     assert out["n_unmatched"] == 1
 
@@ -247,9 +247,7 @@ def test_baseline_convergence_failures_are_excluded_one_sidedly(eval_mod, tmp_pa
                    {"scenario_id": "bad1", "episode_return": -20.0, **ok}])
     out = eval_mod.paired_vs_baseline(episodes, eval_mod.load_baseline(base, CFG["env"]), horizon=288)
 
-    # raw mean is dragged up by the two broken references (+380 each)
-    assert out["delta_mean"] == pytest.approx((10 * -5.0 + 2 * 380.0) / 12)
-    # the clean set is the honest one: -5 on every comparable episode
+    # -5 on every comparable episode; the two broken references (+380 each) would drag it up
     assert out["clean"]["n_paired"] == 10
     assert out["clean"]["delta_mean"] == pytest.approx(-5.0)
     assert out["clean"]["win_rate"] == 0.0

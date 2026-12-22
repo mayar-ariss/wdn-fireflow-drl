@@ -48,11 +48,6 @@ from wds.paths import network_name_from_config, resolve_scenario_path
 #: Stamped, never keyed; shared with eval_policy.py so paired stamps match.
 _CODE_FILES = eval_stack_files()
 
-# Episodes whose when-active fire ratio sits below this are convergence-adjacent
-# failures (non-physical PDA states) and are reported separately.
-FIRE_RATIO_OUTLIER_THRESHOLD = 0.05
-
-
 # =============================================================================
 # Policies
 # =============================================================================
@@ -93,46 +88,32 @@ def _ci(name: str, vals) -> Dict[str, float]:
 def _summary(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     """The 95 % CI block over :func:`scripts.episodes.play_episode` rows."""
     fire = [r["fire_ratio"] for r in rows if r["fire_ratio"] is not None]
-    kept = [f for f in fire if f >= FIRE_RATIO_OUTLIER_THRESHOLD]
     return {
         "n_episodes": len(rows),
         **_ci("return", [r["episode_return"] for r in rows]),
         # fraction of steps with any junction below its floor
         **_ci("violation", [r["violation_steps"] / max(r["episode_length"], 1) for r in rows]),
         **_ci("fire_ratio_when_active", fire),
-        **_ci("fire_ratio_filtered", kept),
         "n_fire_active_episodes": len(fire),
-        "n_fire_near_zero": len(fire) - len(kept),
-        "curtailment_rate": sum(f < 0.99 for f in fire) / len(fire) if fire else 0.0,
         **_ci("deficit_auc", [r["deficit_auc"] for r in rows]),
-        **_ci("pressure_p5", [r["pressure_p5_m"] for r in rows]),
-        **_ci("mean_min_pressure", [r["mean_min_pressure_m"] for r in rows]),
     }
 
 
 def aggregate_baseline_results(episode_results: List[Dict[str, Any]]) -> Dict[str, Any]:
     """CIs, fire delivery over the steps fire flows, and a per-tier breakdown.
-    Convergence failures are counted and left out of all but ``return_all``."""
+    Convergence failures are counted and left out."""
     valid = [r for r in episode_results if not r["convergence_failure"]] or episode_results
     n_fail = sum(bool(r["convergence_failure"]) for r in episode_results)
     by_tier: Dict[Any, list] = defaultdict(list)
     for r in valid:
         by_tier[r["tier"]].append(r)
-    col = lambda k: [r[k] for r in valid if r[k] is not None]
     return {
         **_summary(valid),
         "n_episodes": len(episode_results),
         "n_valid_episodes": len(valid),
         "n_convergence_failures": n_fail,
         "convergence_failure_rate": n_fail / len(episode_results) if episode_results else 0,
-        # every episode, failures included, as in the trainer's learning curves
-        **_ci("return_all", [r["episode_return"] for r in episode_results]),
-        "return_std": float(np.std(col("episode_return"))),
-        "worst_min_pressure_m": min(col("min_pressure_m"), default=float("nan")),
-        "worst_tank_min_frac": min(col("tank_min_frac"), default=float("nan")),
-        "mean_tank_final_frac": float(np.mean(col("tank_final_frac"))),
-        "mean_actions_changed_per_step": float(np.mean(col("actuators_changed_per_step"))),
-        "fire_ratio_outlier_threshold": FIRE_RATIO_OUTLIER_THRESHOLD,
+        "mean_actions_changed_per_step": float(np.mean([r["actuators_changed_per_step"] for r in valid])),
         "per_tier": {t: _summary(eps) for t, eps in sorted(by_tier.items())},
         "episode_details": episode_results,
     }
@@ -259,9 +240,6 @@ def main(argv=None) -> int:
         "action_space_type": "multi_discrete",
         "action_catalog_md_hash": catalog.hash(),
         "n_episodes": n_eps,
-        "convergence_failure_rule": "termination_reason == pda_failure",
-        "reward_scale": env_cfg.get("reward_scale", 1.0),
-        "reward_clip": env_cfg.get("reward_clip", None),
         # Reward stamp: a policy paired against this bar must carry the same
         # one, or the two sides are measuring different rewards.
         "reward_fingerprint": reward_fingerprint(env_cfg),
