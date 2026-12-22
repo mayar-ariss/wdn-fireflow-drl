@@ -266,7 +266,7 @@ def apply_sampling(cfg: Dict[str, Any], train_scenarios: list, labels: Dict[str,
     field = "rescuable" if oversample == "rescuable" else "died"   # labels carry "died", never "deaths"
     kept, boosted, n_tier, n_conv = [], 0, 0, 0
     for sp in train_scenarios:
-        sid = str(sp.scenario_id if hasattr(sp, "scenario_id") else sp.get("scenario_id"))
+        sid = str(sp.scenario_id)
         lab = labels.get(sid, {})
         if int(lab.get("tier", 0)) in excl:
             n_tier += 1
@@ -400,15 +400,10 @@ def save_checkpoint(path: Path, params, opt_state, rng, env_step: int, update_co
 
 def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, Any], params,
                        scenario_hashes: Dict[str, Any], *, graph_spec: Dict[str, Any] | None,
-                       action_files: Dict[str, Any],
-                       contracts: Dict[str, Any], dims: Dict[str, Any],
-                       action_space: Dict[str, Any]) -> None:
+                       catalog) -> None:
     """The contract copies evaluation rebuilds from, ``config.yaml`` and ``run_spec.json``.
 
-    ``action_files`` maps file name to the action contract JSON;
-    ``contracts``, ``dims`` and ``action_space`` add the catalog's entries.
-    Read by ``scripts/eval_policy.py`` (``config``, ``water_network``,
-    ``action_space.type``, ``dims``, ``contracts``).
+    ``scripts/eval_policy.py`` reads ``config``, ``action_space.type`` and ``contracts``.
     """
     import platform
 
@@ -419,7 +414,7 @@ def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, An
     from wds.envs.env import observation_norm_fingerprint
 
     # the graph is part of a GNN model, so it travels with the run (eval rebuilds from this copy)
-    files = {"observation_map.json": obs_map, **action_files}
+    files = {"observation_map.json": obs_map, "action_catalog_md.json": catalog.to_catalog_json()}
     if graph_spec is not None:
         files["graph_spec.json"] = graph_spec
     for name, doc in files.items():
@@ -438,7 +433,7 @@ def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, An
         "seeds": {"seed": int(cfg.get("seed", 42))},
         "contracts": {
             "obs_contract_hash": obs_map.get("contract_hash", ""),
-            **contracts,
+            "action_catalog_md_hash": catalog.hash(),
             "graph_spec_hash": graph_spec_hash(graph_spec),
             # observation conditioning actually applied ("none" when off);
             # an absent stamp is not matching
@@ -448,10 +443,12 @@ def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, An
             # design and corpus content, each on its own: `train_hash` says only that something changed
             **training_provenance(cfg, scenario_hashes),
         },
-        "dims": {"obs_dim": int(obs_map["obs_dim"]), **dims},
+        "dims": {"obs_dim": int(obs_map["obs_dim"]), "n_actuators": catalog.n_actuators,
+                 "max_levels": catalog.max_levels},
         "network": {"type": cfg.get("network", {}).get("type", "mlp"),
                     "n_params": int(sum(x.size for x in jax.tree_util.tree_leaves(params)))},
-        "action_space": action_space,
+        "action_space": {"type": "multi_discrete", "n_actuators": catalog.n_actuators,
+                         "max_levels": catalog.max_levels, "action_nvec": catalog.action_nvec.tolist()},
     }
     (run_dir / "run_spec.json").write_text(json.dumps(run_spec, indent=2))
 

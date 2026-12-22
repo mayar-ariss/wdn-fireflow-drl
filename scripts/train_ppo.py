@@ -146,13 +146,6 @@ def main(argv=None) -> None:
         cfg.get("network", {}), n_actuators=catalog.n_actuators,
         max_levels=catalog.max_levels, action_nvec=catalog.action_nvec,
         actuator_ids=catalog.actuator_ids, graph_spec=graph_spec, observation_map=obs_map)
-    artifacts = dict(
-        action_files={"action_catalog_md.json": catalog.to_catalog_json()},
-        contracts={"action_catalog_md_hash": catalog.hash()},
-        dims={"n_actuators": catalog.n_actuators, "max_levels": catalog.max_levels},
-        action_space={"type": "multi_discrete", "n_actuators": catalog.n_actuators,
-                      "max_levels": catalog.max_levels,
-                      "action_nvec": [int(x) for x in catalog.action_nvec]})
     buffer = RolloutBufferMD(ppo_cfg.rollout_steps, num_envs, obs_dim,
                              catalog.n_actuators, catalog.max_levels)
 
@@ -160,7 +153,7 @@ def main(argv=None) -> None:
     params = network.init(init_rng, jnp.zeros((1, obs_dim)))
     logger.info("Network initialized: %s parameters",
                 f"{sum(x.size for x in jax.tree_util.tree_leaves(params)):,}")
-    save_run_artifacts(run_dir, cfg, obs_map, params, scenario_hashes, graph_spec=graph_spec, **artifacts)
+    save_run_artifacts(run_dir, cfg, obs_map, params, scenario_hashes, graph_spec=graph_spec, catalog=catalog)
     # the run_spec's provenance stamp, also stored inside every checkpoint
     _provenance = training_provenance(cfg, scenario_hashes)
 
