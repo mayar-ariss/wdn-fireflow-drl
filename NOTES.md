@@ -172,6 +172,14 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 
 ## 5. Training
 
+- The objective is the mean discounted return over the train fires: PPO (Schulman et al. 2017) with GAE (Schulman et al.
+  2016) and masked categorical heads (Huang & Ontañón 2022), independent given the observation.
+- Collapse never pays: the one-off charge covers the worst live step for every step left, so at any `gamma <= 1` it costs
+  at least the worst survival, and about 3 times as much at 0.99 over 288 steps.
+- The end of the day is terminal, with no value added, because the clock input shows how much is left (Pardo et al.
+  2018). That clock repeats after 24 h, so a longer scenario is refused.
+- Holds only approximately: the agent sees neither leaks, lost homes, pump power nor the coming fire, and has no memory;
+  training discounts (1/e after about 8 h at 0.99 and 5-minute steps) and the evaluation does not.
 - `python scripts/train_ppo.py --config data/networks/<net>/configs/<run>.yaml --num-envs 12 --seed <s>`.
   `--config` is required. For concurrent runs set
   `OMP_NUM_THREADS=2` and `XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=2"`; stagger them.

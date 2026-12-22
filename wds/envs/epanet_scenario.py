@@ -206,8 +206,8 @@ class ScenarioMixin:
 
     @staticmethod
     def _reject_unsupported_scenario_fields(spec: "ScenarioSpec") -> None:
-        """Hard-fail on a fire mode or demand type this env does not simulate,
-        rather than silently ignore it."""
+        """Hard-fail on a fire mode, demand type or day length this env does not
+        support, rather than silently ignore it."""
         fire = dict(getattr(spec, "fire", None) or {})
         demand = dict(getattr(spec, "demand", None) or {})
         scenario_id = getattr(spec, "scenario_id", "<unknown>")
@@ -217,6 +217,10 @@ class ScenarioMixin:
         if str(demand.get("type", "none")) != "none":
             raise ValueError(f"Scenario {scenario_id} asks for demand type {demand.get('type')!r}; "
                              "only 'none' is implemented.")
+        if int(spec.dt_minutes) * int(spec.horizon_steps) > 24 * 60:
+            # past 24 h the sin/cos clock repeats and no longer says how much of the day is left
+            raise ValueError(f"Scenario {scenario_id} is longer than 24 h, which the agent's clock input "
+                             "cannot tell apart")
 
     # ---------------- scenario -> INP via WNTR ----------------
 

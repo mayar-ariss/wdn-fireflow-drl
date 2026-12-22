@@ -55,3 +55,15 @@ def test_the_last_step_is_solved(tiny_cfg):
     low = [env.step([0, 0])[-1]["service_min_pressure_m"] for _ in range(4)]
     env.close()
     assert low[3] < low[2] - 5.0
+
+
+def test_a_day_longer_than_the_clock_input_is_refused(tiny_cfg):
+    """After 24 h the sin/cos clock repeats, and a terminal end of day is no longer learnable."""
+    from wds.envs.env import make_env
+
+    env = make_env(tiny_cfg)
+    day = {"scenario_id": "s", "dt_minutes": 5, "horizon_steps": 288, "fire": {"mode": "none"}}
+    env.reset(options={"scenario": day})
+    with pytest.raises(ValueError, match="longer than 24 h"):
+        env.reset(options={"scenario": {**day, "horizon_steps": 289}})
+    env.close()
