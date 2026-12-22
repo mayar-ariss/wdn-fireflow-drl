@@ -48,3 +48,30 @@ def test_static_baselines_skip_levels_the_catalog_screen_removed(tmp_path):
     values = lambda a: [c["value"] for c in catalog.decode(a)]      # noqa: E731
     assert values(make_max_action(catalog)) == [0.95, 20.0]
     assert values(make_posture_action(catalog, inp, -5.0)) == [0.95, 17.5]      # 15 m is gone
+
+
+@pytest.mark.parametrize("stubbed", [False, True])
+def test_sampling_labels(tiny_cfg, tmp_path, monkeypatch, stubbed):
+    """A death is a hydraulic collapse under do-nothing, a rescue one that the posture survives; a solver
+    failure is neither. Unstubbed, the days are played on the catalog the config names."""
+    import json
+    import shutil
+
+    import yaml
+
+    from scripts.data import compute_scenario_baselines as labeller
+    from wds.scenarios.library import load_scenarios, load_stamped, scenario_list_hash
+
+    corpus = shutil.copy(tiny_cfg["scenarios"]["train_path"], tmp_path / "scenarios.jsonl")
+    (tmp_path / "cfg.yaml").write_text(yaml.safe_dump({**tiny_cfg, "scenarios": {"train_path": str(corpus)}}))
+    dead, ok, crash = "terminate_below_m", "horizon", "pda_failure"
+    ends = {"do_nothing": [ok, dead, dead, dead, crash, ok], "static_posture": [ok, ok, dead, crash, ok, ok]}
+    if stubbed:
+        monkeypatch.setattr(labeller, "evaluate_policy", lambda cfg, name, scenarios, workers: [
+            {"scenario_id": s.scenario_id, "episode_return": 0.0,
+             "termination_reason": ends[name][int(s.scenario_id[-1])]} for s in scenarios])
+    labeller.main(["--config", str(tmp_path / "cfg.yaml"), "--workers", "1"])
+    labels = load_stamped(tmp_path / "scenario_labels.json", scenario_list_hash(load_scenarios(corpus)))["scenarios"]
+    died = [int(s[-1]) for s, lab in labels.items() if lab["died"]]
+    rescued = [int(s[-1]) for s, lab in labels.items() if lab["rescuable"]]
+    assert (died, rescued) == (([1, 2, 3], [1]) if stubbed else ([1, 3], []))     # day 5 burns from step 5: never
