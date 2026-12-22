@@ -85,7 +85,7 @@ ppo:
   gae_lambda: 0.95  # scripts/train_common.py; per network (time base, with learner.gamma)
   normalize_advantage: true  # scripts/train_common.py
   n_epochs: 4  # scripts/train_common.py
-  minibatch_size: 256  # scripts/train_common.py
+  minibatch_size: 256  # scripts/train_common.py; at most rollout_steps x num_envs
   target_kl: null  # scripts/train_common.py; null = off
   rollout_steps: 256  # scripts/train_common.py; per network (episode length)
   normalize_returns: false  # scripts/train_common.py

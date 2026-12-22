@@ -188,10 +188,14 @@ def build_optimizer(cfg: Dict[str, Any], ppo_cfg) -> Tuple[Any, int]:
     lr = float(learner.get("lr", 3e-4))
     lr_schedule = learner.get("lr_schedule", "constant")
     max_env_steps = int(collection.get("max_env_steps", 1_000_000))
+    num_envs = int(collection.get("num_envs", 8))
+    if ppo_cfg.minibatch_size > ppo_cfg.rollout_steps * num_envs:
+        # zero minibatches per epoch: the run would finish without one update
+        raise ValueError(f"ppo.minibatch_size ({ppo_cfg.minibatch_size}) is larger than the rollout, "
+                         f"rollout_steps x num_envs = {ppo_cfg.rollout_steps} x {num_envs}")
 
     lr_fn: Any = lr
     if lr_schedule in ("linear", "cosine"):
-        num_envs = int(collection.get("num_envs", 8))
         updates_per_rollout = (ppo_cfg.rollout_steps * num_envs) // ppo_cfg.minibatch_size
         total_rollouts = max_env_steps // (ppo_cfg.rollout_steps * num_envs)
         total_updates = max(total_rollouts * ppo_cfg.n_epochs * updates_per_rollout, 1)

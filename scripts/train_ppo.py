@@ -98,6 +98,7 @@ def main(argv=None) -> None:
     # refused before the run dir exists, so a bad config leaves no empty folder
     ppo_cfg = build_ppo_config(cfg)
     assert_truncation_is_bootstrapped(cfg, ppo_cfg)
+    optimizer, max_env_steps = build_optimizer(cfg, ppo_cfg)
     # log what the config resolves to, not what it declares
     from rl.model_factory import describe_network_config
     logger.info("network resolves to: %s", describe_network_config(cfg))
@@ -165,7 +166,6 @@ def main(argv=None) -> None:
     # the run_spec's provenance stamp, also stored inside every checkpoint
     _provenance = training_provenance(cfg, scenario_hashes)
 
-    optimizer, max_env_steps = build_optimizer(cfg, ppo_cfg)
     opt_state = optimizer.init(params)
 
     def apply_fn(p, obs, train):

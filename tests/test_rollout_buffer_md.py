@@ -115,3 +115,14 @@ def test_ppo_epochs_compile_the_update_once():
                                update_step_jit=step)
     assert step._cache_size() == 1
     assert n_updates == 4
+
+
+def test_a_minibatch_larger_than_the_rollout_is_refused():
+    """It would leave zero minibatches: a finished run with untrained weights."""
+    from rl.ppo import PPOConfig
+    from scripts.train_common import build_optimizer
+
+    cfg = {"collection": {"num_envs": 2}}
+    build_optimizer(cfg, PPOConfig(rollout_steps=4, minibatch_size=8))
+    with pytest.raises(ValueError, match="minibatch_size"):
+        build_optimizer(cfg, PPOConfig(rollout_steps=4, minibatch_size=9))
