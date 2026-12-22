@@ -39,6 +39,20 @@ def code_fingerprint(*paths: Path | str) -> str:
     return ("code!" if missing else "code:") + h.hexdigest()[:16]
 
 
+def git_state() -> Dict[str, Any] | None:
+    """The commit of this code and whether tracked files differ from it; None outside a git checkout."""
+    import subprocess
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+    try:
+        return {"commit": git("rev-parse", "HEAD"),
+                "uncommitted_changes": bool(git("status", "--porcelain", "--untracked-files=no"))}
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def eval_stack_files() -> tuple:
     """The eval stack's source files, the same tuple for every producer.
 

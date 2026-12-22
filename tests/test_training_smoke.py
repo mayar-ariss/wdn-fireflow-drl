@@ -45,6 +45,8 @@ def test_trainer_runs_two_updates(trained):
     ckpts = run_dir / "checkpoints"
     first, final = (pickle.loads((ckpts / n).read_bytes()) for n in ("step_12.pkl", "final.pkl"))
     assert final["env_step"] == 24 and (ckpts / ".run_hash").exists()
+    from scripts.provenance import git_state
+    assert json.loads((run_dir / "run_spec.json").read_text())["code"] == git_state()
     # the rate follows env steps: full in the first phase, half after half the budget
     assert [float(c["opt_state"].hyperparams["learning_rate"]) for c in (first, final)] == pytest.approx([3e-4, 1.5e-4])
     a, b = (jax.tree_util.tree_leaves(c["params"]) for c in (first, final))

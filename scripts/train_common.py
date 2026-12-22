@@ -418,7 +418,7 @@ def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, An
     import jax
     import yaml
 
-    from scripts.provenance import graph_spec_hash, training_provenance
+    from scripts.provenance import git_state, graph_spec_hash, training_provenance
     from wds.envs.env import observation_norm_fingerprint
 
     # the graph is part of a GNN model, so it travels with the run (eval rebuilds from this copy)
@@ -435,6 +435,7 @@ def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, An
         "hostname": platform.node(),
         "runtime": {"jax": jax.__version__, "platform": platform.platform(),
                     "python": platform.python_version()},
+        "code": git_state(),
         "config": cfg,
         # derived from THIS run's config, never a constant
         "water_network": network_name_from_config(cfg),
