@@ -56,11 +56,9 @@ def prepare_run(cfg: Dict[str, Any], args: argparse.Namespace, default_name: str
     from wds.envs.env import catalog_path_from_config
 
     # Resolved before the hash, so a different shuffle or seed is a different run.
-    # Order: scenario_seed, base_seed, run seed; `--seed` then overrides it below.
+    # `--seed` overrides it below.
     collection = cfg.setdefault("collection", {})
     sc_seed = collection.get("scenario_seed")
-    if sc_seed is None:
-        sc_seed = collection.get("base_seed")
     if sc_seed is None:
         sc_seed = int(cfg.get("seed", 42))
     shuffle = collection.get("scenario_shuffle")
@@ -131,18 +129,17 @@ def check_config_keys(cfg: Dict[str, Any]) -> None:
     from wds.envs.mask import MultiDiscreteRateLimitConfig
 
     learner = {"lr", "lr_schedule", "lr_end", "gamma", "max_grad_norm"}
-    sampling = {"labels_path", "tier_exclude", "oversample", "oversample_weight", "exclude_conveyance_limited"}
     known = {
-        "": {"seed", "inp_path", "run", "env", "masking", "action_space", "scenarios", "scenario_sampling",
+        "": {"seed", "inp_path", "run", "env", "masking", "action_space", "scenarios",
              "collection", "checkpoint", "ppo", "learner", "network"},
         "run": {"name", "output_dir"},
         "masking": {"rate_limits"},
         "masking.rate_limits": {f.name for f in fields(MultiDiscreteRateLimitConfig)},
         "action_space": {"type", "catalog_path"},
         "scenarios": {"train_path", "val_path", "eval_path", "stress_path", "sampling"},
-        "scenarios.sampling": sampling,
-        "scenario_sampling": sampling,
-        "collection": {"num_envs", "max_env_steps", "scenario_seed", "base_seed", "scenario_shuffle"},
+        "scenarios.sampling": {"labels_path", "tier_exclude", "oversample", "oversample_weight",
+                               "exclude_conveyance_limited"},
+        "collection": {"num_envs", "max_env_steps", "scenario_seed", "scenario_shuffle"},
         "checkpoint": {"every_env_steps"},
         "ppo": {f.name for f in fields(PPOConfig)} - learner,
         "learner": learner,

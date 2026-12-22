@@ -95,9 +95,7 @@ def resolve_labels_path(cfg: Dict[str, Any], split: str = "train") -> Path | Non
             ``env.inp_path``.
     """
 
-    # Both spellings: the trainer promotes `scenario_sampling:` to `scenarios.sampling`.
-    given = (((cfg.get("scenarios") or {}).get("sampling") or {}).get("labels_path")
-             or (cfg.get("scenario_sampling") or {}).get("labels_path"))
+    given = ((cfg.get("scenarios") or {}).get("sampling") or {}).get("labels_path")
     if not given:
         return None
     net = network_name_from_config(cfg)

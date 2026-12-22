@@ -69,8 +69,7 @@ scenarios:
 collection:
   num_envs: auto  # scripts/train_common.py (null/0/auto = memory-aware); --num-envs wins
   max_env_steps: 1000000  # scripts/train_common.py; per network (episode length); --max-env-steps wins
-  scenario_seed: null  # scripts/train_common.py; null = base_seed, else seed; --seed wins (scripts/common.py)
-  base_seed: null  # scripts/train_common.py; read only when scenario_seed is null
+  scenario_seed: null  # scripts/train_common.py; null = seed; --seed wins (scripts/common.py)
   scenario_shuffle: true  # scripts/train_common.py
 
 checkpoint:
@@ -115,5 +114,4 @@ network:
 
 # Other top-level keys the code reads:
 # inp_path: fallback for env.inp_path in the network name only (wds/paths.py)
-# scenario_sampling: copied over scenarios.sampling (scripts/train_ppo.py; wds/paths.py)
 # Any key not in this file is refused (scripts/train_common.py check_config_keys; env: wds/envs/env.py).

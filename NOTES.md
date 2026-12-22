@@ -184,10 +184,10 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   `OMP_NUM_THREADS=2` and `XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=2"`; stagger them.
 - `--num-envs` and `--max-env-steps` fold into the hashed config and the run's `config.yaml`, not the source YAML: read
   width and budget from the run dir. Batch width is a hyperparameter; never pool seeds across widths.
-- Configs with `scenario_sampling.labels_path` need `scenarios/train/scenario_labels.json`, which is not in the tree:
+- Configs with `scenarios.sampling.labels_path` need `scenarios/train/scenario_labels.json`, which is not in the tree:
   run `compute_scenario_baselines.py --config <run config>` first (the trainer raises without it, and on a missing train
-  corpus). That script scores do-nothing under the config it is given and a -5 m posture. The trainer promotes
-  top-level `scenario_sampling` to `scenarios.sampling` (`oversample: rescuable` default, `tier_exclude`,
+  corpus). That script scores do-nothing under the config it is given and a -5 m posture. `scenarios.sampling`
+  takes (`oversample: rescuable` default, `tier_exclude`,
   `exclude_conveyance_limited` default off; set it explicitly so it enters `train_hash`). The scenario cursor is a shuffled
   sweep reseeded per pass (`collection.scenario_shuffle: false` keeps file order).
 - The trainer refuses any config key nothing reads (`check_config_keys`; `make_env` for `env`): misspelled, retired or in

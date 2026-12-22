@@ -133,7 +133,7 @@ def apply_seed_override(cfg: Dict[str, Any], seed: int | None,
     Otherwise the seed reaches only the RNGs, and a second seed either skips as
     up-to-date or forks to an anonymous ``<name>_1``.
 
-    The seed also replaces a pinned ``base_seed`` (and logs it), so seed
+    The seed also replaces a pinned ``scenario_seed`` (and logs it), so seed
     replicates do not share one scenario order. The run name gains ``_s<seed>``,
     idempotently. ``seed=None`` is a no-op.
     """
@@ -144,11 +144,11 @@ def apply_seed_override(cfg: Dict[str, Any], seed: int | None,
     seed = int(seed)
     cfg["seed"] = seed
     collection = cfg.setdefault("collection", {})
-    pinned = collection.get("scenario_seed", collection.get("base_seed"))
+    pinned = collection.get("scenario_seed")
     collection["scenario_seed"] = seed
     suffix = f"_s{seed}"
     # Append unless the name already describes this exact seed. `endswith`
-    # alone is not enough: `..._s42` may pin `base_seed` 242.
+    # alone is not enough: `..._s42` may pin `scenario_seed` 242.
     if not (run_name.endswith(suffix) and pinned == seed):
         run_name = run_name + suffix
     cfg.setdefault("run", {})["name"] = run_name

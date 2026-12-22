@@ -20,19 +20,19 @@ NET = "net_a"
 # 1. --seed must produce an independent run
 # ---------------------------------------------------------------------------
 
-def _cfg_pinning_base_seed():
-    return {"seed": 42, "collection": {"base_seed": 242}, "run": {"name": "arm_e12_s42"}}
+def _cfg_pinning_a_seed():
+    return {"seed": 42, "collection": {"scenario_seed": 242}, "run": {"name": "arm_e12_s42"}}
 
 
 def _cfg_pinning_nothing():
     return {"seed": 42, "collection": {}, "run": {"name": "arm"}}
 
 
-@pytest.mark.parametrize("factory", [_cfg_pinning_base_seed, _cfg_pinning_nothing])
+@pytest.mark.parametrize("factory", [_cfg_pinning_a_seed, _cfg_pinning_nothing])
 def test_seed_override_varies_hash_and_name(factory, tmp_path):
     """Every distinct --seed yields a distinct hashed config AND a distinct run name.
 
-    Otherwise a config pinning ``base_seed`` gets ONE ``train_hash`` for every
+    Otherwise a config pinning ``scenario_seed`` gets ONE ``train_hash`` for every
     seed, so the skip check finds the first seed's run and the second
     seed silently no-ops; and a config pinning neither varies the hash but not
     the NAME, so ``resolve_run_dir`` forks to ``<name>_1``.
@@ -96,7 +96,7 @@ def test_seed_override_is_a_noop_without_a_seed():
     This keeps the no-flag ``train_hash`` stable, so a run directory built
     without ``--seed`` stays skip-eligible.
     """
-    cfg = _cfg_pinning_base_seed()
+    cfg = _cfg_pinning_a_seed()
     before = json.dumps(cfg, sort_keys=True)
     name, master = apply_seed_override(cfg, None, "default")
     assert name == "arm_e12_s42"
@@ -107,12 +107,12 @@ def test_seed_override_is_a_noop_without_a_seed():
 def test_seed_override_suffixes_unless_the_pinned_seed_already_matches():
     """``endswith`` alone is not enough to decide the override is a no-op.
 
-    ``arm_e12_s42`` pins ``base_seed 242``, so ``--seed 42`` DOES change the run
+    ``arm_e12_s42`` pins ``scenario_seed 242``, so ``--seed 42`` DOES change the run
     while the name claims otherwise. The suffix is skipped only when the pinned
     seed already equals the override, so applying the same seed twice does not
     double-suffix.
     """
-    cfg = _cfg_pinning_base_seed()
+    cfg = _cfg_pinning_a_seed()
     assert apply_seed_override(cfg, 42, "default")[0] == "arm_e12_s42_s42"
     assert apply_seed_override(cfg, 42, "default")[0] == "arm_e12_s42_s42"
 

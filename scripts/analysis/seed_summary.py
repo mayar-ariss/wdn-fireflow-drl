@@ -33,8 +33,7 @@ def _without_seed(cfg: dict) -> dict:
     cfg = copy.deepcopy(cfg)
     cfg.pop("seed", None)
     cfg.get("run", {}).pop("name", None)
-    for k in ("scenario_seed", "base_seed"):
-        cfg.get("collection", {}).pop(k, None)
+    cfg.get("collection", {}).pop("scenario_seed", None)
     return cfg
 
 

@@ -83,11 +83,6 @@ def main(argv=None) -> None:
     if space != "multi_discrete":
         raise ValueError(f"action_space.type is {space!r}; only multi_discrete exists")
 
-    # `scenarios:` comes in through `!include`, so a track's sampling override is
-    # applied here instead of duplicating that file.
-    if cfg.get("scenario_sampling"):
-        cfg.setdefault("scenarios", {})["sampling"] = cfg["scenario_sampling"]
-
     prepared = prepare_run(cfg, args, "ppo_md_run")
     if prepared is None:
         return
