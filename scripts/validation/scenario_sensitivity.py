@@ -82,7 +82,7 @@ def _run(name: str, base: dict, out: Path, n: int, workers: int, config: str) ->
     py = sys.executable
     with open(out / f"{name}.log", "w") as log:
         subprocess.run([py, "scripts/data/generate_scenarios.py", "--config", str(out / f"{name}.yaml"),
-                        "--output-dir", str(out / name)], cwd=ROOT, check=True, stdout=log, stderr=log)
+                        "--output-dir", str(out / name), "--workers", str(workers)], cwd=ROOT, check=True, stdout=log, stderr=log)
         subprocess.run([py, "scripts/eval_baselines.py", "--config", config,
                         "--scenarios-path", str(out / name / "stress" / "scenarios.jsonl"),
                         "--output-dir", str(out / f"dn_{name}"), "--num-workers", str(workers)],
@@ -98,7 +98,7 @@ def _load(out: Path, name: str) -> pd.DataFrame:
     return x[x.alive.notna()]
 
 
-def main() -> int:
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--network", required=True, help="the data/networks/<net>/ to sweep")
     ap.add_argument("--config", required=True, help="training config whose env scores do-nothing")
@@ -106,8 +106,8 @@ def main() -> int:
     ap.add_argument("--n", type=int, default=200, help="fires per arm")
     ap.add_argument("--arms", default=",".join(ARMS), help="comma-separated subset; base is always run")
     ap.add_argument("--jobs", type=int, default=2, help="arms run at once")
-    ap.add_argument("--workers", type=int, default=4, help="eval workers per arm")
-    a = ap.parse_args()
+    ap.add_argument("--workers", type=int, default=4, help="workers per arm; a fire being generated can take 1.5 GB")
+    a = ap.parse_args(argv)
 
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)

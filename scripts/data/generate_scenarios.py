@@ -183,9 +183,8 @@ def _build_split(*, count: int, workers: int, **state) -> List[Tuple[str, dict]]
     state["fire_cfg"]["chain"]["tiers"] = {int(k): v for k, v in state["fire_cfg"]["chain"]["tiers"].items()}
     if workers <= 1 or count <= 1:
         return [_build_one(idx=i, **state) for i in range(count)]
-    # Specs are large to unpickle, so ~2 chunks per worker (floor 32).
     with ProcessPoolExecutor(max_workers=workers, initializer=_init_worker, initargs=(state,)) as pool:
-        return list(pool.map(_build_indexed, range(count), chunksize=max(32, count // (workers * 2))))
+        return list(pool.map(_build_indexed, range(count), chunksize=max(1, count // (workers * 4))))
 
 
 def _build_one(*, idx: int, split: str, base_seed: int, dt_minutes: int, horizon_steps: int,

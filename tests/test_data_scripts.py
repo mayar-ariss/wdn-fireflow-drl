@@ -62,3 +62,84 @@ def test_a_failed_stress_test_exits_with_an_error(tiny_cfg, tmp_path, monkeypatc
     monkeypatch.setattr(st, "run_episode", lambda env, spec, rng: {"scenario_id": "s", "converged": False, "error": "x"})
     assert st.main(argv) == 1
     assert json.loads((tmp_path / "net" / "stress_test_results.json").read_text())["n_errors"] == 2
+
+
+@pytest.fixture
+def corpus_config(tmp_path, monkeypatch):
+    """The template filled in for the 4-junction model on a grass square, and a runner of the generator."""
+    import wntr
+
+    from scripts import ROOT
+    from scripts.data import generate_scenarios as gs
+    from tests.test_derived_specs import _model
+    from wds.fire.landscape import Landscape
+
+    wn, n = _model(), 60
+    for k, name in enumerate(wn.node_name_list):
+        wn.get_node(name).coordinates = (4000.0 + 200.0 * k, 4000.0)          # feet; the square is 2.4 km
+    wntr.network.write_inpfile(wn, str(tmp_path / "m.inp"))
+    grass, flat, hours = np.full((n, n), 102), np.zeros((n, n)), np.arange(24 * 5) + 400_000 * 24
+    land = Landscape(grass, flat, flat - 1, 40.0, 0.0, n * 40.0,
+                     wind_obs=np.c_[hours, np.full(hours.size, 3.0), np.full(hours.size, 180.0)])
+    monkeypatch.setattr(gs, "_landscape", lambda net_dir, lc: land)
+    cfg = yaml.safe_load((ROOT / "templates" / "scenario_config.yaml").read_text())
+    cfg.update(inp_path=str(tmp_path / "m.inp"), episode={"dt_minutes": 5, "horizon_steps": 288})
+    cfg["generation"].update(n_train=5, n_val=1, n_eval=1, n_stress=1)
+    cfg["fire"]["chain"]["damage"]["service_connections"] = 100
+    cfg["fire"]["chain"]["response"]["engines"] = [2, 4]
+    (tmp_path / "s.yaml").write_text(yaml.safe_dump(cfg))
+
+    def run(out, workers):
+        monkeypatch.setattr("sys.argv", ["generate_scenarios.py", "--config", str(tmp_path / "s.yaml"),
+                                         "--output-dir", str(tmp_path / out), "--workers", str(workers)])
+        gs.main()
+        return tmp_path / out
+
+    return run
+
+
+@pytest.mark.slow
+def test_a_corpus_is_the_same_on_any_number_of_workers(corpus_config):
+    from wds.scenarios.library import load_scenarios, load_stamped, scenario_list_hash
+
+    one, two = corpus_config("one", 1), corpus_config("two", 2)
+    ids = []
+    for split, n in (("train", 5), ("val", 1), ("eval", 1), ("stress", 1)):
+        specs = load_scenarios(one / split)
+        assert len(specs) == n and all(s.fire["bursts"] for s in specs)
+        ids += [s.seed for s in specs]
+        for name in ("scenarios.jsonl", "fire_manifest.csv", "scenario_severity.json"):
+            assert (one / split / name).read_bytes() == (two / split / name).read_bytes()
+        assert len(load_stamped(one / split / "scenario_severity.json", scenario_list_hash(specs))["scenarios"]) == n
+    assert len(set(ids)) == 8                      # no split repeats another's fires
+
+
+def test_the_sweep_pairs_each_arm_with_the_base(tmp_path, monkeypatch):
+    """3 of 4 days survive in the base arm, 1 of 4 with 3 engines: collapse is up by a half."""
+    import pandas as pd
+
+    from scripts import ROOT
+    from scripts.validation import scenario_sensitivity as sweep
+
+    calls = []
+
+    def fake(cmd, **kw):
+        calls.append(cmd)
+        if "eval_baselines.py" in cmd[1]:
+            out = sweep.Path(cmd[cmd.index("--output-dir") + 1])
+            out.mkdir()
+            alive = 3 if out.name == "dn_base" else 1
+            rows = [{"scenario_id": f"s{i}", "termination_reason": "horizon" if i < alive else "terminate_below_m",
+                     "convergence_failure": False, "survived": i < alive, "zero_violation_day": False} for i in range(4)]
+            (out / "baseline_results_md_full.json").write_text(
+                json.dumps({"policies": {"do_nothing": {"episode_details": rows}}}))
+
+    monkeypatch.setattr(sweep.subprocess, "run", fake)
+    monkeypatch.setattr(sweep, "load_config", lambda p: yaml.safe_load((ROOT / "templates" / "scenario_config.yaml").read_text()))
+    assert sweep.main(["--network", "n", "--config", "c.yaml", "--out", str(tmp_path), "--n", "4",
+                       "--arms", "engines_3", "--workers", "3"]) == 0
+    assert len(calls) == 4 and all(c[c.index("--workers" if "generate" in c[1] else "--num-workers") + 1] == "3" for c in calls)
+    t = pd.read_csv(tmp_path / "sensitivity.csv").set_index("arm")
+    assert t.d_collapse.to_dict() == {"base": 0.0, "engines_3": 0.5}
+    over = yaml.safe_load((tmp_path / "engines_3.yaml").read_text())["generation"]
+    assert over["stress_overrides"] == {"chain": {"response": {"engines": [3, 3]}}} and over["n_train"] == 0
