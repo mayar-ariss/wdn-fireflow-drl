@@ -186,6 +186,7 @@ def main(argv=None) -> None:
     env_step = 0
     update_count = 0
     last_checkpoint_step = 0
+    rollout_size = ppo_cfg.rollout_steps * num_envs
     _crashed = False
     _interrupted = False
     t0 = time.time()
@@ -228,8 +229,7 @@ def main(argv=None) -> None:
                 env_step += num_envs
 
             # the rate at the start of this rollout, so the first phase runs at the full `lr`
-            opt_state.hyperparams["learning_rate"] = jnp.asarray(
-                lr_at(env_step - ppo_cfg.rollout_steps * num_envs), jnp.float32)
+            opt_state.hyperparams["learning_rate"] = jnp.asarray(lr_at(env_step - rollout_size), jnp.float32)
             params, opt_state, rng, agg, n_updates = ppo_update(
                 params, opt_state, rng, buffer=buffer, last_obs=obs, ppo_cfg=ppo_cfg,
                 apply_fn=apply_fn_jit, update_step_jit=update_step_jit)
@@ -243,7 +243,7 @@ def main(argv=None) -> None:
                     agg["episode_length_mean"] = float(np.mean(stats.finished_lengths[-100:]))
                 normalizer.log_into(agg)
                 metrics_logger.log(agg)
-                if update_count % 10 == 0:
+                if env_step // rollout_size % 10 == 0:
                     logger.info(_progress_line(env_step, agg))
 
             if env_step - last_checkpoint_step >= checkpoint_every:

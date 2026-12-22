@@ -14,12 +14,12 @@ import numpy as np
 
 def mean_ci(vals) -> Tuple[float, float, float]:
     """``(mean, ci_low, ci_high)``: normal-approximation 95 % CI on the sample
-    std (ddof=1); zero width for one value, NaN for none."""
+    std (ddof=1). One value has no interval (NaN bounds); none has no mean either."""
     v = np.asarray(vals, dtype=np.float64)
     if v.size == 0:
         return (float("nan"),) * 3
     m = float(v.mean())
-    se = float(v.std(ddof=1) / np.sqrt(v.size)) if v.size > 1 else 0.0
+    se = float(v.std(ddof=1) / np.sqrt(v.size)) if v.size > 1 else float("nan")
     return (m, m - 1.96 * se, m + 1.96 * se)
 
 

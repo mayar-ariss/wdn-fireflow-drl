@@ -85,3 +85,12 @@ def test_sampling_labels(tiny_cfg, tmp_path, monkeypatch, stubbed):
         assert len(slots) == 6 + 2 * len(died)
     with pytest.raises(ValueError, match="another terminate_below_m:"):
         sample_train_scenarios({**cfg, "env": {**env, "terminate_below_m": 10.0}}, specs)
+
+
+def test_one_value_has_no_interval():
+    import numpy as np
+
+    from scripts.paired_stats import mean_ci
+
+    mean, lo, hi = mean_ci([3.0])
+    assert mean == 3.0 and np.isnan([lo, hi]).all()

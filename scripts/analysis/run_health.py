@@ -105,10 +105,8 @@ def print_mechanism(runs, recs):
     """Pre-peak vs post-peak: the split that tests the entropy and critic explanations."""
     print(f"\n{'run':34s} {'entropy pk->end':>18} {'klStop pre/post':>16} "
           f"{'clip pre/post':>14} {'EV pre/post':>13}")
-    by = {r["run"]: r for r in recs}
-    for run_dir, rows, _ in runs:
-        d = by.get(run_dir.name)
-        if d is None or d["peak_idx"] >= len(rows) - 1:
+    for (_, rows), d in zip(runs, recs):
+        if d["peak_idx"] >= len(rows) - 1:
             continue
         pre, post = rows[:d["peak_idx"] + 1], rows[d["peak_idx"] + 1:]
         m = lambda seg, k: float(np.nanmean([x.get(k, np.nan) for x in seg]))
@@ -133,7 +131,7 @@ def main(argv=None) -> int:
     if not runs:
         print(f"no runs matching {args.run_glob} reached {args.min_steps:,} steps")
         return 1
-    recs = sorted((summarise(*r) for r in runs), key=lambda d: (d["net"], d["run"]))
+    recs = [summarise(*r) for r in runs]
     print_table(recs)
     if args.mechanism:
         print_mechanism(runs, recs)

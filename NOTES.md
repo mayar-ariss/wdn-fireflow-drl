@@ -243,7 +243,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   (model bytes), `code_fingerprint` (`eval_stack_files()`:
   `common.py`, `provenance.py`, `paired_stats.py`, `episodes.py`, `eval_policy.py`, `eval_baselines.py` and `wds/envs/`,
   not `rl/`) and `scenario_corpus_hash`;
-  the eval JSON also carries `provenance_drift`. A mismatch is a warning; an absent stamp is an UNVERIFIED note, never
+  the eval JSON also carries `provenance_drift` (the model and the split it scored). A mismatch is a warning; an absent stamp is an UNVERIFIED note, never
   a match. The reward fingerprint hashes `REWARD_FINGERPRINT_KEYS` and the scored set; an absent key stamps as the
   env's default.
 - Both evaluators cache on inputs only (config, model, corpus, episode count; eval also checkpoint, baseline and set;

@@ -175,3 +175,17 @@ def test_a_policy_is_compared_with_both_baselines_and_across_seeds(trained, tiny
     (tmp_path / "seed2" / "run_spec.json").write_text(json.dumps(spec))
     with pytest.raises(ValueError, match=r"more than the seed: \['ppo'\]"):
         summarise(files)
+
+
+def test_the_mechanism_table_keeps_two_networks_apart(tmp_path, capsys):
+    from scripts.analysis.run_health import main
+
+    for net, ev in (("a", 0.25), ("b", 0.75)):               # the same run name in both
+        logs = tmp_path / net / "arm_s1" / "logs"
+        logs.mkdir(parents=True)
+        (logs / "metrics.jsonl").write_text("".join(json.dumps({
+            "env_step": i, "episode_return_mean": -abs(i - 3.0), "episode_length_mean": 4, "clip_fraction": 0.1,
+            "approx_kl": 0.01, "entropy_joint": 1.0, "explained_variance": ev, "value_std": 1.0}) + "\n" for i in range(8)))
+    assert main(["--run-glob", str(tmp_path / "*" / "*"), "--min-steps", "0", "--mechanism"]) == 0
+    table = capsys.readouterr().out.split("EV pre/post")[1]
+    assert "0.25/ 0.25" in table and "0.75/ 0.75" in table

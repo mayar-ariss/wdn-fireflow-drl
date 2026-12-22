@@ -139,6 +139,11 @@ def test_train_and_corpus_hashes_are_distinct_quantities():
     # eval_policy stamps a re-hashed split with the corpus hash under BOTH keys
     cur = dict(rec, train_scenarios_hash="sha256:corpus")
     assert provenance_drift(rec, cur) == [], "*_scenarios_hash must never be read as a corpus hash"
+    # an evaluation reads one split: the others are not reported as unchecked
+    rec["eval_corpus_hash"] = "sha256:e"
+    assert "NOT RUN" in provenance_drift(rec, cur)[0]
+    assert provenance_drift({**rec, "val_corpus_hash": "sha256:v"}, {**cur, "eval_corpus_hash": "sha256:e"}, splits=("eval",)) == []
+    assert "CORPUS DRIFT (eval)" in provenance_drift(rec, {**cur, "eval_corpus_hash": "sha256:f"}, splits=("eval",))[0]
 
 
 # ---------------------------------------------------------------------------

@@ -458,7 +458,8 @@ def main(argv=None) -> None:
         training_provenance(cfg, {f"{args.scenario_set}_scenarios_hash":
                                   _corpus["scenario_corpus_hash"],
                                   f"{args.scenario_set}_corpus_hash":
-                                  _corpus["scenario_corpus_hash"]}))
+                                  _corpus["scenario_corpus_hash"]}),
+        splits=(args.scenario_set,))        # the only corpus this evaluation reads
     # Drift prints as [!], unverified as [.]: "cannot check" is not a mismatch.
     for _m in _drift:
         _hard = ("DRIFT" in _m)

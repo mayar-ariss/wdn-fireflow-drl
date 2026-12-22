@@ -165,11 +165,12 @@ def training_provenance(cfg: Dict[str, Any],
 
 
 def provenance_drift(recorded: Dict[str, Any] | None,
-                     current: Dict[str, Any] | None) -> list:
+                     current: Dict[str, Any] | None,
+                     splits: tuple = ("train", "val", "eval", "stress")) -> list:
     """Messages naming each stamped input whose content changed since training.
 
     Compares a ``run_spec.contracts`` block against a fresh
-    :func:`training_provenance`; [] when every shared key agrees. Absent is not
+    :func:`training_provenance` over ``splits``; [] when every shared key agrees. Absent is not
     matching: a missing stamp yields an unverified note, not silence.
     """
     msgs: list = []
@@ -187,7 +188,7 @@ def provenance_drift(recorded: Dict[str, Any] | None,
         msgs.append("design fingerprint absent from run_spec; the design these "
                     "weights were trained on is UNVERIFIED")
 
-    for split in ("train", "val", "eval", "stress"):
+    for split in splits:
         # `*_corpus_hash`, not `*_scenarios_hash`: on the train split the
         # latter hashes the oversampled slot list, not the corpus.
         k = f"{split}_corpus_hash"
