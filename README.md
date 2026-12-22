@@ -198,6 +198,7 @@ wds/fire/           wildfire impact chain: Behave fuels and surface spread, haza
 rl/                 the algorithm: MLP/GNN actor-critics, PPO update and epochs, reward
                     scaling, rollout buffer and GAE
 scripts/            trainer (train_ppo.py, train_common.py), evaluators,
+                    select_checkpoint.py (the checkpoint choice on val),
                     episodes.py (the one episode loop every evaluator plays),
                     paired_stats.py (the paired comparison against the baselines),
                     provenance.py (fingerprints), runs.py (run cache), common.py

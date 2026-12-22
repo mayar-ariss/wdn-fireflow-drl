@@ -337,7 +337,8 @@ def play_chunk(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, obs
     return rows
 
 
-def main(argv=None) -> None:
+def main(argv=None) -> Path:
+    """Evaluate as ``argv`` says; returns the results file."""
     configure_logging()
     parser = argparse.ArgumentParser(description="Evaluate a PPO policy on a scenario set.")
     parser.add_argument("--run-dir", required=True, help="Run directory containing checkpoints and run_spec.json.")
@@ -398,7 +399,7 @@ def main(argv=None) -> None:
     ).hexdigest()[:16]
     if not args.force and should_skip(output_path, eval_hash, label=f"eval {run_dir.name}"):
         print("  (pass --force to re-run anyway; the cache key does not cover the eval CODE)")
-        return
+        return output_path
 
     print(f"Evaluating: {run_dir.name}")
 
@@ -534,6 +535,7 @@ def main(argv=None) -> None:
     for label, key in (("WARNING", "warnings"), ("note", "notes")):
         extra += [f"  {label}: {m}" for m in dict.fromkeys(m for b in paired.values() for m in b.get(key, []))]
     print_eval_summary(results, f"PPO {space}", args.scenario_set, extra_lines=extra)
+    return output_path
 
 
 if __name__ == "__main__":

@@ -177,6 +177,36 @@ def test_a_policy_is_compared_with_both_baselines_and_across_seeds(trained, tiny
         summarise(files)
 
 
+@pytest.mark.slow
+def test_the_checkpoint_is_chosen_on_val(trained, tiny_cfg, monkeypatch):
+    import shutil
+
+    from scripts import eval_policy, select_checkpoint
+
+    run_dir, _ = trained
+    shutil.copy(tiny_cfg["scenarios"]["eval_path"], tiny_cfg["scenarios"]["val_path"])
+    pick = lambda: json.loads((run_dir / "chosen_checkpoint.json").read_text())       # noqa: E731
+    select_checkpoint.main(["--run-dir", str(run_dir), "--num-workers", "1"])
+    scored = {s["checkpoint"]: s["band_deficit_horizon"] for s in pick()["scores"]}
+    for name, file in (("step_12.pkl", "eval_md_val_12.json"), ("final.pkl", "eval_md_val.json")):
+        rows = json.loads((run_dir / file).read_text())["per_episode"]
+        assert len(rows) == 6 and scored[name] == pytest.approx(np.mean([r["band_deficit_horizon"] for r in rows]))
+
+    # the lowest wins, and of two equal ones the earlier; a higher return does not count
+    deficit = {"step_12.pkl": 2.0, "step_24.pkl": 1.0, "final.pkl": 1.0}
+
+    def fake(argv):
+        name, out = argv[argv.index("--checkpoint") + 1], run_dir / "fake.json"
+        out.write_text(json.dumps({"checkpoint_env_step": 12 if "12" in name else 24 + (name == "final.pkl"),
+                                   "per_episode": [{"band_deficit_horizon": deficit[name], "episode_return": deficit[name]}],
+                                   "scenario_corpus_hash": "h", "training_finished": True}))
+        return out
+
+    monkeypatch.setattr(eval_policy, "main", fake)
+    select_checkpoint.main(["--run-dir", str(run_dir), "--checkpoints", "final.pkl,step_12.pkl,step_24.pkl"])
+    assert pick()["chosen"] == "step_24.pkl"
+
+
 def test_the_mechanism_table_keeps_two_networks_apart(tmp_path, capsys):
     from scripts.analysis.run_health import main
 
