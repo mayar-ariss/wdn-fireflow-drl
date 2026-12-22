@@ -31,8 +31,8 @@ import numpy as np
 
 from scripts import ROOT
 from scripts.episodes import play_episode
-from scripts.paired_stats import (do_nothing_strata, mean_ci, paired_delta_stats,
-                                  paired_endpoints, severity_strata)
+from scripts.paired_stats import (do_nothing_strata, headline, mean_ci, paired_delta_stats,
+                                  paired_endpoints, severity_strata, verdict_line)
 from scripts.common import configure_logging
 from scripts.provenance import (
     design_fingerprint, design_mismatch, reward_fingerprint, code_fingerprint, code_mismatch,
@@ -205,8 +205,7 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any
     return {
         "warnings": warnings,
         "notes": notes,
-        # The objective's endpoints, paired by scenario id. The return delta is
-        # not the headline: it can be positive while band is worse.
+        # The objective's endpoints, paired by scenario id; `headline` reads the verdict here.
         "endpoints": paired_endpoints(
             episode_results, details,
             horizon=horizon,
@@ -216,7 +215,7 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any
             episode_results, details,
             horizon=horizon,
             exclude_ids=base_failed)} if policy == "do_nothing" else {}),
-        # The headline figure: baseline-convergence-failure episodes removed.
+        # The return, secondary: baseline-convergence-failure episodes removed.
         "clean": paired_delta_stats(clean),
         "convergence": {"baseline_failures_excluded": len(base_failed & set(ref) &
                                                           {str(r.get("scenario_id"))
@@ -299,7 +298,7 @@ def run_graph_spec(run_dir: Path) -> Optional[Dict[str, Any]]:
 
 
 def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, obs_map):
-    """``(params, apply_fn, action_fn)`` for a checkpoint, rebuilt through the trainer's factory."""
+    """``(checkpoint, apply_fn, action_fn)``, the network rebuilt through the trainer's factory."""
     import jax
     import jax.numpy as jnp
 
@@ -307,7 +306,7 @@ def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, ob
     from rl.networks import eval_action_md
 
     with open(ckpt_path, "rb") as f:
-        params = pickle.load(f)["params"]
+        checkpoint = pickle.load(f)
 
     network = build_actor_critic_md(
         cfg.get("network", {}),
@@ -326,7 +325,7 @@ def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, ob
     def action_fn(output, mask):
         return eval_action_md(output.logits, jnp.asarray(mask))
 
-    return params, apply_fn, action_fn
+    return checkpoint, apply_fn, action_fn
 
 
 # =============================================================================
@@ -407,11 +406,12 @@ def main(argv=None) -> None:
     # The eval parameters and the bytes of the model, corpus and baseline are keyed, so
     # changing --n-episodes, rebuilding the model or re-measuring the bar re-runs.
     # `ckpt_path`, not the lexicographically last checkpoint.
+    finished = (run_dir / "checkpoints" / ".run_hash").exists()      # the trainer writes it on a clean end only
     eval_hash = hashlib.sha256(
         "|".join([compute_input_hash(cfg, run_dir / "config.yaml", ckpt_path,
                                      resolve_scenario_path(cfg, args.scenario_set),
                                      *( [baseline_path] if baseline_path else [] )),
-                  str(args.n_episodes), args.scenario_set]).encode()
+                  str(args.n_episodes), args.scenario_set, str(finished)]).encode()
     ).hexdigest()[:16]
     if not args.force and should_skip(output_path, eval_hash, label=f"eval {run_dir.name}"):
         print("  (pass --force to re-run anyway; the cache key does not cover the eval CODE)")
@@ -485,11 +485,11 @@ def main(argv=None) -> None:
         _hard = ("DRIFT" in _m)
         print(f"  {'[!]' if _hard else '[.]'} {_m}")
 
-    params, apply_fn, action_fn = load_policy(run_dir, ckpt_path, cfg, catalog, obs_map)
+    checkpoint, apply_fn, action_fn = load_policy(run_dir, ckpt_path, cfg, catalog, obs_map)
     env = make_env(cfg, observation_map=obs_map, catalog=catalog)
 
     t0 = time.time()
-    results, episodes = evaluate(eval_scenarios, env, params, apply_fn, action_fn)
+    results, episodes = evaluate(eval_scenarios, env, checkpoint["params"], apply_fn, action_fn)
     env.close()
     print(f"Evaluation completed in {time.time() - t0:.1f}s")
 
@@ -508,6 +508,8 @@ def main(argv=None) -> None:
         "action_space_type": space,
         "action_catalog_md_hash": catalog.hash(),
         "checkpoint": str(ckpt_path),
+        "checkpoint_env_step": checkpoint["env_step"],
+        "training_finished": finished,
         "scenario_set": args.scenario_set,
         "n_scenarios_available": len(scenarios),
         "reward_fingerprint": reward_fingerprint(cfg.get("env", {})),
@@ -536,19 +538,19 @@ def main(argv=None) -> None:
     extra = []
     if "mean_actions_changed_per_step" in results:
         extra.append(f"\nActions changed/step: {results['mean_actions_changed_per_step']:.1f} / {catalog.n_actuators}")
+    if not finished:
+        extra.append(f"\nWARNING: this run did not finish training; {ckpt_path.name} is from step "
+                     f"{checkpoint['env_step']:,}")
     for name, block in paired.items():
-        if not block.get("n_paired"):
-            extra.append(f"\nPaired vs {name}: UNAVAILABLE -- {block.get('skipped', 'unknown reason')}")
-            continue
-        # the verdict uses the clean set: a failed baseline is a broken reference
-        head = block.get("clean") or block
-        crossed = "CROSSED" if head["delta_ci_low"] > 0 else (
-            "not crossed" if head["delta_ci_high"] < 0 else "inconclusive (CI spans 0)")
-        extra.append(
-            f"\nPaired vs {name}: delta {head['delta_mean']:+.2f} 95% CI "
-            f"[{head['delta_ci_low']:+.2f}, {head['delta_ci_high']:+.2f}] -> {crossed}; "
-            f"{head['n_paired']} of {block['n_policy_episodes']} episodes paired against "
-            f"{block['baseline_file']}")
+        extra.append(f"\nPaired vs {name}: {verdict_line(headline(block))}")
+        ret = block.get("clean")
+        if ret:
+            extra.append(f"  return, secondary: {ret['delta_mean']:+.2f} [{ret['delta_ci_low']:+.2f}, "
+                         f"{ret['delta_ci_high']:+.2f}]; {ret['n_paired']} of {block['n_policy_episodes']} "
+                         f"episodes paired against {block['baseline_file']}")
+        if (block.get("convergence") or {}).get("policy_failures_kept"):
+            extra.append(f"  {block['convergence']['policy_failures_kept']} policy day(s) ended in a solver failure: "
+                         "the band deficit counts the missing steps as worst, the return may not")
         extra += [f"  WARNING: {w}" for w in block.get("warnings", [])]
         extra += [f"  note: {n}" for n in block.get("notes", [])]
     print_eval_summary(results, f"PPO {space}", args.scenario_set, extra_lines=extra)

@@ -126,8 +126,7 @@ def test_sign_test_reports_counts_ties_and_direction():
 
 def test_a_policy_that_never_loses_is_not_called_worse():
     """Do-nothing keeps most days in band, where the best policy can only tie."""
-    from scripts.analysis.run_health import verdict
-    from scripts.paired_stats import paired_delta_stats
+    from scripts.paired_stats import paired_delta_stats, verdict
 
     stats = paired_delta_stats([10.0] * 30 + [0.0] * 270)
     assert stats["sign_test_direction"] == "for" and stats["sign_test_p"] < 0.01

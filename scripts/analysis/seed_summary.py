@@ -4,7 +4,7 @@
 Takes one ``eval_md_eval*.json`` per seed, each of the checkpoint chosen on ``val``.
 The unit is the seed: each file gives one paired mean, and the interval is over those,
 so it covers training luck on this eval set. The per-seed files hold the interval over
-fires. Refuses files that differ in anything but the seed.
+fires. Refuses files that differ in anything but the seed, and runs that did not finish.
 
     python scripts/analysis/seed_summary.py runs/<net>/<arm>_s*/eval_md_eval_<step>.json
 """
@@ -19,13 +19,13 @@ import argparse
 import copy
 import json
 
-from scripts.paired_stats import seed_ci
+from scripts.paired_stats import headline, seed_ci
 
 _SAME = ("scenario_set", "scenario_corpus_hash", "reward_fingerprint", "design_fingerprint", "code_fingerprint")
 _ENDPOINTS = {      # positive = the policy is better
-    "return": lambda b: b["clean"]["delta_mean"],
-    "band deficit, m": lambda b: b["endpoints"]["band_deficit_horizon"]["delta_mean"],
+    "band deficit, m": lambda b: headline(b)["delta_mean"],      # the headline
     "days survived": lambda b: b["endpoints"]["survival"]["policy_only"] - b["endpoints"]["survival"]["baseline_only"],
+    "return": lambda b: b["clean"]["delta_mean"],                # a solver failure can go uncharged here
 }
 
 
@@ -50,11 +50,16 @@ def summarise(files) -> dict:
         differ = [k for k in sorted({*a, *b}) if a.get(k) != b.get(k)] + [k for k in _SAME if d.get(k) != docs[0].get(k)]
         if differ:
             raise ValueError(f"{f} differs from {files[0]} in more than the seed: {differ}")
-    out: dict = {"seeds": seeds}
+    unfinished = [str(f) for f, d in zip(files, docs) if d.get("training_finished") is not True]
+    if unfinished:
+        raise ValueError(f"training did not finish, or an old eval file does not say (re-run eval_policy.py): {unfinished}")
+    out: dict = {"seeds": seeds,
+                 "policy_solver_failures": [d["paired_vs_do_nothing"].get("convergence", {}).get("policy_failures_kept")
+                                            for d in docs]}
     for base in ("do_nothing", "static_posture"):
         blocks = [d.get(f"paired_vs_{base}") or {} for d in docs]
-        bad = [f"{f}: {b.get('skipped') or b['warnings']}" for f, b in zip(files, blocks)
-               if not b.get("n_paired") or b.get("warnings")]
+        bad = [f"{f}: {why}" for f, b in zip(files, blocks)
+               if (why := headline(b).get("unavailable") or b.get("warnings"))]
         if bad:
             raise ValueError(f"not comparable with {base}: {bad}")
         out[base] = {}
@@ -74,6 +79,8 @@ def main(argv=None) -> int:
         for name, r in s[base].items():
             print(f"  vs {base:15s} {name:16s} {r['mean']:+9.3f} [{r['ci_low']:+.3f}, {r['ci_high']:+.3f}]"
                   f"   per seed {', '.join(f'{v:+.3f}' for v in r['per_seed'])}")
+    print(f"  policy days ended by a solver failure, per seed: {s['policy_solver_failures']}"
+          "; the band deficit counts their missing steps as worst, the return may not")
     return 0
 
 

@@ -91,6 +91,36 @@ def paired_delta_stats(vals) -> Dict[str, Any] | None:
             "sign_test_direction": "for" if wins > losses else ("against" if losses > wins else "tie")}
 
 
+def verdict(e: Dict[str, Any]) -> str:
+    """The mean alone can call a tail-carried result a crossing; name which statistics agree."""
+    sure = e["sign_test_p"] < 0.05                  # False on NaN: nothing but ties
+    if e["delta_ci_low"] > 0:
+        if sure and e["sign_test_direction"] == "for":
+            return "CROSSED (mean and sign test agree)"
+        return "crossed on the MEAN only, TAIL-CARRIED" + (" -- sign test is AGAINST" if sure else "")
+    return "not crossed" if e["delta_ci_high"] < 0 else "inconclusive (CI spans 0)"
+
+
+def headline(block: Dict[str, Any]) -> Dict[str, Any]:
+    """The paired band deficit of a ``paired_vs_*`` block (positive = better), or ``{"unavailable": why}``.
+
+    Never the return: a solver failure can end a day uncharged, so a crashed day scores
+    well on it, while the band deficit counts the missing steps at the cap.
+    """
+    ends = block.get("endpoints") or {}
+    return ends.get("band_deficit_horizon") or {
+        "unavailable": block.get("skipped") or ends.get("skipped") or "the file carries no band deficit"}
+
+
+def verdict_line(head: Dict[str, Any]) -> str:
+    """:func:`headline` in one line; every script that states a result prints this one."""
+    if "unavailable" in head:
+        return f"UNAVAILABLE -- {head['unavailable']}"
+    return (f"band deficit cut by {head['delta_mean']:+.2f} m [{head['delta_ci_low']:+.2f}, {head['delta_ci_high']:+.2f}]  "
+            f"n={head['n_paired']}  med {head['delta_median']:+.2f}  W/L/T {head['wins']}/{head['losses']}/{head['ties']}  "
+            f"p={head['sign_test_p']:.2g}  -> {verdict(head)}")
+
+
 def survived(row: Dict[str, Any]) -> bool | None:
     """Survival from ``termination_reason``; None if undecidable.
 

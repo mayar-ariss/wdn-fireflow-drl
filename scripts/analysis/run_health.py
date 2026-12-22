@@ -9,9 +9,9 @@ UP marks a run that got more exploratory), critic failure
 (``clip_fraction`` median above 0.20, ``approx_kl``, KL-guard stops). A clip
 median above 0.20 is not evidence about the task.
 
-Select checkpoints on the ``val`` split, never on ``eval``, whose paired result
-(printed under each run when ``eval_md_eval.json`` exists) is the one reported. The curve is ``episode_return_mean``;
-``return_mean`` is discounted.
+Select checkpoints on the ``val`` split, never on ``eval``. The paired result of every
+checkpoint scored on ``eval`` (``eval_md_eval*.json``) is printed under its run. The curve
+is ``episode_return_mean``; ``return_mean`` is discounted.
 
 Usage:
     python scripts/analysis/run_health.py                    # all runs past --min-steps
@@ -24,9 +24,14 @@ import argparse
 import glob
 import json
 import os
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # repo root first on sys.path
+
 import numpy as np
+
+from scripts.paired_stats import headline, verdict_line
 
 #: Above this, PPO is fighting its own trust region every update.
 HEALTHY_CLIP_MAX = 0.20
@@ -46,15 +51,15 @@ def load_runs(run_glob: str, min_steps: int):
     return out
 
 
-def paired_eval(run_dir: Path) -> dict | None:
-    """The eval-set paired delta vs do-nothing; a val, stress, train or mid-run
-    checkpoint eval answers a different question."""
-    ev = run_dir / "eval_md_eval.json"
-    if not ev.exists():
-        return None
-    paired = json.loads(ev.read_text(encoding="utf-8")).get("paired_vs_do_nothing") or {}
-    head = paired.get("clean") or paired
-    return head if head.get("n_paired") else None
+def paired_evals(run_dir: Path) -> list[dict]:
+    """The result vs do-nothing of each checkpoint scored on the eval set, by step. The one
+    chosen on ``val`` is in ``eval_md_eval_<step>.json``; a val, stress or train eval
+    answers a different question."""
+    docs = [json.loads(p.read_text(encoding="utf-8")) for p in run_dir.glob("eval_md_eval*.json")]
+    out = [{"checkpoint": Path(d["checkpoint"]).name, "env_step": d.get("checkpoint_env_step"),
+            "training_finished": d.get("training_finished"),
+            **headline(d.get("paired_vs_do_nothing") or {})} for d in docs]
+    return sorted(out, key=lambda e: e["env_step"] or 0)
 
 
 def summarise(run_dir, rows):
@@ -77,21 +82,9 @@ def summarise(run_dir, rows):
         value_std=float(np.nanmedian(g("value_std"))),
         kl_stop_pct=100.0 * float((stops >= 0).mean()),
         coverage=rows[-1].get("scenario_coverage", float("nan")),
-        eval=paired_eval(run_dir),
+        evals=paired_evals(run_dir),
         peak_idx=pk,
     )
-
-
-def verdict(e: dict) -> str:
-    """The mean alone can call a tail-carried result a crossing; name which statistics agree."""
-    side, p = e.get("sign_test_direction"), e.get("sign_test_p")
-    robust_for = side == "for" and p is not None and p < 0.05
-    robust_against = side == "against" and p is not None and p < 0.05
-    if e["delta_ci_low"] > 0:
-        return ("CROSSED (mean and sign test agree)" if robust_for
-                else "crossed on the MEAN only, TAIL-CARRIED"
-                + (" -- sign test is AGAINST" if robust_against else ""))
-    return "not crossed" if e["delta_ci_high"] < 0 else "inconclusive (CI spans 0)"
 
 
 def print_table(recs):
@@ -103,13 +96,9 @@ def print_table(recs):
               f"{d['decay']:8.1f} {d['len_final']:6.1f} "
               f"{d['clip_med']:8.2f} {d['kl_med']:7.3f} {d['kl_stop_pct']:6.0f}% "
               f"{d['ev_final']:6.2f} {d['value_std']:7.1f} {d['coverage']:5.2f}{flag}")
-        e = d["eval"]
-        if e:
-            p = e.get("sign_test_p")
-            print(f"{'':34s} EVAL n={e['n_paired']}  delta {e['delta_mean']:+.2f} "
-                  f"[{e['delta_ci_low']:+.2f}, {e['delta_ci_high']:+.2f}]  "
-                  f"med {e['delta_median']:+.2f}  W/L/T {e.get('wins')}/{e.get('losses')}/{e.get('ties')}  "
-                  f"p={'n/a' if p is None else format(p, '.2g')}  -> {verdict(e)}")
+        for e in d["evals"]:
+            state = {True: "", False: ", RUN NOT FINISHED"}.get(e["training_finished"], ", old file: finish not recorded")
+            print(f"{'':34s} EVAL {e['checkpoint']} (step {e['env_step']}{state})  {verdict_line(e)}")
 
 
 def print_mechanism(runs, recs):

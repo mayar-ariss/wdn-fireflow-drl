@@ -237,6 +237,27 @@ def test_baseline_convergence_failures_are_excluded_one_sidedly(eval_mod, tmp_pa
     assert out["per_tier"]["1"]["n"] == 10
 
 
+def test_a_policy_that_crashes_the_solver_is_not_called_better(eval_mod, tmp_path) -> None:
+    """Uncharged, a crashed day ends early on a good return; its missing steps are at the 25 m cap."""
+    from scripts.paired_stats import headline, verdict_line
+
+    base = tmp_path / "bar.json"
+    base.write_text(json.dumps({"policies": {"do_nothing": {"episode_details": [
+        {"scenario_id": f"e{i}", "episode_return": -64.4, "band_deficit_horizon": 2.7,
+         "termination_reason": "horizon"} for i in range(8)]}}}))
+    episodes = [{"scenario_id": f"e{i}", "episode_return": -1.1, "band_deficit_horizon": 21.9,
+                 "termination_reason": "pda_failure"} for i in range(8)]
+    out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
+    assert out["clean"]["delta_mean"] > 0                       # the return alone says "better"
+    assert headline(out)["delta_mean"] == pytest.approx(2.7 - 21.9)
+    assert verdict_line(headline(out)).endswith("-> not crossed")
+    # no band deficit: say why, never fall back to the return
+    for e in episodes:
+        del e["band_deficit_horizon"]
+    line = verdict_line(headline(eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)))
+    assert line.startswith("UNAVAILABLE") and "band_deficit_horizon" in line
+
+
 def test_policy_convergence_failures_are_kept_and_counted(eval_mod, tmp_path) -> None:
     """Dropping the policy's own collapses would let it erase its worst episodes."""
     rows = [(f"e{i}", -20.0, False) for i in range(8)]

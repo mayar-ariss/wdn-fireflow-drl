@@ -99,10 +99,12 @@ def test_a_crashed_run_is_not_marked_complete(tiny_cfg, tmp_path, monkeypatch):
 
 
 @pytest.mark.slow
-def test_a_policy_is_compared_with_both_baselines_and_across_seeds(trained, tiny_cfg, tmp_path):
+def test_a_policy_is_compared_with_both_baselines_and_across_seeds(trained, tiny_cfg, tmp_path, capsys):
     """train -> bars -> evaluation -> seed summary, on the run above."""
     from scripts import eval_baselines, eval_policy
+    from scripts.analysis.run_health import paired_evals
     from scripts.analysis.seed_summary import summarise
+    from scripts.paired_stats import headline, verdict_line
     from wds.envs.catalog import MultiDiscreteActionCatalog
 
     run_dir, _ = trained
@@ -112,8 +114,23 @@ def test_a_policy_is_compared_with_both_baselines_and_across_seeds(trained, tiny
     assert {n: r[0]["actuators_changed_per_step"] for n, r in rows.items()} == {
         "do_nothing": 0.0, "static_posture": 0.5, "max_pumps_valves": 0.5}      # 2 actuators, once in 4 steps
 
+    done = run_dir / "checkpoints" / ".run_hash"
+    done.rename(tmp_path / "done")                              # an interrupted run: final.pkl, not marked done
     eval_policy.main(["--run-dir", str(run_dir), "--baseline", str(bar)])
-    ev = json.loads((run_dir / "eval_md_eval.json").read_text())
+    unfinished = json.loads((run_dir / "eval_md_eval.json").read_text())
+    assert "did not finish training" in capsys.readouterr().out and unfinished["training_finished"] is False
+    (tmp_path / "done").rename(done)
+    eval_policy.main(["--run-dir", str(run_dir), "--baseline", str(bar)])      # re-scored, not a cache hit
+    ev, printed = json.loads((run_dir / "eval_md_eval.json").read_text()), capsys.readouterr().out
+    assert ev["training_finished"] is True and "did not finish" not in printed
+
+    # the health table reads the checkpoint chosen on val too, and states the same verdict
+    chosen = {**ev, "checkpoint": "checkpoints/step_12.pkl", "checkpoint_env_step": 12}
+    (run_dir / "eval_md_eval_12.json").write_text(json.dumps(chosen))
+    evals = paired_evals(run_dir)
+    assert [(e["checkpoint"], e["env_step"]) for e in evals] == [("step_12.pkl", 12), ("final.pkl", 24)]
+    assert verdict_line(evals[1]) == verdict_line(headline(ev["paired_vs_do_nothing"])) and verdict_line(evals[1]) in printed
+
     ret = {str(r["scenario_id"]): r["episode_return"] for r in ev["per_episode"]}
     for name in ("do_nothing", "static_posture"):
         block = ev[f"paired_vs_{name}"]
@@ -142,6 +159,11 @@ def test_a_policy_is_compared_with_both_baselines_and_across_seeds(trained, tiny
     got, base = summarise(files)["static_posture"]["return"], ev["paired_vs_static_posture"]["clean"]["delta_mean"]
     assert got["mean"] == pytest.approx(base + 1.0)
     assert got["ci_high"] - got["mean"] == pytest.approx(4.3027 / 3 ** 0.5, rel=1e-4)      # t(0.975, df 2), sd 1
+    good = files[2].read_text()
+    files[2].write_text(json.dumps({**json.loads(good), "training_finished": False}))
+    with pytest.raises(ValueError, match="did not finish"):
+        summarise(files)
+    files[2].write_text(good)
     with pytest.raises(ValueError, match="one per seed"):
         summarise([files[0], files[0]])
     spec["config"]["ppo"]["entropy_coef"] = 0.5

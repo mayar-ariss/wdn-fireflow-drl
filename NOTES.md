@@ -222,7 +222,8 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   not the posture has not shown that learning was needed. The baselines ignore the rate limit, which favours them.
   `max_pumps_valves` and oracles are diagnostics; never table them as the bar.
 - Report an arm over several seeds: `scripts/analysis/seed_summary.py` takes one eval file per seed and gives the mean and a
-  t-interval over seeds against both baselines.
+  t-interval over seeds against both baselines. It refuses a run that did not finish training (`training_finished` in the eval
+  file: the run has `checkpoints/.run_hash`).
 - `eval_baselines.py --config <cfg> --output-dir <dir>` runs all three baselines on every scenario. The
   default `runs/<net>/baselines_md/` is overwritten in place: give each reward generation its own dir and pass
   `--baseline <dir>/baseline_results_md_full.json` explicitly. Measure the bar under the policy's own
@@ -243,7 +244,8 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 - Baseline solver failures are excluded one-sidedly (failed policy episodes are kept). `endpoints` reports
   `band_deficit_horizon` (dead steps at the cap; positive = better), `band_horizon`, survival by exact McNemar with
   `attainable_p_floor` = 2 x 2^-k (a row at its floor is underpowered, not negative), `zero_violation_days` and
-  `band_full_both_survive`. Under the hinge objective these are the headline; the return delta is secondary.
+  `band_full_both_survive`. The verdict is read on `band_deficit_horizon` everywhere (`paired_stats.headline`,
+  `verdict_line`), never on the return: with `solver_failure_is_truncation` a crashed day ends uncharged and scores well.
   Survival comes from `termination_reason` (`horizon`), never from episode length; a solver failure counts as
   neither. Survival and band differences need very different n: a sample that settles one may not settle the other.
 - Report every sign test with W/L/T, tie fraction and explicit direction. Ties are left out of the test: the best
