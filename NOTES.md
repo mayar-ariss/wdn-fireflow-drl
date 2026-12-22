@@ -24,13 +24,14 @@ Data lives under `data/` (the repo ships no network); the trainer writes to `run
     Nothing in this repo strips actuators from a model or rebuilds one. Demand is fixed data in it (base demands and
     their patterns); nothing here regenerates it, and changing it makes a new model and stales every bar, label and
     run. The env runs it at the corpus's `dt_minutes` for `horizon_steps`, overwrites its duration, time steps and
-    PDA options, and takes every pump and every PRV as an actuator, in file order. Fire leaks need
+    PDA options, removes its simple `[CONTROLS]`, and takes every pump and every PRV as an actuator, in file order. It
+    refuses `[RULES]` and pump speed patterns, which would override the agent. Fire leaks need
     `[OPTIONS] EMITTER EXPONENT 0.5`: EPANET applies one exponent to every emitter, so the env refuses another once a
     leak starts.
   - `scenario_config.yaml` and `configs/<run>.yaml`, copied from `templates/` and filled in.
   - `specs/customer_junctions*.json`, the scored junction set the config names (`env.customer_junctions_path`),
-    written by hand. The observation map and the GNN graph are built from the `.inp` when a run starts
-    (`wds.envs.env.build_observation_map`, `wds.graph_spec`).
+    written by hand; a name the model lacks, or an empty list, is refused. The observation map and the GNN graph
+    are built from the `.inp` when a run starts (`wds.envs.env.build_observation_map`, `wds.graph_spec`).
   - Optionally `actuator_spec.yaml` (`actuators[].id`, `type`, `role`): `build_catalog.py` drops a PRV whose role
     contains `isolat`.
 - Still to come with the rebuilt networks: which pumps and PRVs are controllable and their safe ranges, the consumer

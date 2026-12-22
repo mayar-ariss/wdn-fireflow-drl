@@ -277,14 +277,13 @@ class ScoringMixin:
             "fire_pressure_min_m": float(min_p if np.isfinite(min_p) else 0.0),
         }
 
-    def _compute_customer_indices(self) -> np.ndarray | None:
-        if not self._customer_ids:
-            return None
+    def _compute_customer_indices(self) -> np.ndarray:
         idx = self._junction_index
-        indices = [idx[j] for j in self._customer_ids if j in idx]
-        if not indices:
-            return None
-        return np.asarray(indices, dtype=int)
+        missing = [j for j in self._customer_ids if j not in idx]
+        if missing:     # left out, they would score as in band
+            raise ValueError(f"{self._customer_junctions_path} names {len(missing)} junctions that are not in "
+                             f"{self.inp_path}: {missing[:5]}")
+        return np.asarray([idx[j] for j in self._customer_ids], dtype=int)
 
     def _step_weights_lps(self) -> np.ndarray | None:
         """Requested demand at THIS step per junction, L/s: base x pattern x multiplier,
@@ -377,7 +376,10 @@ class ScoringMixin:
     def _load_customer_ids(self, path: str) -> List[str]:
         # A missing or malformed file must fail here: an empty list scores a zero reward.
         try:
-            return [str(x) for x in json.loads(Path(path).read_text(encoding="utf-8"))["junction_ids"]]
+            ids = [str(x) for x in json.loads(Path(path).read_text(encoding="utf-8"))["junction_ids"]]
+            if not ids:
+                raise ValueError("it is empty")
+            return ids
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise ValueError(
                 f"customer_junctions_path {path}: cannot read its 'junction_ids' list ({exc!r})") from exc

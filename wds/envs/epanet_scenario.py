@@ -176,7 +176,8 @@ class ScenarioMixin:
         for jid, val in uplift_by_j.items():
             idx = self._junction_index.get(str(jid))
             if idx is None:
-                continue
+                raise ValueError(f"scenario {self._current.scenario_id} has a fire at {jid}, which is not a "
+                                 f"junction of {self.inp_path}")
             v = float(val)
             if v <= 0.0:
                 continue
@@ -220,6 +221,11 @@ class ScenarioMixin:
                 "Provide inp_path in the environment config or constructor."
             )
         wn = wntr.network.WaterNetworkModel(self.inp_path)
+        rules = [n for n, c in wn.controls() if not isinstance(c, wntr.network.controls.Control)]
+        patterned = [p for p in wn.pump_name_list if wn.get_link(p).speed_pattern_name]
+        if rules or patterned:
+            raise ValueError(f"{self.inp_path} would override the agent: [RULES] {rules[:5]}, pumps with a speed "
+                             f"pattern {patterned[:5]}; remove them from the model")
 
         dt_seconds = int(spec.dt_minutes) * 60
         wn.options.time.hydraulic_timestep = dt_seconds
