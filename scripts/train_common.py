@@ -117,10 +117,11 @@ def apply_cli_overrides(cfg: Dict[str, Any], args: argparse.Namespace) -> Dict[s
     return cfg
 
 
-def check_config_keys(cfg: Dict[str, Any]) -> None:
+def check_config(cfg: Dict[str, Any]) -> None:
     """Raise ``ValueError`` on a key nothing reads: misspelled, retired or in the wrong
-    block (``gamma`` belongs under ``learner``), it would train the default instead.
-    The ``env`` block is checked by ``make_env``.
+    block (``gamma`` belongs under ``learner``), it would train the default instead. The
+    same for a misspelled choice and for a quoted ``"false"``, which Python reads as true.
+    The keys of the ``env`` block are checked by ``make_env``.
     """
     from dataclasses import fields
 
@@ -153,6 +154,18 @@ def check_config_keys(cfg: Dict[str, Any]) -> None:
         unknown += [f"{block}.{k}".lstrip(".") for k in sorted(set(node) - keys)]
     if unknown:
         raise ValueError(f"config keys nothing reads: {unknown}; templates/train.yaml lists every key and its block")
+
+    def quoted(node, path):
+        if isinstance(node, dict):
+            return [p for k, v in node.items() for p in quoted(v, f"{path}.{k}")]
+        return [path[1:]] if str(node).lower() in ("true", "false", "yes", "no", "on", "off") and not isinstance(node, bool) else []
+
+    if quoted(cfg, ""):
+        raise ValueError(f"write true or false without quotes: {quoted(cfg, '')}")
+    for block, key, allowed in ((cfg.get("learner"), "lr_schedule", ("constant", "linear", "cosine")),
+                                ((cfg.get("scenarios") or {}).get("sampling"), "oversample", ("rescuable", "died"))):
+        if (block or {}).get(key, allowed[0]) not in allowed:
+            raise ValueError(f"{key}: {block[key]!r} is not one of {allowed}")
 
 
 def build_ppo_config(cfg: Dict[str, Any]):
@@ -258,9 +271,9 @@ def apply_sampling(cfg: Dict[str, Any], train_scenarios: list, labels: Dict[str,
     sev = (load_conveyance_labels(cfg, "train", scenario_list_hash(train_scenarios))
            if sampling.get("exclude_conveyance_limited") else {})
     if sampling.get("exclude_conveyance_limited") and not sev:
-        logger.warning("exclude_conveyance_limited set but no scenario_severity.json found; "
-                       "regenerate the corpus with scripts/data/generate_scenarios.py. NOT excluding.")
-    field = "rescuable" if oversample == "rescuable" else "died"   # labels carry "died", never "deaths"
+        # training on the full corpus instead would be a distribution the config does not name
+        raise FileNotFoundError("exclude_conveyance_limited needs scenario_severity.json beside the train corpus; "
+                                "regenerate the corpus with scripts/data/generate_scenarios.py")
     kept, boosted, n_tier, n_conv = [], 0, 0, 0
     for sp in train_scenarios:
         sid = str(sp.scenario_id)
@@ -272,7 +285,7 @@ def apply_sampling(cfg: Dict[str, Any], train_scenarios: list, labels: Dict[str,
             n_conv += 1
             continue
         kept.append(sp)
-        if wt > 1 and bool(lab.get(field, False)):
+        if wt > 1 and bool(lab.get(oversample, False)):
             kept.extend([sp] * (wt - 1))
             boosted += 1
     logger.info("Sampling: %d -> %d scenario slots (tier_exclude=%s dropped %d, "

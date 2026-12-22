@@ -32,3 +32,12 @@ def test_a_split_that_would_repeat_another_splits_fires_is_refused(tmp_path, mon
                                    "generation": {"n_train": n, "n_val": 1, "n_eval": 1, "n_stress": 0}}))
         with pytest.raises((ValueError, FileNotFoundError), match=error):
             gs.main()
+
+
+def test_a_filter_without_its_severity_file_is_refused(tmp_path):
+    from scripts.train_common import apply_sampling
+
+    cfg = {"env": {"inp_path": "data/networks/n/n.inp"},
+           "scenarios": {"train_path": str(tmp_path / "scenarios.jsonl"), "sampling": {"exclude_conveyance_limited": True}}}
+    with pytest.raises(FileNotFoundError, match="scenario_severity.json"):
+        apply_sampling(cfg, [], {}, "rescuable")

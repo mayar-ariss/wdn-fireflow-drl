@@ -187,11 +187,12 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 - Configs with `scenarios.sampling.labels_path` need `scenarios/train/scenario_labels.json`, which is not in the tree:
   run `compute_scenario_baselines.py --config <run config>` first (the trainer raises without it, and on a missing train
   corpus). That script scores do-nothing under the config it is given and a -5 m posture. `scenarios.sampling`
-  takes (`oversample: rescuable` default, `tier_exclude`,
-  `exclude_conveyance_limited` default off; set it explicitly so it enters `train_hash`). The scenario cursor is a shuffled
+  also takes `oversample` (`rescuable`, the default, or `died`), `tier_exclude` and
+  `exclude_conveyance_limited` (default off; set it explicitly so it enters `train_hash`). The scenario cursor is a shuffled
   sweep reseeded per pass (`collection.scenario_shuffle: false` keeps file order).
-- The trainer refuses any config key nothing reads (`check_config_keys`; `make_env` for `env`): misspelled, retired or in
-  the wrong block, such as `ppo.gamma` (it lives under `learner`). `templates/train.yaml` lists every key.
+- The trainer refuses any config key nothing reads (`check_config`; `make_env` for `env`): misspelled, retired or in
+  the wrong block, such as `ppo.gamma` (it lives under `learner`). It also refuses a block written twice, a quoted
+  `"false"` and an unknown `lr_schedule` or `oversample`. `templates/train.yaml` lists every key.
 - GNN: `type: gnn | graph_gnn` both build the sum-aggregation `GNNTrunk` (mean pool default, `pool: max`
   available, always next to a learned attention pool); the trainer logs `describe_network_config`. Observation segments that list pumps/valves (speeds, settings, statuses) ride on their edges, and
   the policy head is one shared layer per actuator over its two end junctions and its own observations

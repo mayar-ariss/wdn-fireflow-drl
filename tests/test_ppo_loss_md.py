@@ -140,10 +140,10 @@ class TestUnknownKeysRefused:
         ({"evaluation": {"env": {"reward_scale": 1.0}}}, "evaluation"),   # it replaced the training env too
     ])
     def test_a_key_nothing_reads_is_refused(self, cfg, name):
-        from scripts.train_common import check_config_keys
+        from scripts.train_common import check_config
 
         with pytest.raises(ValueError, match=re.escape(f"'{name}'")):
-            check_config_keys(cfg)
+            check_config(cfg)
 
     def test_every_env_refuses_a_second_env_block(self):
         from wds.envs.env import make_env
@@ -154,6 +154,24 @@ class TestUnknownKeysRefused:
     def test_the_template_names_only_known_keys(self):
         from scripts import ROOT
         from scripts.common import load_config
-        from scripts.train_common import check_config_keys
+        from scripts.train_common import check_config
 
-        check_config_keys(load_config(ROOT / "templates" / "train.yaml"))
+        check_config(load_config(ROOT / "templates" / "train.yaml"))
+
+    @pytest.mark.parametrize("cfg, name", [
+        ({"learner": {"lr_schedule": "cosin"}}, "lr_schedule"),                         # would train at a constant rate
+        ({"scenarios": {"sampling": {"oversample": "deaths"}}}, "oversample"),
+        ({"ppo": {"normalize_advantage": "false"}}, "ppo.normalize_advantage"),         # bool("false") is True
+    ])
+    def test_a_value_that_means_something_else_is_refused(self, cfg, name):
+        from scripts.train_common import check_config
+
+        with pytest.raises(ValueError, match=re.escape(name)):
+            check_config(cfg)
+
+    def test_a_block_written_twice_is_refused(self, tmp_path):
+        from scripts.common import load_config
+
+        (tmp_path / "c.yaml").write_text("ppo:\n  gamma: 1\nenv: {}\nppo:\n  n_epochs: 2\n")
+        with pytest.raises(ValueError, match="'ppo'.*written twice"):
+            load_config(tmp_path / "c.yaml")

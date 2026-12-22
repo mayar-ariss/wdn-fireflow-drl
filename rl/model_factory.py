@@ -68,7 +68,7 @@ def normalize_network_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
 
 #: Every key :func:`normalize_network_config` reads. The trainer refuses any other
-#: (``check_config_keys``); evaluation does not, so an older run still loads.
+#: (``check_config``); evaluation does not, so an older run still loads.
 KNOWN_NETWORK_KEYS = frozenset({
     "type", "trunk_hidden", "hidden_sizes", "actor_hidden", "critic_hidden",
     "activation", "layer_norm", "critic_obs_compress_dim", "use_embedding_norm",

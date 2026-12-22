@@ -25,13 +25,12 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))  # repo root first on sys.path
 
 from scripts.data.generate_scenarios import SPLIT_SEED_OFFSET, _deep_update, _landscape  # noqa: E402
-from scripts.common import resolve_num_workers  # noqa: E402
+from scripts.common import load_config, resolve_num_workers  # noqa: E402
 from wds.fire.chain import _step_at, hydrant_junctions, load_geometry, meter_coef_si, replay_fire  # noqa: E402
 from wds.fire.fuel_models import fuel_model  # noqa: E402
 from wds.fire.landscape import BUILDING  # noqa: E402
@@ -139,7 +138,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=None, help="default: by CPU and memory")
     args = ap.parse_args()
 
-    cfg = yaml.safe_load((ROOT / args.config).read_text(encoding="utf-8"))
+    cfg = load_config(ROOT / args.config)
     inp = ROOT / cfg["inp_path"]
     net = network_name_from_inp(inp)
     scen_root = Path(args.scenarios) if args.scenarios else ROOT / "data" / "networks" / net / "scenarios"

@@ -25,12 +25,21 @@ class IncludeLoader(yaml.SafeLoader):
         super().__init__(stream)
         self._base_path = Path(stream.name).parent.resolve()
 
+    def compose_mapping_node(self, anchor):
+        """YAML keeps the last of two equal keys, so a block written twice would lose the first."""
+        node = super().compose_mapping_node(anchor)
+        keys = [str(k.value) for k, _ in node.value]
+        twice = sorted({k for k in keys if keys.count(k) > 1})
+        if twice:
+            raise ValueError(f"{self.name}, block at line {node.start_mark.line + 1}: {twice} written twice")
+        return node
+
     def include(self, node: yaml.Node) -> Any:
         include_path = (self._base_path / self.construct_scalar(node)).resolve()
         if not include_path.exists():
             raise FileNotFoundError(f"Include file not found: {include_path}\n"
                                     f"Referenced from: {self._base_path}")
-        with open(include_path, "r") as f:
+        with open(include_path, encoding="utf-8") as f:
             return yaml.load(f, Loader=IncludeLoader)
 
 
@@ -43,7 +52,7 @@ def load_config(config_path: Union[str, Path]) -> Dict[str, Any]:
     config_path = Path(config_path).resolve()
     if not config_path.exists():
         raise FileNotFoundError(f"Config file not found: {config_path}")
-    with open(config_path, "r") as f:
+    with open(config_path, encoding="utf-8") as f:
         return yaml.load(f, Loader=IncludeLoader) or {}
 
 

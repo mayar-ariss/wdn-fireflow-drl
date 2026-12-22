@@ -62,7 +62,7 @@ scenarios:
   sampling: null  # scripts/train_common.py; null = corpus as is. A mapping turns sampling on:
   #   labels_path: "<required with sampling: data/networks/<network>/scenarios/train/scenario_labels.json>"  # wds/paths.py; per network
   #   tier_exclude: []  # scripts/train_common.py
-  #   oversample: rescuable  # scripts/train_common.py
+  #   oversample: rescuable  # scripts/train_common.py; rescuable | died
   #   oversample_weight: 1  # scripts/train_common.py
   #   exclude_conveyance_limited: false  # scripts/train_common.py
 
@@ -91,7 +91,7 @@ ppo:
 
 learner:
   lr: 3.0e-4  # scripts/train_common.py
-  lr_schedule: constant  # scripts/train_common.py; linear | cosine, anything else is constant
+  lr_schedule: constant  # scripts/train_common.py; constant | linear | cosine, any other is refused
   lr_end: 0.0  # scripts/train_common.py; linear/cosine only
   gamma: 0.99  # scripts/train_common.py; per network (time base); lives here, not under ppo
   max_grad_norm: 0.5  # scripts/train_common.py
@@ -114,4 +114,4 @@ network:
 
 # Other top-level keys the code reads:
 # inp_path: fallback for env.inp_path in the network name only (wds/paths.py)
-# Any key not in this file is refused (scripts/train_common.py check_config_keys; env: wds/envs/env.py).
+# Any key not in this file is refused (scripts/train_common.py check_config; env: wds/envs/env.py).

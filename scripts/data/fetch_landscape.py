@@ -33,10 +33,11 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))  # repo root first on sys.path
+
+from scripts.common import load_config  # noqa: E402
 
 SERVICE = "https://lfps.usgs.gov/arcgis/rest/services"
 WORLDCOVER = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200"
@@ -69,7 +70,7 @@ def main() -> None:
     from wds.fire.chain import hydrant_junctions
     from wds.paths import network_name_from_inp
 
-    cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    cfg = load_config(args.config)
     inp = ROOT / cfg["inp_path"]
     out = ROOT / "data" / "networks" / network_name_from_inp(inp) / "landscape"
     wn = wntr.network.WaterNetworkModel(str(inp))

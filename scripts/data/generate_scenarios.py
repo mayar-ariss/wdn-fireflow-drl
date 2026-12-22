@@ -50,8 +50,8 @@ from dataclasses import replace
 from typing import Any, Dict, List, Tuple
 
 import numpy as np
-import yaml
 
+from scripts.common import load_config
 from wds.scenarios.library import load_scenarios, scenario_list_hash
 from wds.scenarios.scenario_spec import ScenarioSpec, canonical_json
 
@@ -69,7 +69,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=None, help="default: by CPU and memory; 1 = serial")
     args = parser.parse_args()
 
-    cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    cfg = load_config(args.config)
     gen, ep = cfg["generation"], cfg["episode"]
     too_big = [s for s in SPLIT_SEED_OFFSET if int(gen[f"n_{s}"]) > MAX_SPLIT]
     if too_big:

@@ -29,6 +29,7 @@ import pandas as pd
 import yaml
 
 from scripts import ROOT
+from scripts.common import load_config
 from scripts.paired_stats import survived
 
 # one key per arm, replacing that key of `fire.chain`; brackets around each
@@ -111,7 +112,7 @@ def main() -> int:
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     net = ROOT / "data" / "networks" / a.network
-    base = yaml.safe_load((net / "scenario_config.yaml").read_text(encoding="utf-8"))
+    base = load_config(net / "scenario_config.yaml")
     names = ["base"] + [s for s in a.arms.split(",") if s and s != "base"]
     unknown = set(names) - set(ARMS)
     if unknown:
