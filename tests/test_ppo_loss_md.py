@@ -1,6 +1,8 @@
 """Multi-discrete PPO loss: JIT, gradients, the clipped surrogate, masking, metrics."""
 from __future__ import annotations
 
+import re
+
 import jax
 import jax.numpy as jnp
 import optax
@@ -123,34 +125,28 @@ class TestPPOProperties:
         assert jnp.isclose(metrics["entropy"], 0.0, atol=1e-5)
 
 
-class TestRetiredOptionsRefused:
-    """Options the loss or trainer no longer supports. ``scripts/train_ppo.py``
-    builds its PPO config through ``build_ppo_config``, which must refuse a config
-    that selects one rather than silently train the default loss."""
+class TestUnknownKeysRefused:
+    """A key nothing reads would silently train the default."""
 
-    @pytest.mark.parametrize("cfg", [
-        {"ppo": {"per_head_clipping": True}},
-        {"ppo": {"clip_value": True}},
-        {"ppo": {"per_head_entropy": True}},
-        {"ppo": {"entropy_floor": 0.5}},
-        {"ppo": {"entropy_rampup": {"start_step": 150000, "end_step": 500000, "multiplier": 20.0}}},
-        {"bc_warmstart": {"enabled": True}},
-        {"ppo": {"warm_start": {"prv_delta_m": -5.0}}},
-        {"action_space": {"action_cost": 0.1}},
-        {"action_space": {"deviation_cost": 0.7}},
-        {"env": {"scenario_baseline": {"path": "x.json"}}},
-        {"ppo": {"advantage_control_variate": {"enabled": True}}},
+    @pytest.mark.parametrize("cfg, name", [
+        ({"ppo": {"gamma": 0.999}}, "ppo.gamma"),                       # lives under learner
+        ({"learner": {"clip_epsilon": 0.1}}, "learner.clip_epsilon"),   # lives under ppo
+        ({"ppo": {"entropy_coeff": 0.0}}, "ppo.entropy_coeff"),         # misspelled
+        ({"ppo": {"clip_value": True}}, "ppo.clip_value"),              # retired
+        ({"bc_warmstart": {"enabled": True}}, "bc_warmstart"),
+        ({"masking": {"rate_limits": {"valve_max": 2.6}}}, "masking.rate_limits.valve_max"),
+        ({"scenarios": {"sampling": {"oversampling": 2}}}, "scenarios.sampling.oversampling"),
+        ({"network": {"n_heads": 4}}, "network.n_heads"),
     ])
-    def test_selected_option_is_refused(self, cfg):
-        from scripts.train_common import build_ppo_config
+    def test_a_key_nothing_reads_is_refused(self, cfg, name):
+        from scripts.train_common import check_config_keys
 
-        with pytest.raises(ValueError, match="retired"):
-            build_ppo_config(cfg)
+        with pytest.raises(ValueError, match=re.escape(f"'{name}'")):
+            check_config_keys(cfg)
 
-    def test_off_values_still_build(self):
-        """A config that sets these options to their off values must build."""
-        from scripts.train_common import build_ppo_config
+    def test_the_template_names_only_known_keys(self):
+        from scripts import ROOT
+        from scripts.common import load_config
+        from scripts.train_common import check_config_keys
 
-        build_ppo_config({"ppo": {"per_head_clipping": False, "clip_value": False,
-                                  "per_head_entropy": False, "entropy_floor": 0.0,
-                                  "advantage_control_variate": {"enabled": False}}})
+        check_config_keys(load_config(ROOT / "templates" / "train.yaml"))

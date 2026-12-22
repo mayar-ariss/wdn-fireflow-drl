@@ -183,12 +183,10 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   top-level `scenario_sampling` to `scenarios.sampling` (`oversample: rescuable` default, `tier_exclude`,
   `exclude_conveyance_limited` default off; set it explicitly so it enters `train_hash`). The scenario cursor is a shuffled
   sweep reseeded per pass (`collection.scenario_shuffle: false` keeps file order).
-- Unsupported options raise: `ppo.per_head_clipping: true`, `clip_value`, `per_head_entropy`, `entropy_floor > 0`,
-  `entropy_rampup`, `advantage_control_variate`, `ppo.warm_start`, `bc_warmstart.enabled`,
-  `action_space.action_cost` / `deviation_cost`, `env.scenario_baseline`.
+- The trainer refuses any config key nothing reads (`check_config_keys`; `make_env` for `env`): misspelled, retired or in
+  the wrong block, such as `ppo.gamma` (it lives under `learner`). `templates/train.yaml` lists every key.
 - GNN: `type: gnn | graph_gnn` both build the sum-aggregation `HEAGNNTrunk` (mean pool default, `pool: max`
-  available, always next to a learned attention pool); the trainer logs `describe_network_config`, which names keys
-  that do nothing. Observation segments that list pumps/valves (speeds, settings, statuses) ride on their edges, and
+  available, always next to a learned attention pool); the trainer logs `describe_network_config`. Observation segments that list pumps/valves (speeds, settings, statuses) ride on their edges, and
   the policy head is one shared layer per actuator over its two end junctions and its own observations
   (`graph_spec.edges.actuator_ends`). The graph is built from the model in SI units (`wds.graph_spec`); the trainer
   saves it as `graph_spec.json` in the run dir and stamps `graph_spec_hash`; `eval_policy.py` rebuilds the GNN from

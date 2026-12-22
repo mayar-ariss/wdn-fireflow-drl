@@ -266,18 +266,12 @@ def test_the_reward_clip_never_touches_a_terminal_row():
     assert agg["reward_clip_live_events"] == 1 and agg["reward_clip_terminal_over"] == 1
 
 
-def test_a_config_reports_what_it_resolves_to_and_which_keys_do_nothing():
-    """`type: gnn` with `n_heads: 4`: the alias resolves to the DEFAULT
-    sum-aggregation GNN and `n_heads` is not a key the normaliser reads, so the
-    startup log must say both."""
+def test_a_config_reports_what_it_resolves_to():
+    """`type: gnn` is an alias of the sum-aggregation GNN; the startup log must say so."""
     from rl.model_factory import describe_network_config
-    d = describe_network_config({"network": {"type": "gnn", "n_heads": 4}})
+    d = describe_network_config({"network": {"type": "gnn"}})
     assert "type=graph_gnn" in d and "gnn_type=sum_agg" in d
     assert "declared type='gnn'" in d
-    assert "KEYS THAT DO NOTHING: ['n_heads']" in d
-    # a clean config reports no such keys
-    assert "DO NOTHING" not in describe_network_config(
-        {"network": {"type": "mlp", "trunk_hidden": [256, 256]}})
 
 
 def test_severity_strata_count_survival_through_the_horizon_aware_helper():

@@ -5,7 +5,7 @@ and the standard clipped surrogate on that scalar per sample
 (:func:`_ppo_core_loss`). Per-head ratio clipping, value clipping, mean-over-
 heads entropy and a per-head entropy-floor hinge are not supported (per-head
 clipping removes the joint trust region), and
-``scripts.train_common.build_ppo_config`` refuses a config that selects one.
+``scripts.train_common.check_config_keys`` refuses a config that names one.
 
 Diagnostics: ``entropy_per_head`` (K,), its min/max/mean, ``entropy_joint``,
 and per-head ratio statistics. ``ratio_*`` and ``clip_fraction`` are the joint

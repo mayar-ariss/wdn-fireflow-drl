@@ -67,9 +67,9 @@ def normalize_network_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-#: Every key :func:`normalize_network_config` reads; any other `network:` key
-#: does nothing (e.g. `gnn_type`, `global_readout`, `n_heads`).
-_KNOWN_NETWORK_KEYS = frozenset({
+#: Every key :func:`normalize_network_config` reads. The trainer refuses any other
+#: (``check_config_keys``); evaluation does not, so an older run still loads.
+KNOWN_NETWORK_KEYS = frozenset({
     "type", "trunk_hidden", "hidden_sizes", "actor_hidden", "critic_hidden",
     "activation", "layer_norm", "critic_obs_compress_dim", "use_embedding_norm",
     "use_critic_skip", "node_feature_segments",
@@ -79,14 +79,13 @@ _KNOWN_NETWORK_KEYS = frozenset({
 
 
 def describe_network_config(cfg: Dict[str, Any]) -> str:
-    """One line naming what the config resolves to, plus any key that does nothing.
+    """One line naming what the config resolves to.
 
     Log this at startup: a config that silently resolves to another
     architecture trains fine, so no telemetry would catch it.
     """
     net_cfg = cfg.get("network", cfg)
     r = normalize_network_config(cfg)
-    unknown = sorted(set(net_cfg) - _KNOWN_NETWORK_KEYS)
     core = (f"type={r['type']} trunk={r['trunk_hidden']} actor={r['actor_hidden']} "
             f"critic={r['critic_hidden']}")
     if r["type"] == "graph_gnn":
@@ -95,8 +94,6 @@ def describe_network_config(cfg: Dict[str, Any]) -> str:
                  f"hidden={r['gnn_hidden']} pool={r['pool']} residual={r['residual']}")
         if str(net_cfg.get("type", "")).lower() == "gnn":
             core += f" (declared type={net_cfg.get('type')!r} -> graph_gnn)"
-    if unknown:
-        core += f" | KEYS THAT DO NOTHING: {unknown}"
     return core
 
 

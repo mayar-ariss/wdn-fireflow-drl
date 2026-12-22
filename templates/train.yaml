@@ -39,7 +39,7 @@ env:
   observation_norm:
     enabled: false  # wds/envs/env.py; old true; its ranges are hard-coded per network (wds/envs/env.py)
   # Accepted, never read: factory, action_space (wds/envs/env.py).
-  # Refused: scenario_baseline (scripts/train_common.py); reward_clip and any other non-constructor key (wds/envs/env.py).
+  # Refused: reward_clip, scenario_baseline and any other non-constructor key (wds/envs/env.py).
 
 masking:
   rate_limits:  # wds/envs/env.py
@@ -54,7 +54,7 @@ masking:
 
 action_space:
   catalog_path: null  # wds/envs/env.py; null = <spec_dir>/multi_discrete/action_catalog_md.json; per network
-  # Refused: action_cost, deviation_cost (scripts/train_common.py); a type other than multi_discrete (scripts/train_ppo.py).
+  # Refused: a type other than multi_discrete (scripts/train_ppo.py).
 
 scenarios:
   train_path: null  # wds/paths.py; null = data/networks/<network>/scenarios/train/scenarios.jsonl (wds/paths.py); per network
@@ -91,8 +91,6 @@ ppo:
   normalize_returns: false  # scripts/train_common.py
   bootstrap_truncation: false  # scripts/train_common.py; must be true if env.solver_failure_is_truncation is
   reward_clip: 10.0  # scripts/train_common.py; acts only with normalize_returns; null = off
-  # Refused (scripts/train_common.py): per_head_clipping, clip_value, per_head_entropy,
-  # entropy_floor > 0, entropy_rampup, warm_start, advantage_control_variate.enabled.
 
 learner:
   lr: 3.0e-4  # scripts/train_common.py
@@ -124,5 +122,4 @@ evaluation: {}  # wds/envs/env.py; scripts/eval_baselines.py; optional overrides
 # Other top-level keys the code reads:
 # inp_path: fallback for env.inp_path in the network name only (wds/paths.py)
 # scenario_sampling: copied over scenarios.sampling (scripts/train_ppo.py; wds/paths.py)
-# action_abstraction: must be absent or null (wds/envs/env.py)
-# bc_warmstart.enabled: refused (scripts/train_common.py)
+# Any key not in this file is refused (scripts/train_common.py check_config_keys; env: wds/envs/env.py).

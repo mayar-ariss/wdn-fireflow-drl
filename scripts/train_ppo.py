@@ -47,7 +47,7 @@ from scripts.common import configure_logging, load_config
 from scripts.provenance import training_provenance
 from scripts.train_common import (
     EpisodeStats, ReturnNormalizer, ScenarioCursor, apply_cli_overrides,
-    assert_truncation_is_bootstrapped, build_optimizer, build_ppo_config, finish_run,
+    assert_truncation_is_bootstrapped, build_optimizer, build_ppo_config, check_config_keys, finish_run,
     load_scenario_split, parse_args, ppo_update, prepare_run, resolve_run_dir,
     sample_train_scenarios, save_checkpoint, save_run_artifacts, scenario_hashes_for,
     truncation_bootstrap,
@@ -78,6 +78,7 @@ def main(argv=None) -> None:
     configure_logging()
     args = parse_args(argv, "Train a multi-discrete PPO agent.")
     cfg = apply_cli_overrides(load_config(Path(args.config)), args)
+    check_config_keys(cfg)
     network_name_from_config(cfg)  # network pin, before anything else runs
     space = (cfg.get("action_space") or {}).get("type", "multi_discrete")
     if space != "multi_discrete":

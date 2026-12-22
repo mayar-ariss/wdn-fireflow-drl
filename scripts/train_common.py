@@ -115,28 +115,51 @@ def apply_cli_overrides(cfg: Dict[str, Any], args: argparse.Namespace) -> Dict[s
     return cfg
 
 
+def check_config_keys(cfg: Dict[str, Any]) -> None:
+    """Raise ``ValueError`` on a key nothing reads: misspelled, retired or in the wrong
+    block (``gamma`` belongs under ``learner``), it would train the default instead.
+    The ``env`` block is checked by ``make_env``.
+    """
+    from dataclasses import fields
+
+    from rl.model_factory import KNOWN_NETWORK_KEYS
+    from rl.ppo import PPOConfig
+    from wds.envs.mask import MultiDiscreteRateLimitConfig
+
+    learner = {"lr", "lr_schedule", "lr_end", "gamma", "max_grad_norm"}
+    sampling = {"labels_path", "tier_exclude", "oversample", "oversample_weight", "exclude_conveyance_limited"}
+    known = {
+        "": {"seed", "inp_path", "run", "env", "masking", "action_space", "scenarios", "scenario_sampling",
+             "collection", "checkpoint", "ppo", "learner", "network", "evaluation"},
+        "run": {"name", "output_dir"},
+        "masking": {"rate_limits"},
+        "masking.rate_limits": {f.name for f in fields(MultiDiscreteRateLimitConfig)},
+        "action_space": {"type", "catalog_path"},
+        "scenarios": {"train_path", "val_path", "eval_path", "stress_path", "sampling"},
+        "scenarios.sampling": sampling,
+        "scenario_sampling": sampling,
+        "collection": {"num_envs", "max_env_steps", "scenario_seed", "base_seed", "scenario_shuffle"},
+        "checkpoint": {"every_env_steps"},
+        "ppo": {f.name for f in fields(PPOConfig)} - learner,
+        "learner": learner,
+        "network": KNOWN_NETWORK_KEYS,
+    }
+    unknown = []
+    for block, keys in known.items():
+        node: Any = cfg
+        for part in filter(None, block.split(".")):
+            node = node.get(part) or {}
+        unknown += [f"{block}.{k}".lstrip(".") for k in sorted(set(node) - keys)]
+    if unknown:
+        raise ValueError(f"config keys nothing reads: {unknown}; templates/train.yaml lists every key and its block")
+
+
 def build_ppo_config(cfg: Dict[str, Any]):
     """``PPOConfig`` from the ``ppo`` and ``learner`` blocks."""
     from rl.ppo import PPOConfig
 
     ppo = cfg.get("ppo", {})
     learner = cfg.get("learner", {})
-    # Refused, so a config cannot silently train a loss it does not name.
-    retired = [name for name, on in (
-        ("ppo.per_head_clipping", ppo.get("per_head_clipping")),
-        ("ppo.clip_value", ppo.get("clip_value")),
-        ("ppo.per_head_entropy", ppo.get("per_head_entropy")),
-        ("ppo.entropy_floor", float(ppo.get("entropy_floor", 0.0)) > 0.0),
-        ("ppo.entropy_rampup", ppo.get("entropy_rampup")),
-        ("bc_warmstart", (cfg.get("bc_warmstart") or {}).get("enabled")),
-        ("ppo.warm_start", ppo.get("warm_start")),
-        ("action_space.action_cost", (cfg.get("action_space") or {}).get("action_cost")),
-        ("action_space.deviation_cost", (cfg.get("action_space") or {}).get("deviation_cost")),
-        ("env.scenario_baseline", (cfg.get("env") or {}).get("scenario_baseline")),
-        ("ppo.advantage_control_variate", (ppo.get("advantage_control_variate") or {}).get("enabled")),
-    ) if on]
-    if retired:
-        raise ValueError(f"retired training options are still selected: {retired}; remove them")
     return PPOConfig(
         clip_epsilon=float(ppo.get("clip_epsilon", 0.2)),
         vf_coef=float(ppo.get("vf_coef", 0.5)),
