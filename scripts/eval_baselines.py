@@ -4,7 +4,10 @@
 Baselines (multi-discrete):
 
 1. ``do_nothing``       -- all-hold every step.
-2. ``max_pumps_valves`` -- every pump at max speed and every PRV at its highest
+2. ``static_posture``   -- every pump at max speed and every PRV 5 m below its design
+                           setpoint at step 0, then hold: what a policy must beat to
+                           show that learning was needed.
+3. ``max_pumps_valves`` -- every pump at max speed and every PRV at its highest
                            setpoint at step 0, then hold.
 
 Reports per-episode data with scenario tier, convergence-failure detection,
@@ -26,6 +29,7 @@ import hashlib
 import json
 import time
 from collections import defaultdict
+from itertools import chain, repeat
 from typing import Any, Dict, List
 
 import numpy as np
@@ -54,41 +58,22 @@ FIRE_RATIO_OUTLIER_THRESHOLD = 0.05
 # =============================================================================
 
 
-class DoNothingPolicyMD:
-    """All-hold action vector every step."""
+def _posture(catalog, config):
+    from wds.envs.catalog import POSTURE_DELTA_M, make_posture_action
 
-    def __init__(self, n_actuators: int) -> None:
-        self.n_actuators = n_actuators
-
-    def select_action(self, obs: np.ndarray, info: Dict[str, Any]) -> np.ndarray:
-        return np.zeros(self.n_actuators, dtype=np.int32)
-
-    def reset(self) -> None:
-        pass
+    return make_posture_action(catalog, config["env"]["inp_path"], POSTURE_DELTA_M)
 
 
-class MaxPumpsValvesPolicyMD:
-    """Max action (pumps at top speed, PRVs at top setpoint) at step 0, then hold."""
+def _max(catalog, config):
+    from wds.envs.catalog import make_max_action
 
-    def __init__(self, catalog) -> None:
-        from wds.envs.catalog import make_max_action
-
-        self.n_actuators = catalog.n_actuators
-        self.max_action = make_max_action(catalog)
-        self._step_count = 0
-
-    def select_action(self, obs: np.ndarray, info: Dict[str, Any]) -> np.ndarray:
-        if self._step_count == 0:
-            self._step_count += 1
-            return self.max_action.copy()
-        return np.zeros(self.n_actuators, dtype=np.int32)
-
-    def reset(self) -> None:
-        self._step_count = 0
+    return make_max_action(catalog)
 
 
-POLICIES = {"do_nothing": lambda catalog: DoNothingPolicyMD(catalog.n_actuators),
-            "max_pumps_valves": MaxPumpsValvesPolicyMD}
+#: name -> the level vector written at step 0; every later step holds.
+POLICIES = {"do_nothing": lambda catalog, config: np.zeros(catalog.n_actuators, dtype=np.int32),
+            "static_posture": _posture,
+            "max_pumps_valves": _max}
 
 
 # =============================================================================
@@ -175,16 +160,16 @@ def print_comparison_table(results: Dict[str, Any]) -> None:
 
 
 def _worker_run_chunk(config, policy_name, scenarios_chunk):
-    """One worker: its own env (EPANET is not thread-safe) + a fresh policy."""
+    """One worker: its own env (EPANET is not thread-safe)."""
     from wds.envs.env import make_env
 
     silence_noisy_loggers()
     env = make_env(config)
-    policy = POLICIES[policy_name](env.catalog)
+    first = POLICIES[policy_name](env.catalog, config)
     results = []
     for scenario in scenarios_chunk:
-        policy.reset()
-        results.append(play_episode(env, policy.select_action, scenario))
+        plan = chain([first], repeat(np.zeros_like(first)))
+        results.append(play_episode(env, lambda obs, info: next(plan), scenario))
     env.close()
     return results
 

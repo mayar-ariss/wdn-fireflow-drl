@@ -69,12 +69,12 @@ def default_baseline_path(cfg: Dict[str, Any]):
         return None
 
 
-def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any],
-                         baseline_path: str = "", catalog_hash: str = "",
-                         env_cfg: Dict[str, Any] | None = None,
-                         corpus_hash: str = "", *, horizon: int) -> Dict[str, Any]:
-    """Common-random-numbers comparison: policy return minus do-nothing return,
-    joined PER SCENARIO ID against a do-nothing ``*_full.json``.
+def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any],
+                       baseline_path: str = "", catalog_hash: str = "",
+                       env_cfg: Dict[str, Any] | None = None,
+                       corpus_hash: str = "", *, horizon: int, policy: str = "do_nothing") -> Dict[str, Any]:
+    """Common-random-numbers comparison: policy return minus the return of the
+    baseline ``policy``, joined PER SCENARIO ID against its rows in a ``*_full.json``.
 
     Pairing subtracts the scenario lottery, the dominant variance term, and
     cannot compare different tier mixes as a difference of means can. The
@@ -101,7 +101,10 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
         return {"skipped": f"baseline not found: {base}"}
     try:
         doc = _json.loads(base.read_text())
-        details = doc["policies"]["do_nothing"].get("episode_details") or []
+        if policy not in doc["policies"]:
+            return {"skipped": f"{base} has no {policy} rows; re-measure it with eval_baselines.py",
+                    "baseline_file": str(base)}
+        details = doc["policies"][policy].get("episode_details") or []
     except Exception as exc:                                    # noqa: BLE001
         return {"skipped": f"cannot read {base}: {exc}", "baseline_file": str(base)}
 
@@ -151,10 +154,12 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
     if catalog_hash and doc.get("action_catalog_md_hash") not in (None, catalog_hash):
         # The do-nothing bar is all-hold, so its only catalog dependence is the
         # head count, which matching designs fix: a note then, not a warning.
-        # Not true of max_pumps_valves, which is fully catalog-dependent.
+        # Not true of the other baselines, whose levels come from the catalog.
         msg = (f"action catalog differs: policy {catalog_hash[:16]} vs "
                f"baseline {str(doc.get('action_catalog_md_hash'))[:16]}")
-        if dm is None:
+        if policy != "do_nothing":
+            warnings.append(msg + f" -- {policy} was measured with other levels; re-measure it")
+        elif dm is None:
             notes.append(msg + " -- BENIGN here: the do-nothing bar is "
                          "all-hold and catalog-independent, and the design "
                          "fingerprints match so the head count agrees")
@@ -217,10 +222,10 @@ def paired_vs_do_nothing(episode_results: List[Dict[str, Any]], cfg: Dict[str, A
             horizon=horizon,
             exclude_ids=base_failed),
         # The same endpoints by what do-nothing did on each scenario: the severity strata.
-        "by_do_nothing_outcome": do_nothing_strata(
+        **({"by_do_nothing_outcome": do_nothing_strata(
             episode_results, details,
             horizon=horizon,
-            exclude_ids=base_failed),
+            exclude_ids=base_failed)} if policy == "do_nothing" else {}),
         # The headline figure: baseline-convergence-failure episodes removed.
         "clean": paired_delta_stats(clean),
         "convergence": {"threshold_m": thr,
@@ -501,9 +506,12 @@ def main(argv=None) -> None:
     horizons = {int(s.horizon_steps) for s in eval_scenarios}
     if len(horizons) != 1:
         raise ValueError(f"the eval scenarios mix horizons {sorted(horizons)}; pair one corpus at a time")
-    paired = paired_vs_do_nothing(episodes, cfg, str(baseline_path) if baseline_path else "",
-                                  catalog_hash=catalog.hash(), env_cfg=cfg.get("env", {}),
-                                  corpus_hash=_corpus["scenario_corpus_hash"], horizon=horizons.pop())
+    horizon = horizons.pop()
+    # do-nothing is the bar; the static posture shows whether learning was needed to clear it
+    paired = {name: paired_vs_baseline(episodes, cfg, str(baseline_path) if baseline_path else "",
+                                       catalog_hash=catalog.hash(), env_cfg=cfg.get("env", {}),
+                                       corpus_hash=_corpus["scenario_corpus_hash"], horizon=horizon, policy=name)
+              for name in ("do_nothing", "static_posture")}
     output = {
         "run_dir": str(run_dir),
         "algorithm": "ppo",
@@ -521,7 +529,7 @@ def main(argv=None) -> None:
         "training_provenance": (run_spec.get("contracts") or {}),
         "provenance_drift": _drift,
         "results": results,
-        "paired_vs_do_nothing": paired,
+        **{f"paired_vs_{name}": block for name, block in paired.items()},
         # per-episode endpoints, so band and survival are recoverable from this file;
         # severity beside the tier, since the draw still varies within a tier
         "per_episode": [{**{k: r.get(k) for k in _PER_EPISODE_KEYS},
@@ -538,20 +546,21 @@ def main(argv=None) -> None:
     extra = []
     if "mean_actions_changed_per_step" in results:
         extra.append(f"\nActions changed/step: {results['mean_actions_changed_per_step']:.1f} / {catalog.n_actuators}")
-    if paired.get("n_paired"):
+    for name, block in paired.items():
+        if not block.get("n_paired"):
+            extra.append(f"\nPaired vs {name}: UNAVAILABLE -- {block.get('skipped', 'unknown reason')}")
+            continue
         # the verdict uses the clean set: a failed baseline is a broken reference
-        head = paired.get("clean") or paired
+        head = block.get("clean") or block
         crossed = "CROSSED" if head["delta_ci_low"] > 0 else (
             "not crossed" if head["delta_ci_high"] < 0 else "inconclusive (CI spans 0)")
         extra.append(
-            f"\nPaired vs do-nothing: delta {head['delta_mean']:+.2f} 95% CI "
+            f"\nPaired vs {name}: delta {head['delta_mean']:+.2f} 95% CI "
             f"[{head['delta_ci_low']:+.2f}, {head['delta_ci_high']:+.2f}] -> {crossed}; "
-            f"{head['n_paired']} of {paired['n_policy_episodes']} episodes paired against "
-            f"{paired['baseline_file']}")
-        extra += [f"  WARNING: {w}" for w in paired.get("warnings", [])]
-        extra += [f"  note: {n}" for n in paired.get("notes", [])]
-    else:
-        extra.append(f"\nPaired vs do-nothing: UNAVAILABLE -- {paired.get('skipped', 'unknown reason')}")
+            f"{head['n_paired']} of {block['n_policy_episodes']} episodes paired against "
+            f"{block['baseline_file']}")
+        extra += [f"  WARNING: {w}" for w in block.get("warnings", [])]
+        extra += [f"  note: {n}" for n in block.get("notes", [])]
     print_eval_summary(results, f"PPO {space}", args.scenario_set, extra_lines=extra)
 
 

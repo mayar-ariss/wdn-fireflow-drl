@@ -392,10 +392,8 @@ def decode_and_apply(
 
 
 def make_max_action(catalog: MultiDiscreteActionCatalog) -> np.ndarray:
-    """Return action vector that sets all pumps to max speed, all valves to max-open.
-
-    For pumps: highest speed level (last real level).
-    For PRVs: maximum setpoint (last real level).
+    """Return action vector that sets all pumps to max speed, all valves to max-open:
+    each actuator's highest valid level, since the catalog screen can remove the top one.
 
     Args:
         catalog: The multi-discrete action catalog.
@@ -403,4 +401,24 @@ def make_max_action(catalog: MultiDiscreteActionCatalog) -> np.ndarray:
     Returns:
         Shape ``(n_actuators,)`` int array of level indices.
     """
-    return np.maximum(catalog.action_nvec - 1, 0)
+    return catalog.max_levels - 1 - np.argmax(catalog.valid_mask[:, ::-1], axis=1)     # hold (0) is always valid
+
+
+#: PRV shift of the static posture every policy is compared with, metres.
+POSTURE_DELTA_M = -5.0
+
+
+def make_posture_action(catalog: MultiDiscreteActionCatalog, inp_path: str | Path, prv_delta_m: float) -> np.ndarray:
+    """Level indices of a static posture: every pump at its top speed, every PRV at the
+    level nearest its design setpoint + ``prv_delta_m``."""
+    import wntr
+
+    from wds.paths import ROOT
+
+    wn = wntr.network.WaterNetworkModel(str(ROOT / inp_path))
+    action = make_max_action(catalog)
+    for k, aid in enumerate(catalog.actuator_ids):
+        if int(catalog.actuator_types[k]) != ACTUATOR_TYPE_PUMP and action[k]:
+            target = min(max(float(wn.get_link(str(aid)).initial_setting) + prv_delta_m, 2.0), 60.0)
+            action[k] = np.nanargmin(np.where(catalog.valid_mask[k], np.abs(catalog.values[k] - target), np.nan))
+    return action

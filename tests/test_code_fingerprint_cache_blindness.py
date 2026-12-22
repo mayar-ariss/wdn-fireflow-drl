@@ -48,7 +48,7 @@ def test_editing_the_code_changes_the_stamp_and_the_mismatch_names_both(tmp_path
 # ---------------------------------------------------------------------------
 # THE PRODUCTION CALL SITE. The tests above validate the FUNCTION contract and
 # every one of them passes the same two paths to both sides of `code_mismatch`,
-# so none of them exercises the comparison `paired_vs_do_nothing` actually
+# so none of them exercises the comparison `paired_vs_baseline` actually
 # performs -- policy stamp vs BASELINE stamp, written by two different scripts.
 # If each script hashed ITSELF plus common.py the two stamps could never match
 # and the warning would fire on every pairing. These tests close that gap.

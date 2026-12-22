@@ -20,7 +20,7 @@ What these tests protect:
 * ``shuffle=False`` reproduces the plain round-robin exactly;
 * ``coverage()`` reports what was actually served, so an incomplete pass is
   visible in ``metrics.jsonl`` instead of being silent;
-* ``paired_vs_do_nothing`` joins by scenario_id, never silently returns ``{}``,
+* ``paired_vs_baseline`` joins by scenario_id, never silently returns ``{}``,
   and refuses to invent a comparison it could not make;
 * ``--n-episodes`` defaults to ALL scenarios, and the eval cache key includes
   the eval parameters so changing them re-runs instead of hitting a stale result.
@@ -147,7 +147,7 @@ def test_pairing_joins_by_scenario_id_not_position(eval_mod, tmp_path) -> None:
                 {"scenario_id": "e2", "episode_return": -5.0},
                 {"scenario_id": "e0", "episode_return": -80.0},
                 {"scenario_id": "e1", "episode_return": -40.0}]
-    out = eval_mod.paired_vs_do_nothing(episodes, CFG, str(base), horizon=288)
+    out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
     assert out["n_paired"] == 5
     # deltas are +10, +5, +5, +20, +10 -> mean 10.0, regardless of file order.
     # A positional pairing would have used the baseline order (e2, e0, e1) and
@@ -161,7 +161,7 @@ def test_pairing_reports_unmatched_episodes(eval_mod, tmp_path) -> None:
     base = _write_baseline(tmp_path, {f"e{i}": -100.0 for i in range(6)})
     episodes = ([{"scenario_id": f"e{i}", "episode_return": -90.0} for i in range(6)]
                 + [{"scenario_id": "ghost", "episode_return": 0.0}])
-    out = eval_mod.paired_vs_do_nothing(episodes, CFG, str(base), horizon=288)
+    out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
     assert out["n_paired"] == 6
     assert out["n_policy_episodes"] == 7
     assert out["n_unmatched"] == 1
@@ -172,14 +172,14 @@ def test_pairing_never_returns_a_silent_empty_dict(eval_mod, tmp_path, case) -> 
     """An unavailable comparison must say WHY — a bare {} reads as 'no baseline
     exists'."""
     if case == "missing_file":
-        out = eval_mod.paired_vs_do_nothing(
+        out = eval_mod.paired_vs_baseline(
             [{"scenario_id": "e0", "episode_return": 0.0}], CFG,
             str(tmp_path / "nope.json"), horizon=288)
     elif case == "no_episodes":
-        out = eval_mod.paired_vs_do_nothing([], CFG, "", horizon=288)
+        out = eval_mod.paired_vs_baseline([], CFG, "", horizon=288)
     else:
         base = _write_baseline(tmp_path, {"e0": -1.0})
-        out = eval_mod.paired_vs_do_nothing(
+        out = eval_mod.paired_vs_baseline(
             [{"scenario_id": "e0", "episode_return": 0.0}], CFG, str(base), horizon=288)
     assert out.get("skipped"), out
 
@@ -226,7 +226,7 @@ def test_baseline_convergence_failures_are_excluded_one_sidedly(eval_mod, tmp_pa
     episodes = ([{"scenario_id": f"e{i}", "episode_return": -25.0, **ok} for i in range(10)]
                 + [{"scenario_id": "bad0", "episode_return": -20.0, **ok},
                    {"scenario_id": "bad1", "episode_return": -20.0, **ok}])
-    out = eval_mod.paired_vs_do_nothing(episodes, CFG, str(base), horizon=288)
+    out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
     assert out["convergence"]["threshold_m"] == threshold
 
     # raw mean is dragged up by the two broken references (+380 each)
@@ -251,7 +251,7 @@ def test_policy_convergence_failures_are_kept_and_counted(eval_mod, tmp_path, th
     base = _write_baseline_with_failures(tmp_path, rows, threshold)
     episodes = [{"scenario_id": f"e{i}", "episode_return": -500.0, "min_pressure_m": 5.0,
                  "termination_reason": "horizon", **failed} for i in range(8)]
-    out = eval_mod.paired_vs_do_nothing(episodes, CFG, str(base), horizon=288)
+    out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
     assert out["clean"]["n_paired"] == 8              # nothing dropped
     assert out["clean"]["delta_mean"] == pytest.approx(-480.0)
     assert out["convergence"]["policy_failures_kept"] == 8

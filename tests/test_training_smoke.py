@@ -95,3 +95,55 @@ def test_a_crashed_run_is_not_marked_complete(tiny_cfg, tmp_path, monkeypatch):
         train_ppo.main(_write(cfg, tmp_path / "cfg.yaml"))
     ck = tmp_path / "smoke" / "checkpoints"
     assert not (ck / "final.pkl").exists() and not (ck / ".run_hash").exists()
+
+
+@pytest.mark.slow
+def test_a_policy_is_compared_with_both_baselines_and_across_seeds(trained, tiny_cfg, tmp_path):
+    """train -> bars -> evaluation -> seed summary, on the run above."""
+    from scripts import eval_baselines, eval_policy
+    from scripts.analysis.seed_summary import summarise
+    from wds.envs.catalog import MultiDiscreteActionCatalog
+
+    run_dir, _ = trained
+    eval_baselines.main([*_write(tiny_cfg, tmp_path / "cfg.yaml"), "--output-dir", str(tmp_path), "--num-workers", "1"])
+    bar = tmp_path / "baseline_results_md_full.json"
+    rows = {name: p["episode_details"] for name, p in json.loads(bar.read_text())["policies"].items()}
+    assert {n: r[0]["actuators_changed_per_step"] for n, r in rows.items()} == {
+        "do_nothing": 0.0, "static_posture": 0.5, "max_pumps_valves": 0.5}      # 2 actuators, once in 4 steps
+
+    eval_policy.main(["--run-dir", str(run_dir), "--baseline", str(bar)])
+    ev = json.loads((run_dir / "eval_md_eval.json").read_text())
+    ret = {str(r["scenario_id"]): r["episode_return"] for r in ev["per_episode"]}
+    for name in ("do_nothing", "static_posture"):
+        block = ev[f"paired_vs_{name}"]
+        assert block["n_paired"] == 6 and block["warnings"] == []
+        assert block["clean"]["delta_mean"] == pytest.approx(
+            np.mean([ret[r["scenario_id"]] - r["episode_return"] for r in rows[name]]))
+
+    # the posture's level: 5 m below the 20 m design
+    from wds.envs.catalog import make_posture_action
+    catalog = MultiDiscreteActionCatalog.from_json(tiny_cfg["action_space"]["catalog_path"])
+    a = make_posture_action(catalog, tiny_cfg["env"]["inp_path"], -5.0)
+    assert dict(zip(catalog.actuator_ids, catalog.values[range(2), a])) == pytest.approx({"P": 1.0, "V": 15.0})
+
+    # two more "seeds": the same run with its result shifted by +1 and +2
+    files = [run_dir / "eval_md_eval.json"]
+    for k in (1, 2):
+        d = tmp_path / f"seed{k}"
+        d.mkdir()
+        spec, doc = json.loads((run_dir / "run_spec.json").read_text()), copy.deepcopy(ev)
+        spec["config"]["seed"] = spec["config"]["collection"]["scenario_seed"] = 100 + k
+        doc["run_dir"] = str(d)
+        doc["paired_vs_static_posture"]["clean"]["delta_mean"] += k
+        (d / "run_spec.json").write_text(json.dumps(spec))
+        files.append(d / "eval_md_eval.json")
+        files[-1].write_text(json.dumps(doc))
+    got, base = summarise(files)["static_posture"]["return"], ev["paired_vs_static_posture"]["clean"]["delta_mean"]
+    assert got["mean"] == pytest.approx(base + 1.0)
+    assert got["ci_high"] - got["mean"] == pytest.approx(4.3027 / 3 ** 0.5, rel=1e-4)      # t(0.975, df 2), sd 1
+    with pytest.raises(ValueError, match="one per seed"):
+        summarise([files[0], files[0]])
+    spec["config"]["ppo"]["entropy_coef"] = 0.5
+    (tmp_path / "seed2" / "run_spec.json").write_text(json.dumps(spec))
+    with pytest.raises(ValueError, match=r"more than the seed: \['ppo'\]"):
+        summarise(files)

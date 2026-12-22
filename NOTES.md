@@ -14,7 +14,7 @@ Data lives under `data/` (the repo ships no network); the trainer writes to `run
   configs to copy. `network_name_from_inp`/`_from_config` take its name from the `.inp` stem.
 - `resolve_scenario_path` derives the corpus from the config's own `env.inp_path` and raises when an explicit
   `scenarios.<split>_path` names another network; `resolve_labels_path` does the same for `labels_path`. Route every
-  corpus and label read through them. `compute_scenario_baselines.py` applies one `POSTURE_DELTA_M` to every network.
+  corpus and label read through them. `wds.envs.catalog.POSTURE_DELTA_M` is one shift for every network.
 
 ## 2. Network model and data
 
@@ -219,16 +219,20 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 
 ## 6. Evaluation
 
-- The comparison of record is the trained policy against do-nothing (design setpoints held), paired by scenario id.
-  Static postures, `max_pumps_valves` and oracles are diagnostics showing a prize exists; never table them as the bar.
-- `eval_baselines.py --config <cfg> --output-dir <dir>` runs `do_nothing` and `max_pumps_valves` on every scenario. The
+- The comparison of record is the trained policy against do-nothing (design setpoints held), paired by scenario id. Beside
+  it stands `static_posture` (pumps at top speed, PRVs 5 m below design, written once): a policy that beats do-nothing but
+  not the posture has not shown that learning was needed. The baselines ignore the rate limit, which favours them.
+  `max_pumps_valves` and oracles are diagnostics; never table them as the bar.
+- Report an arm over several seeds: `scripts/analysis/seed_summary.py` takes one eval file per seed and gives the mean and a
+  t-interval over seeds against both baselines.
+- `eval_baselines.py --config <cfg> --output-dir <dir>` runs all three baselines on every scenario. The
   default `runs/<net>/baselines_md/` is overwritten in place: give each reward generation its own dir and pass
   `--baseline <dir>/baseline_results_md_full.json` explicitly. Measure the bar under the policy's own
   config.
 - `eval_policy.py --run-dir runs/<net>/<run> --baseline <bar>` replays the run's `run_spec.json` config on every
   scenario (`--scenario-set val|eval|stress|train`); `--checkpoint step_<N>.pkl` resolves bare names under the run dir and
   writes `eval_md_<set>_<N>.json`.
-- `paired_vs_do_nothing` compares `reward_fingerprint` (`<keyset>:<payload>`: a keyset difference means not comparable,
+- `paired_vs_baseline` compares `reward_fingerprint` (`<keyset>:<payload>`: a keyset difference means not comparable,
   a payload difference a different reward; the scored junction set enters by content), `design_fingerprint`
   (model bytes), `code_fingerprint` (`eval_stack_files()`:
   `common.py`, `provenance.py`, `paired_stats.py`, `episodes.py`, `eval_policy.py`, `eval_baselines.py` and `wds/envs/`,
@@ -291,6 +295,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 | Train | `python scripts/train_ppo.py --config <cfg> --num-envs 12 --seed <s>` |
 | Do-nothing bar | `python scripts/eval_baselines.py --config <cfg> --output-dir <dir>` |
 | Evaluate | `python scripts/eval_policy.py --run-dir runs/<net>/<run> --baseline <bar> [--checkpoint step_<N>.pkl] [--force]` |
+| Across seeds | `python scripts/analysis/seed_summary.py runs/<net>/<arm>_s*/eval_md_eval_<step>.json` |
 | Diagnostics | optimiser health `python scripts/analysis/run_health.py --run-glob "runs/<net>/*"` |
 | Corpus browser | `python figures/fire_dashboard/make_dashboard.py --config data/networks/<net>/scenario_config.yaml` |
 

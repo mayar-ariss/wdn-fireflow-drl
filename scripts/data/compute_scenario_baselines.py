@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -26,30 +25,6 @@ sys.path.insert(0, str(ROOT))  # repo root first on sys.path
 
 from scripts.paired_stats import survived  # noqa: E402
 
-POSTURE_DELTA_M = -5.0
-
-
-def _posture_action(catalog, network: str, delta: float):
-    import numpy as np
-    import wntr
-
-    from wds.envs.catalog import ACTUATOR_TYPE_PUMP
-
-    wn = wntr.network.WaterNetworkModel(str(ROOT / "data/networks" / network / f"{network}.inp"))
-    action = np.zeros(catalog.n_actuators, dtype=np.int64)
-    for k in range(catalog.n_actuators):
-        vals = [(j, float(catalog.values[k, j])) for j in range(1, catalog.max_levels)
-                if catalog.valid_mask[k, j] and not math.isnan(float(catalog.values[k, j]))]
-        if not vals:
-            continue
-        if int(catalog.actuator_types[k]) == ACTUATOR_TYPE_PUMP:
-            action[k] = max(vals, key=lambda t: t[1])[0]
-        else:
-            d = float(wn.get_link(str(catalog.actuator_ids[k])).initial_setting)
-            tgt = min(max(d + delta, 2.0), 60.0)
-            action[k] = min(vals, key=lambda t: abs(t[1] - tgt))[0]
-    return action
-
 
 def _worker(args):
     config, arm, delta, chunk = args
@@ -57,7 +32,7 @@ def _worker(args):
 
     from scripts.common import load_config
     from scripts.episodes import play_episode
-    from wds.envs.catalog import MultiDiscreteActionCatalog
+    from wds.envs.catalog import MultiDiscreteActionCatalog, make_posture_action
     from wds.envs.env import make_env
     from wds.paths import network_name_from_config
 
@@ -67,7 +42,7 @@ def _worker(args):
         str(ROOT / "data/networks" / network / "specs/multi_discrete/action_catalog_md.json"))
     env = make_env(cfg, catalog=catalog)
     action = (np.zeros(catalog.n_actuators, dtype=np.int64) if arm == "do_nothing"
-              else _posture_action(catalog, network, delta))
+              else make_posture_action(catalog, cfg["env"]["inp_path"], delta))
     rows = [play_episode(env, lambda obs, info: action, spec) for spec in chunk]
     env.close()
     # a solver failure is undecidable (None): neither a death nor a rescue
@@ -97,6 +72,7 @@ def main():
     args = ap.parse_args()
 
     from scripts.common import load_config
+    from wds.envs.catalog import POSTURE_DELTA_M
     from wds.paths import network_name_from_config, resolve_scenario_path
     from wds.scenarios.library import load_scenarios, scenario_list_hash
 

@@ -143,7 +143,8 @@ remaining step); a solver failure ends it as a truncation, valued by the critic.
 **learning loop**, twelve days run in parallel, and every 512 steps their transitions feed
 one PPO update whose new weights act from the next step on. Checkpoints are
 compared greedily on the val split, and the chosen one is reported on the eval split, each paired
-scenario by scenario with the do-nothing baseline.
+scenario by scenario with do-nothing and with a static posture (pumps at top speed, every PRV 5 m
+below its design setpoint). An arm is reported over several seeds.
 
 `wds.envs.env.make_env(cfg)` builds `WDSEnv`, a `gymnasium.Env` around `EpanetControlEnv`
 (`wds/envs/epanet_control.py`), which steps the EPANET toolkit through the day. The
@@ -163,8 +164,8 @@ each actuator's head also reads the two junctions it sits between.
 The reward (the training config's `env` block) is the negative demand-weighted band deficit in
 metres: how far each consumer junction sits outside [25, 55] m, weighted by its base demand
 (burned homes excluded) plus fire demand, under pressure-dependent analysis and on normalised observations. Artifacts
-carry reward, design, corpus and code fingerprints, and the paired comparison against
-do-nothing warns when they disagree.
+carry reward, design, corpus and code fingerprints, and the paired comparison
+warns when they disagree.
 
 ## Installation
 
@@ -197,7 +198,7 @@ wds/fire/           wildfire impact chain: Behave fuels and surface spread, haza
 rl/                 MLP/GNN actor-critics, PPO losses, rollout buffer and GAE
 scripts/            trainer (train_ppo.py, train_common.py), evaluators,
                     episodes.py (the one episode loop every evaluator plays),
-                    paired_stats.py (the paired comparison against do-nothing),
+                    paired_stats.py (the paired comparison against the baselines),
                     provenance.py (fingerprints), runs.py (run cache), common.py
                     (logging, workers, config loading)
 scripts/data/       scenario generation and severity labels, the action catalog,

@@ -1,4 +1,4 @@
-"""Paired statistics of a policy against do-nothing, joined by scenario id.
+"""Paired statistics of a policy against a baseline, joined by scenario id.
 
 The research result lives here: sign tests, paired deltas, survival and the
 band endpoints the objective is stated on. ``scripts/eval_policy.py`` reads
@@ -21,6 +21,16 @@ def mean_ci(vals) -> Tuple[float, float, float]:
     m = float(v.mean())
     se = float(v.std(ddof=1) / np.sqrt(v.size)) if v.size > 1 else 0.0
     return (m, m - 1.96 * se, m + 1.96 * se)
+
+
+def seed_ci(vals) -> Tuple[float, float, float]:
+    """``(mean, ci_low, ci_high)`` over training seeds: a Student t 95 % interval, since
+    ``mean_ci``'s 1.96 is far too narrow for a handful of values. Needs two."""
+    from scipy.stats import t
+
+    v = np.asarray(vals, dtype=np.float64)
+    half = float(t.ppf(0.975, v.size - 1) * v.std(ddof=1) / np.sqrt(v.size))
+    return float(v.mean()), float(v.mean()) - half, float(v.mean()) + half
 
 
 def horizon_endpoints(bands, defs, n_steps: int, horizon: int, cap: float,

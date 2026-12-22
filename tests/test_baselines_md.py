@@ -31,3 +31,20 @@ class TestAggregation:
         assert agg["violation_mean"] == pytest.approx(0.2)
         assert agg["return_all_mean"] == pytest.approx(-52.5)
         assert agg["per_tier"][1]["n_episodes"] == 1
+
+
+def test_static_baselines_skip_levels_the_catalog_screen_removed(tmp_path):
+    """The top level can be screened out; picking it anyway stops the whole baseline run."""
+    import wntr
+
+    from tests.test_derived_specs import _model
+    from wds.envs.catalog import MultiDiscreteActionCatalog, make_max_action, make_posture_action
+
+    inp = tmp_path / "m.inp"
+    wntr.network.write_inpfile(_model(), str(inp))
+    catalog = MultiDiscreteActionCatalog.build(str(inp), pump_levels=[0.9, 0.95, 1.0],
+                                               prv_setpoints_by_id={"V": [15.0, 17.5, 20.0, 22.5]})
+    catalog.valid_mask[0, 3] = catalog.valid_mask[1, 1] = catalog.valid_mask[1, 4] = False
+    values = lambda a: [c["value"] for c in catalog.decode(a)]      # noqa: E731
+    assert values(make_max_action(catalog)) == [0.95, 20.0]
+    assert values(make_posture_action(catalog, inp, -5.0)) == [0.95, 17.5]      # 15 m is gone
