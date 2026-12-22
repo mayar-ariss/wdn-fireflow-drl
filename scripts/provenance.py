@@ -43,12 +43,13 @@ def eval_stack_files() -> tuple:
     """The eval stack's source files, the same tuple for every producer.
 
     `eval_policy.py` and `eval_baselines.py` must stamp the same set, or their
-    paired stamps never match. Covers the eval driver only, not `wds/envs/*` or
-    `rl/*`.
+    paired stamps never match. Covers the eval driver and `wds/envs/`, where the
+    reward and the physics are; not `rl/`, which a baseline does not run.
     """
     here = Path(__file__).resolve().parent
-    return tuple(here / f for f in ("common.py", "provenance.py", "paired_stats.py", "episodes.py",
-                                    "eval_policy.py", "eval_baselines.py"))
+    return (*(here / f for f in ("common.py", "provenance.py", "paired_stats.py", "episodes.py",
+                                 "eval_policy.py", "eval_baselines.py")),
+            *sorted((here.parent / "wds" / "envs").glob("*.py")))
 
 
 def code_mismatch(a: str | None, b: str | None) -> str | None:
@@ -63,7 +64,7 @@ def code_mismatch(a: str | None, b: str | None) -> str | None:
                 "UNVERIFIED -- re-run with --force to stamp)")
     if a != b:
         return (f"CODE MISMATCH: {a} vs {b}. These artifacts were produced by "
-                f"different eval code, so a field present in one may be missing, "
+                f"different eval or env code, so a field present in one may be missing, "
                 f"stale or differently defined in the other. Re-run the older side "
                 f"with --force.")
     return None
@@ -141,10 +142,8 @@ def training_provenance(cfg: Dict[str, Any],
                         scenario_hashes: Dict[str, str] | None = None) -> Dict[str, Any]:
     """The design and corpus a training run was fed, for ``run_spec.contracts``.
 
-    ``train_hash`` sees only path strings, so a model or corpus rewritten in place
-    leaves the run skip-eligible. This is a stamp, not a gate (gating would
-    invalidate every run directory at once); :func:`provenance_drift` reports
-    the mismatch. Callers pass the corpus hashes they computed; this adds the
+    ``train_hash`` covers the same files but cannot say which one changed;
+    :func:`provenance_drift` can. Callers pass the corpus hashes they computed; this adds the
     design fingerprint and the paths.
     """
     env = (cfg or {}).get("env", {}) or {}

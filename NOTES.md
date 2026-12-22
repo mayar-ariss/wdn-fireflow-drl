@@ -198,8 +198,8 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   `episode_return_mean` (undiscounted), never `return_mean` (discounted).
 - `--seed` passes through `apply_seed_override` before hashing: it sets `seed` and `collection.scenario_seed` (replacing
   a pinned value, logged) and suffixes the run name `_s<seed>`.
-- `train_hash` hashes the resolved config: file paths, never their bytes, and no code. A model, corpus or labels file
-  rewritten in place leaves the run skip-eligible. `find_completed_run` checks the base dir
+- `train_hash` hashes the resolved config and the bytes of the model, scored junctions, train corpus, catalog and labels
+  (`compute_input_hash`), and no code. `find_completed_run` checks the base dir
   and its numeric forks; `resolve_run_dir` forks to `<name>_1` when the base exists. `--force` re-trains;
   `purge_run_dir` deletes `checkpoints/.run_hash`. A crash
   writes no `final.pkl` and no `.run_hash`; Ctrl-C writes `final.pkl` without marking done; `env.close()` always runs.
@@ -223,14 +223,13 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 - `paired_vs_do_nothing` compares `reward_fingerprint` (`<keyset>:<payload>`: a keyset difference means not comparable,
   a payload difference a different reward; the scored junction set enters by content), `design_fingerprint`
   (model bytes), `code_fingerprint` (`eval_stack_files()`:
-  `common.py`, `provenance.py`, `paired_stats.py`, `episodes.py`, `eval_policy.py`, `eval_baselines.py`; not `wds/` or
-  `rl/`) and
-  `scenario_corpus_hash`;
+  `common.py`, `provenance.py`, `paired_stats.py`, `episodes.py`, `eval_policy.py`, `eval_baselines.py` and `wds/envs/`,
+  not `rl/`) and `scenario_corpus_hash`;
   the eval JSON also carries `provenance_drift`. A mismatch is a warning; an absent stamp is an UNVERIFIED note, never
   a match. The reward fingerprint hashes `REWARD_FINGERPRINT_KEYS` and the scored set; an absent key stamps as the
   env's default.
-- Both evaluators cache on inputs only (eval: run config, checkpoint, baseline bytes, episode count, set), blind
-  to code; a cache hit skips the stamp checks. After a code fix re-run with `--force`.
+- Both evaluators cache on inputs only (config, model, corpus, episode count; eval also checkpoint, baseline and set;
+  files by content), blind to code; a cache hit skips the stamp checks. After a code fix re-run with `--force`.
 - Baseline solver failures are excluded one-sidedly (failed policy episodes are kept). `endpoints` reports
   `band_deficit_horizon` (dead steps at the cap; positive = better), `band_horizon`, survival by exact McNemar with
   `attainable_p_floor` = 2 x 2^-k (a row at its floor is underpowered, not negative), `zero_violation_days` and

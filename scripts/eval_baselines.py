@@ -38,7 +38,7 @@ from scripts.paired_stats import mean_ci
 from scripts.provenance import (
     design_fingerprint, reward_fingerprint, code_fingerprint, eval_stack_files
 )
-from scripts.runs import mark_done, runs_dir_for_config, should_skip
+from scripts.runs import compute_input_hash, mark_done, runs_dir_for_config, should_skip
 from wds.paths import network_name_from_config, resolve_scenario_path
 
 #: Stamped, never keyed; shared with eval_policy.py so paired stamps match.
@@ -223,7 +223,7 @@ def main(argv=None) -> int:
     parser.add_argument("--num-workers", type=int, default=0, help="Parallel workers (0=auto, 1=sequential)")
     parser.add_argument("--force", action="store_true",
                         help="Re-run even if the cache says up-to-date. The cache key covers the "
-                             "resolved config + episodes + scenarios path only and is BLIND TO CODE, "
+                             "resolved config, the files it names and the episodes and is BLIND TO CODE, "
                              "so a correctness fix to the stamping or metric logic cannot invalidate "
                              "it. Equivalent manual lever: delete "
                              "<output-dir>/.baseline_results_md_full.hash")
@@ -237,12 +237,18 @@ def main(argv=None) -> int:
     config = load_config(config_path)
     network_name_from_config(config)  # network pin
 
+    from wds.envs.env import catalog_path_from_config
+
     output_dir = Path(args.output_dir) if args.output_dir else runs_dir_for_config(config) / "baselines_md"
     results_file = output_dir / "baseline_results_md_full.json"
+    scenario_path = Path(args.scenarios_path) if args.scenarios_path else resolve_scenario_path(config, "eval")
+    if scenario_path.is_dir():
+        scenario_path = scenario_path / "scenarios.jsonl"
     # Hash the resolved config, so reward weights pulled in by `!include`
-    # invalidate the bar; episodes and the scenarios path are keyed too.
+    # invalidate the bar; the model, corpus and catalog are keyed by content.
     input_hash = hashlib.sha256("|".join([
         json.dumps(config, sort_keys=True, default=str),
+        compute_input_hash(config, scenario_path, catalog_path_from_config(config)),
         str(args.episodes), str(args.scenarios_path),
     ]).encode("utf-8")).hexdigest()[:16]
     if not args.force and should_skip(results_file, input_hash, label="baselines_md"):
@@ -250,15 +256,10 @@ def main(argv=None) -> int:
         return 0
 
     from wds.envs.catalog import MultiDiscreteActionCatalog
-    from wds.envs.env import catalog_path_from_config
 
     catalog = MultiDiscreteActionCatalog.from_json(str(catalog_path_from_config(config)))
     print(f"Loaded multi-discrete catalog: {catalog.n_actuators} actuators, {catalog.max_levels} max levels")
 
-    if args.scenarios_path:
-        scenario_path = Path(args.scenarios_path)
-    else:
-        scenario_path = resolve_scenario_path(config, "eval")
     from wds.scenarios.library import load_scenarios, scenario_list_hash as _scenario_list_hash
     scenarios = [sp.to_dict(include_hash=True) for sp in load_scenarios(scenario_path)]
     if not scenarios:

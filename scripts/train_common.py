@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 
 from scripts.common import apply_seed_override, resolve_num_workers
-from scripts.runs import find_completed_run, mark_done, runs_dir_for_config
+from scripts.runs import compute_input_hash, find_completed_run, mark_done, runs_dir_for_config
 from wds.paths import (load_conveyance_labels, network_name_from_config, resolve_labels_path,
                        resolve_scenario_path)
 from wds.scenarios.library import load_scenarios, load_stamped, scenario_list_hash
@@ -37,8 +37,8 @@ def parse_args(argv=None, description: str = "Train a PPO agent.") -> argparse.N
     parser.add_argument("--num-envs", type=int, default=None)
     parser.add_argument("--max-env-steps", type=int, default=None)
     parser.add_argument("--force", action="store_true",
-                        help="Re-train even if the cache says up-to-date. The key covers the "
-                             "RESOLVED config only and is BLIND TO CODE, so an env/reward/trainer "
+                        help="Re-train even if the cache says up-to-date. The key covers the resolved "
+                             "config and the files it names and is BLIND TO CODE, so an env/reward/trainer "
                              "correctness fix cannot invalidate it and the re-run silently no-ops. "
                              "Equivalent manual lever: delete "
                              "<run-dir>/checkpoints/.run_hash, or scripts.runs.purge_run_dir.")
@@ -47,12 +47,15 @@ def parse_args(argv=None, description: str = "Train a PPO agent.") -> argparse.N
 
 
 def prepare_run(cfg: Dict[str, Any], args: argparse.Namespace, default_name: str):
-    """Fix the scenario stream and the seed into ``cfg``, then hash it.
+    """Fix the scenario stream and the seed into ``cfg``, then hash it and the files it names.
 
     Returns ``(run_name, seed, run_output_dir, train_hash)``, or ``None`` when an
     identical run already finished and ``--force`` is not given. The hash covers
-    the resolved config only, not the trainer code.
+    the resolved config and the bytes of the model, scored junctions, train corpus,
+    catalog and labels, not the trainer code.
     """
+    from wds.envs.env import catalog_path_from_config
+
     # Resolved before the hash, so a different shuffle or seed is a different run.
     # Order: scenario_seed, base_seed, run seed; `--seed` then overrides it below.
     collection = cfg.setdefault("collection", {})
@@ -69,7 +72,9 @@ def prepare_run(cfg: Dict[str, Any], args: argparse.Namespace, default_name: str
     # one config silently reuses the first one's run.
     run_name, seed = apply_seed_override(cfg, args.seed, default_name)
     run_output_dir = Path(cfg.get("run", {}).get("output_dir", str(runs_dir_for_config(cfg))))
-    train_hash = hashlib.sha256(json.dumps(cfg, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    files = compute_input_hash(cfg, resolve_scenario_path(cfg, "train"), catalog_path_from_config(cfg),
+                               *filter(None, [resolve_labels_path(cfg)]))
+    train_hash = hashlib.sha256((json.dumps(cfg, sort_keys=True, default=str) + files).encode("utf-8")).hexdigest()
     # search the numeric forks too: `mark_done` stamps the fork `resolve_run_dir` made
     done = find_completed_run(run_output_dir, run_name, train_hash)
     if done is not None and not args.force:
@@ -240,8 +245,7 @@ def sample_train_scenarios(cfg: Dict[str, Any], scenarios: list) -> list:
         return scenarios
     p = resolve_labels_path(cfg)   # network-pinned
     if p is None or not Path(p).exists():
-        # train_hash sees only the path string, so falling back to the full corpus
-        # would train a different distribution under the same hash
+        # falling back to the full corpus would train a distribution the config does not name
         raise FileNotFoundError(f"scenarios.sampling needs labels at {p}; run "
                                 "scripts/data/compute_scenario_baselines.py for this corpus first")
     labels = load_stamped(p, scenario_list_hash(scenarios))["scenarios"]
@@ -443,7 +447,7 @@ def save_run_artifacts(run_dir: Path, cfg: Dict[str, Any], obs_map: Dict[str, An
             "observation_norm_fingerprint": observation_norm_fingerprint(
                 bool((cfg.get("env", {}).get("observation_norm") or {}).get("enabled", False)),
                 obs_map),
-            # design and corpus content: `train_hash` sees only path strings
+            # design and corpus content, each on its own: `train_hash` says only that something changed
             **training_provenance(cfg, scenario_hashes),
         },
         "dims": {"obs_dim": int(obs_map["obs_dim"]), **dims},

@@ -188,7 +188,7 @@ def test_eval_defaults_to_every_scenario(eval_mod, tmp_path, monkeypatch) -> Non
     """A smaller default scores a policy on a prefix while bars use every scenario."""
     (tmp_path / "checkpoints").mkdir()
     (tmp_path / "checkpoints" / "final.pkl").write_bytes(b"")
-    (tmp_path / "run_spec.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "run_spec.json").write_text(json.dumps({"config": {"env": {"inp_path": "net_a.inp"}}}), encoding="utf-8")
     keys = []
     monkeypatch.setattr(eval_mod, "should_skip", lambda out, key, label="": keys.append(key) or True)
     for extra in ([], ["--n-episodes", "0"], ["--n-episodes", "5"], ["--scenario-set", "stress"],

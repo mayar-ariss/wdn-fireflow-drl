@@ -7,22 +7,25 @@ import hashlib
 from pathlib import Path
 from typing import Any, Dict
 
-from wds.paths import network_name_from_config
+from wds.paths import ROOT, network_name_from_config
 
 
 # ---------------------------------------------------------------------------
 # Hash-based skip logic (idempotent pipeline runs)
 # ---------------------------------------------------------------------------
 
-def compute_input_hash(*paths: Path | str) -> str:
-    """Hash multiple input files to create a run fingerprint.
+def compute_input_hash(cfg: Dict[str, Any], *paths: Path | str) -> str:
+    """Hash of the files a result is computed from: the config's model and scored
+    junctions, plus ``paths`` (its corpus, catalog, checkpoint, ...).
 
-    Hashes both the path name and file contents so renaming a file
-    (even with identical contents) invalidates the cache.  Missing
-    files are silently skipped.
+    A config names files by path only, so every skip key needs this, or a file
+    rebuilt in place reads as up-to-date. Hashes names and contents, so renaming a
+    file also invalidates the cache. Missing files are silently skipped.
     """
+    env = cfg.get("env") or {}
+    named = [ROOT / env[k] for k in ("inp_path", "customer_junctions_path") if env.get(k)]
     h = hashlib.sha256()
-    for p in sorted(str(x) for x in paths):
+    for p in sorted(str(x) for x in (*named, *paths)):
         pp = Path(p)
         if pp.exists():
             h.update(pp.name.encode())

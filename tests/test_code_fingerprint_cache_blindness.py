@@ -1,7 +1,7 @@
 """The eval cache key is blind to code; `code_fingerprint` makes that visible.
 
-THE BLIND SPOT. `eval_hash` is built from
-`compute_input_hash(config.yaml, checkpoint, baseline)` plus episode count and
+THE BLIND SPOT. `eval_hash` is built from the contents of the config, model,
+corpus, checkpoint and baseline (`compute_input_hash`) plus episode count and
 set. No source file is in it. So a correctness fix to the code that
 PRODUCES the artifact -- the reward/design stamping, a metric definition, the
 per-episode record -- cannot invalidate the cache: the re-run prints

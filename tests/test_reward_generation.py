@@ -172,6 +172,8 @@ def test_env_refuses_an_empty_band_or_an_unpriced_one_and_warns_on_a_pda_floor_o
 
     from wds.envs.epanet_control import EpanetControlEnv
 
+    # the scripts mute `wds` for the whole process, so a test that ran one would hide the warning
+    caplog.set_level("WARNING", logger="wds.envs.epanet_control")
     with pytest.raises(ValueError, match="must be above"):
         EpanetControlEnv(service_pressure_min_m=25.0, service_pressure_max_m=25.0)
     with pytest.raises(ValueError, match="unpriced"):

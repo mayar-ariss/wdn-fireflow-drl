@@ -44,7 +44,7 @@ def test_seed_override_varies_hash_and_name(factory, tmp_path):
     hashes, names = set(), set()
     for seed in (42, 7, 13, 21):
         cfg = factory()
-        cfg.update(env={"inp_path": f"data/networks/{NET}/{NET}.inp"})
+        cfg.update(env={"inp_path": f"data/networks/{NET}/{NET}.inp", "spec_dir": f"data/networks/{NET}/specs"})
         cfg["run"]["output_dir"] = str(tmp_path)
         name, master, _out, train_hash = prepare_run(cfg, Namespace(seed=seed, force=False), "default")
         assert master == seed
@@ -52,6 +52,42 @@ def test_seed_override_varies_hash_and_name(factory, tmp_path):
         names.add(name)
     assert len(hashes) == 4, "seeds must not collide on train_hash"
     assert len(names) == 4, "seeds must not collide on the run directory name"
+
+
+def test_a_file_rebuilt_in_place_changes_every_skip_key_that_reads_it(tiny_cfg, tmp_path, monkeypatch):
+    """A config names files by path, so without their contents in the key a rebuilt
+    model or corpus reads as up-to-date and pairs with results of the old one."""
+    import copy
+    from argparse import Namespace
+    from pathlib import Path
+
+    from scripts import eval_baselines, eval_policy
+    from scripts.train_common import prepare_run
+
+    (tmp_path / "checkpoints").mkdir()
+    (tmp_path / "checkpoints" / "final.pkl").write_bytes(b"")
+    (tmp_path / "run_spec.json").write_text(json.dumps({"config": tiny_cfg}))
+    (tmp_path / "cfg.yaml").write_text(json.dumps(tiny_cfg))       # JSON is YAML
+    seen = []
+    for mod in (eval_baselines, eval_policy):
+        monkeypatch.setattr(mod, "should_skip", lambda out, key, label="": seen.append(key) or True)
+
+    def keys():
+        seen.clear()
+        eval_baselines.main(["--config", str(tmp_path / "cfg.yaml")])
+        eval_policy.main(["--run-dir", str(tmp_path)])
+        return (prepare_run(copy.deepcopy(tiny_cfg), Namespace(seed=None, force=True), "x")[3], *seen)
+
+    before = keys()
+    assert keys() == before
+    env, scen = tiny_cfg["env"], tiny_cfg["scenarios"]
+    for path, (train, bar, policy) in {env["inp_path"]: (1, 1, 1), env["customer_junctions_path"]: (1, 1, 1),
+                                       tiny_cfg["action_space"]["catalog_path"]: (1, 1, 0),   # a run keeps its own
+                                       scen["train_path"]: (1, 0, 0), scen["eval_path"]: (0, 1, 1)}.items():
+        old = Path(path).read_bytes()
+        Path(path).write_bytes(old + b"\n")
+        assert [a != b for a, b in zip(before, keys())] == [bool(train), bool(bar), bool(policy)], path
+        Path(path).write_bytes(old)
 
 
 def test_seed_override_is_a_noop_without_a_seed():

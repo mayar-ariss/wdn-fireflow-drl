@@ -364,7 +364,7 @@ def main(argv=None) -> None:
     parser.add_argument("--run-dir", required=True, help="Run directory containing checkpoints and run_spec.json.")
     parser.add_argument("--force", action="store_true",
                         help="Re-run even if the cache says up-to-date. The cache key covers "
-                             "config.yaml + checkpoint + baseline only and is BLIND TO CODE, so a "
+                             "config.yaml, model, corpus, checkpoint and baseline and is BLIND TO CODE, so a "
                              "correctness fix to the stamping or metric logic cannot invalidate it "
                              "-- without this flag the re-run silently no-ops and the stale artifact "
                              "survives. Equivalent manual lever: delete "
@@ -408,11 +408,12 @@ def main(argv=None) -> None:
     if baseline_path is not None and not baseline_path.is_absolute():
         baseline_path = ROOT / baseline_path
 
-    # The eval parameters and the baseline's bytes are keyed, so changing
-    # --n-episodes or re-measuring the bar re-runs. `ckpt_path`, not the
-    # lexicographically last checkpoint.
+    # The eval parameters and the bytes of the model, corpus and baseline are keyed, so
+    # changing --n-episodes, rebuilding the model or re-measuring the bar re-runs.
+    # `ckpt_path`, not the lexicographically last checkpoint.
     eval_hash = hashlib.sha256(
-        "|".join([compute_input_hash(run_dir / "config.yaml", ckpt_path,
+        "|".join([compute_input_hash(cfg, run_dir / "config.yaml", ckpt_path,
+                                     resolve_scenario_path(cfg, args.scenario_set),
                                      *( [baseline_path] if baseline_path else [] )),
                   str(args.n_episodes), args.scenario_set]).encode()
     ).hexdigest()[:16]
