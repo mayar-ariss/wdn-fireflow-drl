@@ -183,7 +183,8 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   `--config` is required. For concurrent runs set
   `OMP_NUM_THREADS=2` and `XLA_FLAGS="--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=2"`; stagger them.
 - `--num-envs` and `--max-env-steps` fold into the hashed config and the run's `config.yaml`, not the source YAML: read
-  width and budget from the run dir. Batch width is a hyperparameter; never pool seeds across widths.
+  width and budget from the run dir. Batch width is a hyperparameter: `num_envs` must be a number, and seeds are never
+  pooled across widths.
 - Configs with `scenarios.sampling.labels_path` need `scenarios/train/scenario_labels.json`, which is not in the tree:
   run `compute_scenario_baselines.py --config <run config>` first (the trainer raises without it, and on a missing train
   corpus). That script scores do-nothing under the config it is given and a -5 m posture, and stamps

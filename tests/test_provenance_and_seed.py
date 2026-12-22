@@ -163,3 +163,15 @@ def test_scenario_severity_reads_the_profile_not_the_metadata_plateau():
 # ---------------------------------------------------------------------------
 # 6. the smaller ones
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("width", [None, 0, "auto"])
+def test_the_number_of_envs_must_be_written_down(width):
+    from types import SimpleNamespace
+
+    from scripts.train_common import apply_cli_overrides
+
+    with pytest.raises(ValueError, match="num_envs"):
+        apply_cli_overrides({"collection": {"num_envs": width}}, SimpleNamespace(num_envs=None, max_env_steps=None))
+    cfg = apply_cli_overrides({"collection": {"num_envs": width}}, SimpleNamespace(num_envs=3, max_env_steps=None))
+    assert cfg["collection"]["num_envs"] == 3

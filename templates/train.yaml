@@ -67,7 +67,7 @@ scenarios:
   #   exclude_conveyance_limited: false  # scripts/train_common.py
 
 collection:
-  num_envs: auto  # scripts/train_common.py (null/0/auto = memory-aware); --num-envs wins
+  num_envs: 12  # scripts/train_common.py; sets the batch, so the same for every seed of an arm; --num-envs wins
   max_env_steps: 1000000  # scripts/train_common.py; per network (episode length); --max-env-steps wins
   scenario_seed: null  # scripts/train_common.py; null = seed; --seed wins (scripts/common.py)
   scenario_shuffle: true  # scripts/train_common.py

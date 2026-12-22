@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Tuple
 
 import numpy as np
 
-from scripts.common import apply_seed_override, resolve_num_workers
+from scripts.common import apply_seed_override
 from scripts.provenance import label_stamp
 from scripts.runs import compute_input_hash, find_completed_run, mark_done, runs_dir_for_config
 from wds.paths import (load_conveyance_labels, network_name_from_config, resolve_labels_path,
@@ -106,13 +106,13 @@ def assert_truncation_is_bootstrapped(cfg: Dict[str, Any], ppo_cfg) -> None:
 
 
 def apply_cli_overrides(cfg: Dict[str, Any], args: argparse.Namespace) -> Dict[str, Any]:
-    """``--num-envs`` / ``--max-env-steps`` win over the config; ``num_envs`` 0/null/auto is memory-aware."""
+    """``--num-envs`` / ``--max-env-steps`` win over the config. ``num_envs`` must be a number: it sets
+    the batch, so seeds sized by free memory would not be replicates."""
     collection = cfg.setdefault("collection", {})
     if args.num_envs is not None:
         collection["num_envs"] = args.num_envs
     if collection.get("num_envs") in (None, 0, "auto"):
-        collection["num_envs"] = resolve_num_workers()
-        logger.info("Auto-detected num_envs=%d (memory-aware)", collection["num_envs"])
+        raise ValueError("set collection.num_envs (or --num-envs) to a number, the same for every seed of an arm")
     if args.max_env_steps is not None:
         collection["max_env_steps"] = args.max_env_steps
     return cfg
@@ -203,7 +203,7 @@ def build_optimizer(cfg: Dict[str, Any], ppo_cfg) -> Tuple[Any, int]:
     lr = float(learner.get("lr", 3e-4))
     lr_schedule = learner.get("lr_schedule", "constant")
     max_env_steps = int(collection.get("max_env_steps", 1_000_000))
-    num_envs = int(collection.get("num_envs", 8))
+    num_envs = int(collection["num_envs"])
     if ppo_cfg.minibatch_size > ppo_cfg.rollout_steps * num_envs:
         # zero minibatches per epoch: the run would finish without one update
         raise ValueError(f"ppo.minibatch_size ({ppo_cfg.minibatch_size}) is larger than the rollout, "

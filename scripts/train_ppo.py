@@ -132,7 +132,7 @@ def main(argv=None) -> None:
     (run_dir / "logs").mkdir(parents=True, exist_ok=True)
     logger.info("Output directory: %s", run_dir)
 
-    num_envs = int(collection.get("num_envs", 8))
+    num_envs = int(collection["num_envs"])
     catalog = MultiDiscreteActionCatalog.from_json(str(catalog_path_from_config(cfg)))
     obs_dim = int(obs_map["obs_dim"])
     logger.info("Observation dim: %d, Actuators: %d, Max levels: %d",
