@@ -5,14 +5,12 @@ Each test guards one structural hazard:
      that `main` forwards the crash is test_training_smoke's crash test)
   2. `--config` is required, with no network default
   3. `_normalize_linear_obs` must be bounded (a 500 m isolator would read 13.0)
-  4. `purge_run_dir` defeats the skip check
 """
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from scripts.runs import purge_run_dir, should_skip
 from wds.envs.epanet_control import _normalize_linear_obs
 
 
@@ -54,15 +52,3 @@ def test_normalize_linear_obs_is_clipped():
     out = _normalize_linear_obs(np.array([500.0, -500.0, 45.0]), 10.0, 80.0)
     assert out.max() <= 1.0 and out.min() >= -1.0
     assert out[0] == pytest.approx(1.0)        # the 500 m isolator, 13.0 unclipped
-
-
-# --- 4. purge utility ------------------------------------------------------
-def test_purge_run_dir_defeats_should_skip(tmp_path):
-    d = tmp_path / "runs" / "net_a" / "fake_run"
-    (d / "checkpoints").mkdir(parents=True)
-    (d / "checkpoints" / "final.pkl").write_bytes(b"x")
-    (d / "checkpoints" / ".run_hash").write_text("deadbeef", encoding="utf-8")
-    assert should_skip(d / "checkpoints", "deadbeef") is True
-    info = purge_run_dir(d)
-    assert info["hash_removed"] is True
-    assert should_skip(d / "checkpoints", "deadbeef") is False

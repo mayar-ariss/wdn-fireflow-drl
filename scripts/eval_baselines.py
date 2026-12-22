@@ -259,9 +259,6 @@ def main(argv=None) -> int:
         "action_space_type": "multi_discrete",
         "action_catalog_md_hash": catalog.hash(),
         "n_episodes": n_eps,
-        # None tells the paired reader to apply no pressure threshold: the
-        # failure rule is the solver's own status.
-        "convergence_failure_threshold": None,
         "convergence_failure_rule": "termination_reason == pda_failure",
         "reward_scale": env_cfg.get("reward_scale", 1.0),
         "reward_clip": env_cfg.get("reward_clip", None),

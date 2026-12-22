@@ -1,5 +1,5 @@
-"""Run directories: input hashing and skip-on-unchanged, completed-run lookup,
-purging, and checkpoint resolution.
+"""Run directories: input hashing and skip-on-unchanged, completed-run lookup
+and checkpoint resolution.
 """
 from __future__ import annotations
 
@@ -94,38 +94,6 @@ def mark_done(output_path: Path, input_hash: str) -> None:
         hash_file = output_path.parent / f".{output_path.stem}.hash"
     hash_file.parent.mkdir(parents=True, exist_ok=True)
     hash_file.write_text(input_hash, encoding="utf-8")
-
-
-def purge_run_dir(run_dir: "Path | str", *, dry_run: bool = False) -> Dict[str, Any]:
-    """Force a run directory to be re-runnable, defeating :func:`should_skip`.
-
-    Deletes the ``checkpoints/.run_hash`` sidecar (the minimum needed) and
-    reports what else is present.
-
-    Args:
-        run_dir: The run directory (``runs/<net>/<name>``).
-        dry_run: Report only; delete nothing.
-
-    Returns:
-        Dict with ``run_dir``, ``existed``, ``hash_removed``, ``checkpoints``,
-        ``log_rows`` and ``freed_bytes``.
-    """
-    d = Path(run_dir)
-    out: Dict[str, Any] = {"run_dir": str(d), "existed": d.exists(),
-                           "hash_removed": False, "checkpoints": 0,
-                           "log_rows": 0, "freed_bytes": 0}
-    if not d.exists():
-        return out
-    hf = d / "checkpoints" / ".run_hash"
-    out["checkpoints"] = len(list((d / "checkpoints").glob("*.pkl"))) if (d / "checkpoints").is_dir() else 0
-    mj = d / "logs" / "metrics.jsonl"
-    out["log_rows"] = sum(1 for _ in mj.open(encoding="utf-8")) if mj.exists() else 0
-    if hf.exists():
-        out["freed_bytes"] = hf.stat().st_size
-        if not dry_run:
-            hf.unlink()
-        out["hash_removed"] = True
-    return out
 
 
 def runs_dir_for_config(cfg: Dict[str, Any], base: str = "runs") -> Path:

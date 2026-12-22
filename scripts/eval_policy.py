@@ -177,14 +177,8 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any
     tier_of = {str(e.get("scenario_id")): e.get("tier") for e in details}
     # A failed baseline episode is a broken reference that would hand the policy
     # a free delta, so it is dropped from `clean`. One-sided: a failed policy
-    # episode is a real outcome and is kept. A bar stamped
-    # `convergence_failure_threshold: None` uses the solver's status, no threshold.
-    _thr_raw = doc.get("convergence_failure_threshold", -20.0)
-    thr = float(_thr_raw) if _thr_raw is not None else None
-    base_failed = {str(e.get("scenario_id")) for e in details
-                   if e.get("convergence_failure")
-                   or (thr is not None and e.get("worst_pressure_raw") is not None
-                       and float(e["worst_pressure_raw"]) < thr)}
+    # episode is a real outcome and is kept.
+    base_failed = {str(e.get("scenario_id")) for e in details if e.get("convergence_failure")}
     deltas, clean, by_tier, policy_failed = [], [], {}, 0
     for r in episode_results:
         sid = str(r.get("scenario_id"))
@@ -192,11 +186,7 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any
             continue
         d = float(r["episode_return"]) - ref[sid]
         deltas.append(d)
-        mp = r.get("min_pressure_m")
-        if thr is not None and mp is not None and float(mp) < thr:
-            policy_failed += 1
-        elif thr is None and str(r.get("termination_reason") or "") == "pda_failure":
-            policy_failed += 1
+        policy_failed += r.get("termination_reason") == "pda_failure"
         if sid not in base_failed:
             clean.append(d)
             by_tier.setdefault(tier_of.get(sid), []).append(d)
@@ -228,8 +218,7 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any
             exclude_ids=base_failed)} if policy == "do_nothing" else {}),
         # The headline figure: baseline-convergence-failure episodes removed.
         "clean": paired_delta_stats(clean),
-        "convergence": {"threshold_m": thr,
-                        "baseline_failures_excluded": len(base_failed & set(ref) &
+        "convergence": {"baseline_failures_excluded": len(base_failed & set(ref) &
                                                           {str(r.get("scenario_id"))
                                                            for r in episode_results}),
                         "policy_failures_kept": int(policy_failed)},

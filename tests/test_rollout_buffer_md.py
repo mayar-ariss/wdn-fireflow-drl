@@ -40,7 +40,7 @@ def test_fill_flatten_minibatch_and_jax_conversion():
     assert buf.is_full()
     buf.compute_returns_and_advantages(np.zeros(N, dtype=np.float32), gamma=0.99, gae_lambda=0.95)
 
-    batch = buf.get_all_data_flat()
+    batch = buf.get_batch(np.arange(T * N))
     assert isinstance(batch, PPOBatchMD)
     assert len(batch) == T * N
     assert batch.action.shape == (T * N, K) and batch.action.dtype == np.int32

@@ -208,8 +208,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   a pinned value, logged) and suffixes the run name `_s<seed>`.
 - `train_hash` hashes the resolved config and the bytes of the model, scored junctions, train corpus, catalog and labels
   (`compute_input_hash`), and no code. `find_completed_run` checks the base dir
-  and its numeric forks; `resolve_run_dir` forks to `<name>_1` when the base exists. `--force` re-trains;
-  `purge_run_dir` deletes `checkpoints/.run_hash`. A crash
+  and its numeric forks; `resolve_run_dir` forks to `<name>_1` when the base exists. `--force` re-trains. A crash
   writes no `final.pkl` and no `.run_hash`; Ctrl-C writes `final.pkl` without marking done; `env.close()` always runs.
   Judge a run by `logs/metrics.jsonl`, never by exit code and `final.pkl`. Neither trainer resumes: a re-run starts
   from scratch.

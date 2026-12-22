@@ -172,8 +172,5 @@ class RolloutBufferMD:
             old_per_head_log_prob=self.per_head_log_probs.reshape(-1, self.n_actuators)[indices],
         )
 
-    def get_all_data_flat(self) -> PPOBatchMD:
-        return self.get_batch(np.arange(self.rollout_steps * self.n_envs))
-
     def __len__(self) -> int:
         return self.ptr * self.n_envs

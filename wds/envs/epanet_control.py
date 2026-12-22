@@ -532,8 +532,3 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
             self._prev_tank_levels = tank_levels.copy()
 
         return obs
-
-# ---------------- helpers ----------------
-
-def make_env(**kwargs) -> EpanetControlEnv:
-    return EpanetControlEnv(**kwargs)

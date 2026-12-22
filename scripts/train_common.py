@@ -40,7 +40,7 @@ def parse_args(argv=None, description: str = "Train a PPO agent.") -> argparse.N
                              "config and the files it names and is BLIND TO CODE, so an env/reward/trainer "
                              "correctness fix cannot invalidate it and the re-run silently no-ops. "
                              "Equivalent manual lever: delete "
-                             "<run-dir>/checkpoints/.run_hash, or scripts.runs.purge_run_dir.")
+                             "<run-dir>/checkpoints/.run_hash.")
     parser.add_argument("--seed", type=int, default=None)
     return parser.parse_args(argv)
 
@@ -184,7 +184,7 @@ def build_ppo_config(cfg: Dict[str, Any]):
 
 
 def build_optimizer(cfg: Dict[str, Any], ppo_cfg) -> Tuple[Any, int]:
-    """Adam behind global-norm clipping, with an optional linear/cosine LR schedule."""
+    """Adam with an optional linear/cosine LR schedule; ``rl.ppo`` clips the gradients."""
     import optax
 
     learner = cfg.get("learner", {})
@@ -210,8 +210,7 @@ def build_optimizer(cfg: Dict[str, Any], ppo_cfg) -> Tuple[Any, int]:
             lr_fn = optax.cosine_decay_schedule(
                 init_value=lr, decay_steps=total_updates, alpha=lr_end / lr if lr > 0 else 0.0
             )
-    optimizer = optax.chain(optax.clip_by_global_norm(ppo_cfg.max_grad_norm), optax.adam(learning_rate=lr_fn))
-    return optimizer, max_env_steps
+    return optax.adam(learning_rate=lr_fn), max_env_steps
 
 
 def load_scenario_split(cfg: Dict[str, Any], split: str) -> Tuple[list, Path]:

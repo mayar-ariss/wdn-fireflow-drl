@@ -199,14 +199,11 @@ def test_eval_defaults_to_every_scenario(eval_mod, tmp_path, monkeypatch) -> Non
     assert len(set(keys)) == 4
 
 
-# The two failure rules a stored bar can carry: the legacy -20 m pressure
-# threshold, and None (what eval_baselines.py stamps now): the solver's status.
-def _write_baseline_with_failures(tmp_path: Path, rows: list, threshold) -> Path:
+def _write_baseline_with_failures(tmp_path: Path, rows: list) -> Path:
     """rows = [(scenario_id, return, convergence_failure)]"""
     p = tmp_path / "baseline_results_md_full.json"
     p.write_text(json.dumps({
         "n_episodes": len(rows),
-        "convergence_failure_threshold": threshold,
         "policies": {"do_nothing": {"episode_details": [
             {"scenario_id": s, "episode_return": r, "convergence_failure": f, "tier": 1}
             for s, r, f in rows]}},
@@ -214,20 +211,18 @@ def _write_baseline_with_failures(tmp_path: Path, rows: list, threshold) -> Path
     return p
 
 
-@pytest.mark.parametrize("threshold", [-20.0, None])
-def test_baseline_convergence_failures_are_excluded_one_sidedly(eval_mod, tmp_path, threshold) -> None:
+def test_baseline_convergence_failures_are_excluded_one_sidedly(eval_mod, tmp_path) -> None:
     """A baseline whose solver blew up scores -400 and hands the policy a fake
     +380. Those episodes are dropped; a POLICY collapse is not.
     """
     rows = ([(f"e{i}", -20.0, False) for i in range(10)]
             + [("bad0", -400.0, True), ("bad1", -400.0, True)])
-    base = _write_baseline_with_failures(tmp_path, rows, threshold)
+    base = _write_baseline_with_failures(tmp_path, rows)
     ok = {"min_pressure_m": 5.0, "termination_reason": "horizon"}
     episodes = ([{"scenario_id": f"e{i}", "episode_return": -25.0, **ok} for i in range(10)]
                 + [{"scenario_id": "bad0", "episode_return": -20.0, **ok},
                    {"scenario_id": "bad1", "episode_return": -20.0, **ok}])
     out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
-    assert out["convergence"]["threshold_m"] == threshold
 
     # raw mean is dragged up by the two broken references (+380 each)
     assert out["delta_mean"] == pytest.approx((10 * -5.0 + 2 * 380.0) / 12)
@@ -242,15 +237,12 @@ def test_baseline_convergence_failures_are_excluded_one_sidedly(eval_mod, tmp_pa
     assert out["per_tier"]["1"]["n"] == 10
 
 
-# each row carries only its rule's failure signal, so the count must come from that rule
-@pytest.mark.parametrize("threshold, failed", [(-20.0, {"min_pressure_m": -50.0}),
-                                               (None, {"termination_reason": "pda_failure"})])
-def test_policy_convergence_failures_are_kept_and_counted(eval_mod, tmp_path, threshold, failed) -> None:
+def test_policy_convergence_failures_are_kept_and_counted(eval_mod, tmp_path) -> None:
     """Dropping the policy's own collapses would let it erase its worst episodes."""
     rows = [(f"e{i}", -20.0, False) for i in range(8)]
-    base = _write_baseline_with_failures(tmp_path, rows, threshold)
+    base = _write_baseline_with_failures(tmp_path, rows)
     episodes = [{"scenario_id": f"e{i}", "episode_return": -500.0, "min_pressure_m": 5.0,
-                 "termination_reason": "horizon", **failed} for i in range(8)]
+                 "termination_reason": "pda_failure"} for i in range(8)]
     out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
     assert out["clean"]["n_paired"] == 8              # nothing dropped
     assert out["clean"]["delta_mean"] == pytest.approx(-480.0)

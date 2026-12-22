@@ -120,16 +120,16 @@ def test_hinge_is_bounded_monotone_and_demand_weighted(deficit_fn):
 
 def test_paired_endpoints_and_unavailable_marker():
     from scripts.paired_stats import paired_endpoints
-    pol = [{"scenario_id": f"s{i}", "band_full": 0.9, "episode_length": 288, "survived": True,
+    pol = [{"scenario_id": f"s{i}", "band_full": 0.9, "termination_reason": "horizon",
             "band_horizon": 0.9, "band_deficit_horizon": 1.0, "zero_violation_day": False}
            for i in range(10)]
-    base = [{"scenario_id": f"s{i}", "band_full": 0.8, "steps": 144, "early_termination": True,
-             "band_deficit_horizon": 3.0} for i in range(10)]
+    base = [{"scenario_id": f"s{i}", "band_full": 0.8, "band_horizon": 0.4,
+             "termination_reason": "terminate_below_m", "band_deficit_horizon": 3.0} for i in range(10)]
     ep = paired_endpoints(pol, base, horizon=288)
     assert ep["n_paired"] == 10
     assert ep["band_deficit_horizon"]["delta_mean"] == pytest.approx(2.0)   # baseline - policy
     assert ep["band_deficit_horizon"]["sign_test_direction"] == "for"
-    assert ep["band_horizon"]["delta_mean"] == pytest.approx(0.9 - 0.4)      # base 0.8 x 144/288
+    assert ep["band_horizon"]["delta_mean"] == pytest.approx(0.9 - 0.4)
     sv = ep["survival"]
     assert (sv["policy_survivors"], sv["baseline_survivors"], sv["policy_only"], sv["baseline_only"]) == (10, 0, 10, 0)
     assert sv["direction"] == "for" and sv["mcnemar_p"] < 0.01
@@ -186,6 +186,7 @@ def test_paired_endpoints_drop_a_broken_baseline_and_never_call_a_solver_failure
     from scripts.paired_stats import paired_endpoints, survived
     assert survived({"termination_reason": "pda_failure", "survived": False}) is None
     assert survived({"termination_reason": "horizon"}) is True
+    assert survived({"survived": True, "episode_length": 288}) is None      # no reason recorded: undecidable
     assert survived({"termination_reason": "terminate_below_m", "survived": True}) is False
     pol = [{"scenario_id": f"s{i}", "band_full": 0.9, "episode_length": 288, "survived": True,
             "band_horizon": 0.9, "band_deficit_horizon": 1.0, "termination_reason": "horizon"}

@@ -91,26 +91,14 @@ def paired_delta_stats(vals) -> Dict[str, Any] | None:
             "sign_test_direction": "for" if wins > losses else ("against" if losses > wins else "tie")}
 
 
-def survived(row: Dict[str, Any], horizon: int | None = None) -> bool | None:
-    """Survival from whichever field the row carries; None if undecidable.
+def survived(row: Dict[str, Any]) -> bool | None:
+    """Survival from ``termination_reason``; None if undecidable.
 
-    ``termination_reason`` outranks a stored ``survived`` flag. A solver failure
-    is undecidable, not a death: under ``solver_failure_is_truncation`` the
-    reward does not charge it.
+    A solver failure is undecidable, not a death: under
+    ``solver_failure_is_truncation`` the reward does not charge it.
     """
     reason = str(row.get("termination_reason") or "")
-    if reason == "pda_failure":
-        return None
-    if reason:
-        return reason == "horizon"
-    if row.get("survived") is not None:
-        return bool(row["survived"])
-    if row.get("early_termination") is not None:
-        return not bool(row["early_termination"])
-    n = row.get("episode_length", row.get("steps"))
-    if n is not None and horizon is not None:
-        return int(n) >= int(horizon)
-    return None
+    return None if reason in ("", "pda_failure") else reason == "horizon"
 
 
 def paired_endpoints(policy_rows: List[Dict[str, Any]], baseline_rows: List[Dict[str, Any]],
@@ -135,7 +123,7 @@ def paired_endpoints(policy_rows: List[Dict[str, Any]], baseline_rows: List[Dict
     # One-sided, as on the return path: a failed baseline solve is a broken
     # reference and is dropped; a failed policy episode is a real outcome and is kept.
     _drop = {str(s) for s in (exclude_ids or set())}
-    _drop |= {sid for sid, r in ref.items() if survived(r, horizon) is None}
+    _drop |= {sid for sid, r in ref.items() if survived(r) is None}
     pairs = [(p, ref[str(p.get("scenario_id"))]) for p in policy_rows
              if str(p.get("scenario_id")) in ref and str(p.get("scenario_id")) not in _drop]
     out["n_paired"] = len(pairs)
@@ -146,14 +134,11 @@ def paired_endpoints(policy_rows: List[Dict[str, Any]], baseline_rows: List[Dict
                           "every paired scenario was excluded as a broken baseline reference")
         return out
 
-    def _bh(r):
-        v = r.get("band_horizon")
-        if v is None:
-            bf = r.get("band_full")
-            n = r.get("episode_length", r.get("steps"))
-            if bf is not None and n is not None and not (isinstance(bf, float) and np.isnan(bf)):
-                return float(bf) * int(n) / float(horizon)
-        return None if v is None or (isinstance(v, float) and np.isnan(v)) else float(v)
+    def _value(r, key):
+        v = r.get(key)
+        return None if v is None or np.isnan(v) else float(v)
+
+    _bh, _dh = (lambda r: _value(r, "band_horizon")), (lambda r: _value(r, "band_deficit_horizon"))
 
     def _why(vals, field: str, how: str) -> Dict[str, str]:
         """Why an endpoint is unavailable; too few pairs is not a missing field."""
@@ -165,12 +150,9 @@ def paired_endpoints(policy_rows: List[Dict[str, Any]], baseline_rows: List[Dict
 
     d_band = [(_bh(p) - _bh(b)) for p, b in pairs if _bh(p) is not None and _bh(b) is not None]
     out["band_horizon"] = (paired_delta_stats(d_band) if len(d_band) >= 5 else
-                           _why(d_band, "band_full/band_horizon",
+                           _why(d_band, "band_horizon",
                                 "re-run eval_baselines.py --force"))
 
-    def _dh(r):
-        v = r.get("band_deficit_horizon")
-        return None if v is None or (isinstance(v, float) and np.isnan(v)) else float(v)
     d_def = [(_dh(b) - _dh(p)) for p, b in pairs if _dh(p) is not None and _dh(b) is not None]
     out["band_deficit_horizon"] = (paired_delta_stats(d_def) if len(d_def) >= 5 else
                                    _why(d_def, "band_deficit_horizon",
@@ -179,7 +161,7 @@ def paired_endpoints(policy_rows: List[Dict[str, Any]], baseline_rows: List[Dict
         out["band_deficit_horizon"]["policy_mean_m"] = float(np.mean([_dh(p) for p, _ in pairs if _dh(p) is not None]))
         out["band_deficit_horizon"]["baseline_mean_m"] = float(np.mean([_dh(b) for _, b in pairs if _dh(b) is not None]))
 
-    sv = [(survived(p, horizon), survived(b, horizon)) for p, b in pairs]
+    sv = [(survived(p), survived(b)) for p, b in pairs]
     sv = [(a, b) for a, b in sv if a is not None and b is not None]
     if sv:
         pol_only = sum(1 for a, b in sv if a and not b)
@@ -200,7 +182,7 @@ def paired_endpoints(policy_rows: List[Dict[str, Any]], baseline_rows: List[Dict
         # band_full on scenarios both survive: equal lengths, so the comparison
         # is not conditioned on how long each side lived
         both_bf = [(float(p["band_full"]) - float(b["band_full"])) for p, b in pairs
-                   if survived(p, horizon) and survived(b, horizon)
+                   if survived(p) and survived(b)
                    and p.get("band_full") is not None and b.get("band_full") is not None]
         out["band_full_both_survive"] = (paired_delta_stats(both_bf) if len(both_bf) >= 5
                                          else {"unavailable": f"only {len(both_bf)} both-survive pairs"})
@@ -228,7 +210,7 @@ def do_nothing_strata(policy_rows: List[Dict[str, Any]], baseline_rows: List[Dic
     """
     group: Dict[str, str] = {}
     for b in baseline_rows:
-        s = survived(b, horizon)
+        s = survived(b)
         if s is not None:
             group[str(b.get("scenario_id"))] = (
                 "collapse" if not s else ("clean" if b.get("zero_violation_day") else "deficit"))

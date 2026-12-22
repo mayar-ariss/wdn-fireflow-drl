@@ -72,7 +72,6 @@ def _ppo_core_loss(
     advantages: jnp.ndarray,
     returns: jnp.ndarray,
     cfg: PPOConfig,
-    entropy_scale: jnp.ndarray | float = 1.0,
 ) -> Tuple[jnp.ndarray, Dict[str, jnp.ndarray]]:
     """Clipped surrogate + value loss + entropy bonus on a scalar (joint) ratio."""
     if cfg.normalize_advantage:
@@ -87,7 +86,7 @@ def _ppo_core_loss(
 
     entropy_mean = jnp.mean(entropy)
     entropy_loss = -entropy_mean
-    loss = policy_loss + cfg.vf_coef * value_loss + cfg.entropy_coef * entropy_scale * entropy_loss
+    loss = policy_loss + cfg.vf_coef * value_loss + cfg.entropy_coef * entropy_loss
 
     var_returns = jnp.var(returns)
     metrics = {
@@ -117,20 +116,14 @@ def ppo_loss_md(
     cfg: PPOConfig,
     *,
     apply_fn: Callable[[Any, jnp.ndarray, bool], Any],
-    coef_scales: jnp.ndarray | None = None,
 ) -> Tuple[jnp.ndarray, Dict[str, jnp.ndarray]]:
     """PPO loss on a batch of multi-discrete transitions.
-
-    ``coef_scales`` (1,) = [entropy_scale], always ones from the trainers. It is
-    a runtime input because a compile-time 1.0 lets XLA fold it and moves the
-    last bits of every update. ``None`` = that folded 1.0.
 
     ``batch`` keys: ``obs`` (B, D); ``action`` (B, K) int32; ``old_log_prob`` (B,);
     ``advantage`` (B,); ``returns`` (B,); ``mask`` (B, K, L) bool;
     ``old_per_head_log_prob`` (B, K), read only by the per-head ratio diagnostic.
     The buffer also supplies ``value``, which the loss does not read.
     """
-    ent_scale = coef_scales[0] if coef_scales is not None else 1.0
     obs = batch["obs"]
     actions = batch["action"]
     old_log_probs = batch["old_log_prob"]
@@ -147,7 +140,6 @@ def ppo_loss_md(
     )
     loss, metrics = _ppo_core_loss(
         new_log_probs, entropy_joint, values, old_log_probs, advantages, returns, cfg,
-        entropy_scale=ent_scale,
     )
     per_head_ratio = jnp.exp(new_per_head_log_probs - batch["old_per_head_log_prob"])
     metrics["per_head_ratio_mean"] = jnp.mean(per_head_ratio)
@@ -171,13 +163,13 @@ def make_ppo_update_step(
 ) -> Callable:
     """Build ``update_step(params, opt_state, batch, rng) -> (params, opt_state, rng, metrics)``.
 
-    Wrap the result in ``jax.jit``. Gradients are clipped by global norm before
-    the optimizer (in addition to any clipping the optimizer chain performs).
+    Wrap the result in ``jax.jit``. Gradients are clipped by global norm here,
+    not in the optimizer.
     """
 
-    def update_step(params, opt_state, batch, rng_key, coef_scales=None):
+    def update_step(params, opt_state, batch, rng_key):
         def compute_loss(p):
-            return ppo_loss_md(p, batch, ppo_cfg, apply_fn=apply_fn, coef_scales=coef_scales)
+            return ppo_loss_md(p, batch, ppo_cfg, apply_fn=apply_fn)
 
         (loss, loss_metrics), grads = jax.value_and_grad(compute_loss, has_aux=True)(params)
         grad_norm = optax.tree.norm(grads)
@@ -300,10 +292,7 @@ def ppo_epochs(params, opt_state, rng, *, buffer, ppo_cfg, update_step_jit):
         for indices in buffer.get_minibatch_indices(rng_np, ppo_cfg.minibatch_size):
             jax_batch = ppo_batch_md_to_jax(buffer.get_batch(indices))
             rng, update_rng = jax.random.split(rng)
-            # Ones, but a RUNTIME input: folding a constant 1.0 into the loss
-            # moves the last bits of every update (see rl.ppo.ppo_loss_md).
-            params, opt_state, rng, metrics = update_step_jit(
-                params, opt_state, jax_batch, update_rng, jnp.ones(1, dtype=jnp.float32))
+            params, opt_state, rng, metrics = update_step_jit(params, opt_state, jax_batch, update_rng)
             last_raw = metrics
             scalars = {}
             for k, v in metrics.items():
