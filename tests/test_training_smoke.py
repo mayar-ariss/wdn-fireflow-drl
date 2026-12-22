@@ -120,13 +120,14 @@ def test_a_policy_is_compared_with_both_baselines_and_across_seeds(trained, tiny
 
     done = run_dir / "checkpoints" / ".run_hash"
     done.rename(tmp_path / "done")                              # an interrupted run: final.pkl, not marked done
-    eval_policy.main(["--run-dir", str(run_dir), "--baseline", str(bar)])
+    eval_policy.main(["--run-dir", str(run_dir), "--baseline", str(bar), "--num-workers", "1"])
     unfinished = json.loads((run_dir / "eval_md_eval.json").read_text())
     assert "did not finish training" in capsys.readouterr().out and unfinished["training_finished"] is False
     (tmp_path / "done").rename(done)
-    eval_policy.main(["--run-dir", str(run_dir), "--baseline", str(bar)])      # re-scored, not a cache hit
+    eval_policy.main(["--run-dir", str(run_dir), "--baseline", str(bar), "--num-workers", "2"])      # re-scored, not a cache hit
     ev, printed = json.loads((run_dir / "eval_md_eval.json").read_text()), capsys.readouterr().out
     assert ev["training_finished"] is True and "did not finish" not in printed
+    assert ev["per_episode"] == unfinished["per_episode"]                      # 2 workers, 1 worker: same rows, same order
 
     # the health table reads the checkpoint chosen on val too, and states the same verdict
     chosen = {**ev, "checkpoint": "checkpoints/step_12.pkl", "checkpoint_env_step": 12}

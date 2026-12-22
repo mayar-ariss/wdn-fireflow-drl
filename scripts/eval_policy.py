@@ -25,15 +25,16 @@ import json
 import pickle
 import re
 import time
+from functools import partial
 from typing import Any, Dict, List, Optional
 
 import numpy as np
 
 from scripts import ROOT
-from scripts.episodes import play_episode
+from scripts.episodes import play_episode, play_in_parallel
 from scripts.paired_stats import (do_nothing_strata, headline, mean_ci, paired_delta_stats,
                                   paired_endpoints, severity_strata, verdict_line)
-from scripts.common import configure_logging
+from scripts.common import configure_logging, resolve_num_workers, silence_noisy_loggers
 from scripts.provenance import (
     design_fingerprint, design_mismatch, reward_fingerprint, code_fingerprint, code_mismatch,
     training_provenance, provenance_drift, eval_stack_files
@@ -274,16 +275,23 @@ def run_graph_spec(run_dir: Path) -> Optional[Dict[str, Any]]:
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
 
+def load_checkpoint(path: Path) -> Dict[str, Any]:
+    """The pickle, opened on the CPU: its arrays start JAX, and on a GPU each worker would claim
+    the memory and the number of workers could change a result."""
+    import jax
+
+    jax.config.update("jax_platforms", "cpu")
+    return pickle.loads(path.read_bytes())
+
+
 def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, obs_map):
-    """``(checkpoint, apply_fn, action_fn)``, the network rebuilt through the trainer's factory."""
+    """``(params, apply_fn, action_fn)``, the network rebuilt through the trainer's factory."""
+    params = load_checkpoint(ckpt_path)["params"]      # first: it picks the device
     import jax
     import jax.numpy as jnp
 
     from rl.model_factory import build_actor_critic_md
     from rl.networks import eval_action_md
-
-    with open(ckpt_path, "rb") as f:
-        checkpoint = pickle.load(f)
 
     network = build_actor_critic_md(
         cfg.get("network", {}),
@@ -302,7 +310,7 @@ def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, ob
     def action_fn(output, mask):
         return eval_action_md(output.logits, jnp.asarray(mask))
 
-    return checkpoint, apply_fn, action_fn
+    return params, apply_fn, action_fn
 
 
 # =============================================================================
@@ -310,24 +318,23 @@ def load_policy(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, ob
 # =============================================================================
 
 
-def evaluate(scenarios: list, env, params, apply_fn, action_fn):
-    """Greedy rollouts of ``params`` on every scenario (one env, sequential).
-
-    Returns ``(aggregate, episodes)``: :func:`aggregate_episode_results` and the
-    :func:`scripts.episodes.play_episode` rows.
-    """
+def play_chunk(run_dir: Path, ckpt_path: Path, cfg: Dict[str, Any], catalog, obs_map, scenarios: list):
+    """One worker: greedy days of the checkpoint in its own env (EPANET is not thread-safe)."""
     import jax.numpy as jnp
+
+    from wds.envs.env import make_env
+
+    silence_noisy_loggers()
+    params, apply_fn, action_fn = load_policy(run_dir, ckpt_path, cfg, catalog, obs_map)
+    env = make_env(cfg, observation_map=obs_map, catalog=catalog)
 
     def act(obs, info):
         output = apply_fn(params, jnp.asarray(obs[None, :]))
         return np.asarray(action_fn(output, info["action_mask"][None, :, :]))[0]
 
-    episodes: List[Dict[str, Any]] = []
-    for idx, spec in enumerate(scenarios):
-        episodes.append(play_episode(env, act, spec))
-        if (idx + 1) % 5 == 0 or idx == len(scenarios) - 1:
-            print(f"  Episode {idx + 1}/{len(scenarios)}: return={episodes[-1]['episode_return']:.2f}")
-    return aggregate_episode_results(episodes), episodes
+    rows = [play_episode(env, act, spec) for spec in scenarios]
+    env.close()
+    return rows
 
 
 def main(argv=None) -> None:
@@ -351,6 +358,7 @@ def main(argv=None) -> None:
                         help="do-nothing baseline_results_md_full.json for the PAIRED comparison. "
                              "Default runs/<net>/baselines_md/...; pass a bar measured under this "
                              "run's reward explicitly when that directory holds a different one.")
+    parser.add_argument("--num-workers", type=int, default=0, help="Parallel workers (0 = by CPU and memory, 1 = sequential)")
     parser.add_argument("--output", default="", help="Output JSON path (default: run_dir/eval_md_<scenario_set>.json).")
     args = parser.parse_args(argv)
 
@@ -399,7 +407,7 @@ def main(argv=None) -> None:
         raise ValueError(f"run_spec action_space.type is {space!r}; only multi_discrete runs can be evaluated")
 
     from wds.envs.catalog import MultiDiscreteActionCatalog
-    from wds.envs.env import catalog_path_from_config, make_env
+    from wds.envs.env import catalog_path_from_config
 
     obs_map = json.loads((run_dir / "observation_map.json").read_text(encoding="utf-8"))
     catalog_path = run_dir / "action_catalog_md.json"
@@ -456,13 +464,12 @@ def main(argv=None) -> None:
         _hard = ("DRIFT" in _m)
         print(f"  {'[!]' if _hard else '[.]'} {_m}")
 
-    checkpoint, apply_fn, action_fn = load_policy(run_dir, ckpt_path, cfg, catalog, obs_map)
-    env = make_env(cfg, observation_map=obs_map, catalog=catalog)
-
+    trained_to = load_checkpoint(ckpt_path)["env_step"]
+    workers = resolve_num_workers(args.num_workers or None, mem_per_worker_mb=1000)     # EPANET and JAX
     t0 = time.time()
-    results, episodes = evaluate(eval_scenarios, env, checkpoint["params"], apply_fn, action_fn)
-    env.close()
-    print(f"Evaluation completed in {time.time() - t0:.1f}s")
+    episodes = play_in_parallel(partial(play_chunk, run_dir, ckpt_path, cfg, catalog, obs_map), eval_scenarios, workers)
+    results = aggregate_episode_results(episodes)
+    print(f"Evaluation completed in {time.time() - t0:.1f}s ({workers} workers)")
 
     horizons = {int(s.horizon_steps) for s in eval_scenarios}
     if len(horizons) != 1:
@@ -479,7 +486,7 @@ def main(argv=None) -> None:
         "action_space_type": space,
         "action_catalog_md_hash": catalog.hash(),
         "checkpoint": str(ckpt_path),
-        "checkpoint_env_step": checkpoint["env_step"],
+        "checkpoint_env_step": trained_to,
         "training_finished": finished,
         "scenario_set": args.scenario_set,
         "n_scenarios_available": len(scenarios),
@@ -511,7 +518,7 @@ def main(argv=None) -> None:
         extra.append(f"\nActions changed/step: {results['mean_actions_changed_per_step']:.1f} / {catalog.n_actuators}")
     if not finished:
         extra.append(f"\nWARNING: this run did not finish training; {ckpt_path.name} is from step "
-                     f"{checkpoint['env_step']:,}")
+                     f"{trained_to:,}")
     for name, block in paired.items():
         extra.append(f"\nPaired vs {name}: {verdict_line(headline(block))}")
         ret = block.get("clean")

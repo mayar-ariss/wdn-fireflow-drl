@@ -2,11 +2,26 @@
 and the scenario labels, so a row means the same thing in each."""
 from __future__ import annotations
 
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, List
 
 import numpy as np
 
 from scripts.paired_stats import horizon_endpoints
+
+
+def play_in_parallel(play_chunk: Callable[[list], List[Dict[str, Any]]], scenarios: list,
+                     num_workers: int) -> List[Dict[str, Any]]:
+    """The rows of ``play_chunk(scenarios)``, in order, from up to ``num_workers`` processes:
+    one chunk each, so one env each. Spawned: a fork of a process that runs JAX can hang."""
+    if num_workers <= 1 or len(scenarios) < 2:
+        return play_chunk(scenarios)
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    size = -(-len(scenarios) // num_workers)
+    chunks = [scenarios[i:i + size] for i in range(0, len(scenarios), size)]
+    with ProcessPoolExecutor(len(chunks), mp_context=get_context("spawn")) as pool:
+        return [row for rows in pool.map(play_chunk, chunks) for row in rows]
 
 
 def play_episode(env, act: Callable[[Any, Dict[str, Any]], Any], scenario) -> Dict[str, Any]:

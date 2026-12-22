@@ -237,7 +237,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   config.
 - `eval_policy.py --run-dir runs/<net>/<run> --baseline <bar>` replays the run's `run_spec.json` config on every
   scenario (`--scenario-set val|eval|stress|train`); `--checkpoint step_<N>.pkl` resolves bare names under the run dir and
-  writes `eval_md_<set>_<N>.json`.
+  writes `eval_md_<set>_<N>.json`. Days are played in parallel (`--num-workers`), the network on the CPU.
 - `load_baseline` compares `reward_fingerprint` (`<keyset>:<payload>`: a keyset difference means not comparable,
   a payload difference a different reward; the scored junction set enters by content), `design_fingerprint`
   (model bytes), `code_fingerprint` (`eval_stack_files()`:

@@ -29,6 +29,7 @@ import hashlib
 import json
 import time
 from collections import defaultdict
+from functools import partial
 from itertools import chain, repeat
 from typing import Any, Dict, List
 
@@ -37,7 +38,7 @@ import numpy as np
 from scripts.common import (
     configure_logging, load_config, resolve_num_workers, silence_noisy_loggers
 )
-from scripts.episodes import play_episode
+from scripts.episodes import play_episode, play_in_parallel
 from scripts.paired_stats import mean_ci
 from scripts.provenance import (
     design_fingerprint, reward_fingerprint, code_fingerprint, eval_stack_files
@@ -156,18 +157,7 @@ def _worker_run_chunk(config, policy_name, scenarios_chunk):
 
 
 def evaluate_policy(config, policy_name, scenarios, num_workers) -> List[Dict[str, Any]]:
-    if num_workers <= 1:
-        return _worker_run_chunk(config, policy_name, scenarios)
-    from concurrent.futures import ProcessPoolExecutor, as_completed
-
-    chunk_size = max(1, (len(scenarios) + num_workers - 1) // num_workers)
-    chunks = [scenarios[i:i + chunk_size] for i in range(0, len(scenarios), chunk_size)]
-    out: List[Dict[str, Any]] = []
-    with ProcessPoolExecutor(max_workers=min(num_workers, len(chunks))) as pool:
-        futures = [pool.submit(_worker_run_chunk, config, policy_name, chunk) for chunk in chunks]
-        for future in as_completed(futures):
-            out.extend(future.result())
-    return out
+    return play_in_parallel(partial(_worker_run_chunk, config, policy_name), scenarios, num_workers)
 
 
 # =============================================================================
