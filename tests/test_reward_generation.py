@@ -33,9 +33,7 @@ _KNOBS = {
     "service_pressure_min_m": (25.0, 14.0), "service_pressure_max_m": (55.0, 70.0),
     "terminate_below_m": (None, 0.0), "in_band_bonus_weight": (1.0, 2.0),
     "hinge_cap_m": (25.0, 20.0), "hinge_weight_floor_lps": (0.01, 0.1),
-    # opt-in: each changes measured numbers, so none may be silently unconditional
-    "solver_failure_is_truncation": (False, True), "solve_final_step": (False, True),
-    "pattern_index_by_clock": (False, True),
+    "solver_failure_is_truncation": (False, True),
     # PDA delivery threshold sits at the band floor; a 0.0 minimum must not stamp as 0.1
     "pda_required_pressure": (25.0, 20.0), "pda_minimum_pressure": (0.1, 0.0),
     "pda_pressure_exponent": (0.5, 0.75),

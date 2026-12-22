@@ -30,8 +30,6 @@ env:
   terminate_below_m: null  # wds/envs/epanet_control.py; null = no collapse gate; old 0
   reward_scale: 1.0  # wds/envs/env.py; per network (re-pick for the horizon); old 0.1
   solver_failure_is_truncation: false  # wds/envs/epanet_control.py; old true, which needs ppo.bootstrap_truncation: true (scripts/train_common.py)
-  solve_final_step: false  # wds/envs/epanet_control.py; old true
-  pattern_index_by_clock: false  # wds/envs/epanet_control.py; old true
   initial_tank_mode: full  # wds/envs/epanet_control.py; only "full" accepted
   pda_required_pressure: 25.0  # wds/envs/epanet_control.py; per network: equal to service_pressure_min_m
   pda_minimum_pressure: 0.1  # wds/envs/epanet_control.py; per network

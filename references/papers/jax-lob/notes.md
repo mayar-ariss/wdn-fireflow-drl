@@ -78,9 +78,9 @@ rollout step (`make_rollout_step_md` in `rl/networks.py`, `make_rollout_step_con
   converges, so a fixed iteration count with a per-environment convergence flag is the
   predictable choice.
 - **Time**: a fixed 5-minute step with explicit tank integration. EPANET instead inserts
-  intermediate steps at tank and control events, so this env's step counter falls behind
-  the clock by up to one interval (see `pattern_index_by_clock` in
-  `wds/envs/epanet_control.py`). The two are different semantics, and the difference has to
+  intermediate steps at tank and control events, so this env's clock falls behind
+  its step counter (see `_pattern_column` in
+  `wds/envs/epanet_scenario.py`). The two are different semantics, and the difference has to
   be measured.
 - **Scenarios** pre-loaded like claim 5's windows: each fire is a few burning junctions with a
   288-step request profile, so the corpus fits on the GPU as sparse arrays.

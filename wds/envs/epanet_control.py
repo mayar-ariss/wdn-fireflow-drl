@@ -75,13 +75,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         # Needs a bootstrapping trainer, or crashing the solver scores 0 and beats
         # surviving; the trainers refuse it without ``ppo.bootstrap_truncation``.
         solver_failure_is_truncation: bool = False,
-        # Solve the final control step instead of re-scoring the previous state.
-        # The previous network's config set True; ``reward_fingerprint`` stamps it.
-        solve_final_step: bool = False,
-        # Index the demand pattern by the EPANET clock, not the step counter: ENnextH
-        # stops at tank events, so the clock can lag 300 x step by up to one interval.
-        # The previous network's config set True; ``reward_fingerprint`` stamps it.
-        pattern_index_by_clock: bool = False,
         # Tanks start full: a project convention matching the verified design, not a
         # tunable. The key stays because every config carries it.
         initial_tank_mode: str = "full",
@@ -122,8 +115,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         #: Weight floor so a zero-demand customer junction still registers.
         self.hinge_weight_floor_lps = float(hinge_weight_floor_lps)
         self.solver_failure_is_truncation = bool(solver_failure_is_truncation)
-        self.solve_final_step = bool(solve_final_step)
-        self.pattern_index_by_clock = bool(pattern_index_by_clock)
         if self.service_pressure_max_m <= self.service_pressure_min_m:
             raise ValueError(f"service_pressure_max_m ({self.service_pressure_max_m}) must be above "
                              f"service_pressure_min_m ({self.service_pressure_min_m})")
@@ -312,7 +303,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         self._apply_impacts(self._step)
 
         # Solve at t=0
-        self._apply_fire_uplift(self._step)
+        self._apply_fire_uplift(self._step, solve_t_sec=0)
         self._pda_convergence_failure = False
         self._solve()
 
@@ -344,17 +335,12 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         tstep = int(self._tk.ENnextH())
         _horizon = int(self._current.horizon_steps)
         done = (tstep <= 0) or (self._step >= _horizon)
-        # At the horizon ENnextH returns tstep == 0, so by default the last step
-        # re-scores the previous state. `solve_final_step` solves it instead; it is
-        # opt-in and stamped because it changes every surviving episode's return.
-        _solve_this_step = (self._step <= _horizon) if self.solve_final_step else (not done)
-        if _solve_this_step:
-            self._apply_impacts(self._step)
+        self._apply_impacts(self._step)
 
-            # Solve hydraulics at the advanced time. ENnextH has already moved
-            # the clock, so the upcoming solve lands at `t_sec + tstep`.
-            self._apply_fire_uplift(self._step, solve_t_sec=int(self._t_sec) + int(max(tstep, 0)))
-            self._solve()
+        # Solve hydraulics at the advanced time. ENnextH has already moved
+        # the clock, so the upcoming solve lands at `t_sec + tstep`.
+        self._apply_fire_uplift(self._step, solve_t_sec=int(self._t_sec) + max(tstep, 0))
+        self._solve()
 
         done = done or bool(self._pda_convergence_failure)
 

@@ -109,7 +109,7 @@ REWARD_FINGERPRINT_KEYS = (
     "reward_scale", "reward_clip", "step_penalty_clip", "absorbing_charge_per_step",
     "service_pressure_min_m", "service_pressure_max_m", "terminate_below_m",
     "in_band_bonus_weight", "hinge_cap_m", "hinge_weight_floor_lps",
-    "solver_failure_is_truncation", "solve_final_step", "pattern_index_by_clock",
+    "solver_failure_is_truncation",
     "pda_required_pressure", "pda_minimum_pressure", "pda_pressure_exponent",
 )
 

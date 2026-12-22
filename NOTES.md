@@ -114,7 +114,7 @@ its default. `VectorEnv` runs one env per subprocess without autoreset. The core
 writes settings through `catalog.write_setting` first.
 
 The env block lives in the training config (`templates/train.yaml`). The previous network's config had hinge weight
-1.0, clip 30, charge 25, every `J-*` scored, three env flags and obs norm on.
+1.0, clip 30, charge 25, every `J-*` scored, `solver_failure_is_truncation` and obs norm on.
 
 - The objective is collapse avoidance by keeping pressures in band; fire is the disturbance. The hinge pays exactly that:
   `r = -w_b * sum_j w_j h(p_j) / sum_j w_j`, `h(p) = min(cap, max(0, 25 - p)) + min(cap, max(0, p - 55))`,
@@ -162,9 +162,9 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 - `ppo.reward_clip` (default 10.0, null disables) clips return-normalised live rows only; terminal rows enter the buffer
   at full size (`metrics.jsonl`: `reward_clip_live_events`, `reward_clip_terminal_over`).
 - Known limitation, the step counter is not the clock: `ENnextH` stops at intermediate tank events, so a step can
-  advance less than `dt_minutes` and the last step lands before the horizon; the rate limit is per step. Hinge weights use the clock;
-  `pattern_index_by_clock` does so for fire injection and `solve_final_step` solves the last step instead of
-  re-scoring the previous one (both default off, both stamped). A step spanning exactly one interval is not implemented.
+  advance less than `dt_minutes` and the last step lands before the horizon; the rate limit is per step. Demand
+  patterns are always read at the clock (`_pattern_column`), and the last step is solved like any other. A step spanning
+  exactly one interval is not implemented.
 - Reset reuse (unchanged model signature): `ENinitH(10)` re-initialises link flows (flag 0 warm-starts from the last
   episode), base demands are restored (fire mutates them), actuators are rewritten, per-episode state is cleared, and
   the status report is off via `EN_setstatusreport` on the project handle. Hold-only or single-episode reuse tests

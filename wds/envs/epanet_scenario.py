@@ -145,11 +145,19 @@ class ScenarioMixin:
         for pid in sorted(set(self._pumps_out) - out):
             write_setting(self, pid, ACTUATOR_TYPE_PUMP, self._pumps_out.pop(pid))
 
-    def _apply_fire_uplift(self, step: int, solve_t_sec: int | None = None) -> None:
+    def _pattern_column(self, t_sec: int) -> int:
+        """The ``_junction_pattern_mults`` column EPANET uses in a solve at ``t_sec``: the
+        interval the clock is in. Not the step count, which ENnextH's extra stops at
+        tank events push ahead of the clock."""
+        col = int(t_sec) // (int(self._current.dt_minutes) * 60)
+        return min(col, self._junction_pattern_mults.shape[1] - 1)
+
+    def _apply_fire_uplift(self, step: int, solve_t_sec: int) -> None:
         """Inject this step's fire demand (absolute L/s) into BASEDEMAND.
 
         EPANET multiplies BASEDEMAND by the junction pattern and the demand
-        multiplier, so the fire is divided by both first. Patterns come from
+        multiplier, so the fire is divided by both first. ``solve_t_sec`` is the
+        clock of the upcoming solve. Patterns come from
         ``_junction_pattern_mults``, floored to ``_PATTERN_FLOOR``.
         Sets ``fire_injected_total_lps`` (L/s).
         """
@@ -181,18 +189,8 @@ class ScenarioMixin:
                 fire_val = float(uplift[i])
 
                 if fire_val > 0.0 and self._junction_pattern_mults is not None:
-                    # EPANET uses the column at the upcoming solve's clock, which can lag
-                    # the step counter at tank events. Opt-in and stamped by
-                    # reward_fingerprint because it changes the injected fire.
-                    _col = self._step
-                    if self.pattern_index_by_clock and solve_t_sec is not None:
-                        _col = int(round(solve_t_sec / max(self.dt_minutes * 60.0, 1e-9)))
-                    _col = max(0, min(int(_col), self._junction_pattern_mults.shape[1] - 1))
-                    pat_val = max(
-                        float(self._junction_pattern_mults[i, _col]),
-                        _PATTERN_FLOOR,
-                    )
-                    fire_val = fire_val / pat_val
+                    fire_val /= max(float(self._junction_pattern_mults[i, self._pattern_column(solve_t_sec)]),
+                                    _PATTERN_FLOOR)
                 # The demand multiplier applies to the base, not to the absolute fire.
                 if fire_val > 0.0:
                     fire_val = fire_val / max(float(self._demand_multiplier), 1e-9)

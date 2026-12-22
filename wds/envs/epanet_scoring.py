@@ -240,7 +240,7 @@ class ScoringMixin:
             # Pattern-scaled base demand at this timestep.
             base_raw_lps = float(self._base_demands_m3s[idx]) * 1000.0
             if self._junction_pattern_mults is not None:
-                pat_mult = float(self._junction_pattern_mults[idx, self._step])
+                pat_mult = float(self._junction_pattern_mults[idx, self._pattern_column(self._t_sec)])
             else:
                 pat_mult = 1.0
             # EPANET's actual base request includes the demand multiplier
@@ -293,11 +293,7 @@ class ScoringMixin:
             return None
         base = np.asarray(self._base_demands_m3s, dtype=np.float64) * 1000.0
         if self._junction_pattern_mults is not None:
-            # Index by the clock, not the step counter: ENnextH stops at tank events, so
-            # the solved time can lag 300 x step, and the weights must match that solve.
-            t = int(round(self._t_sec / max(self.dt_minutes * 60.0, 1e-9)))
-            t = max(0, min(t, self._junction_pattern_mults.shape[1] - 1))
-            base = base * np.asarray(self._junction_pattern_mults[:, t], dtype=np.float64)
+            base = base * self._junction_pattern_mults[:, self._pattern_column(self._t_sec)]
         base = base * float(self._demand_multiplier) * self._demand_scale
         w = np.maximum(base, 0.0)
         fire_by_j = self._fire_request_by_junction(self._step)
