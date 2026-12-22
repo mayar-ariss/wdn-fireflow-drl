@@ -195,7 +195,8 @@ wds/paths.py        config path resolution
 wds/scenarios/      scenario specs, JSONL libraries, severity labels
 wds/fire/           wildfire impact chain: Behave fuels and surface spread, hazard,
                     exposure, damage and response
-rl/                 MLP/GNN actor-critics, PPO losses, rollout buffer and GAE
+rl/                 the algorithm: MLP/GNN actor-critics, PPO update and epochs, reward
+                    scaling, rollout buffer and GAE
 scripts/            trainer (train_ppo.py, train_common.py), evaluators,
                     episodes.py (the one episode loop every evaluator plays),
                     paired_stats.py (the paired comparison against the baselines),
@@ -204,7 +205,8 @@ scripts/            trainer (train_ppo.py, train_common.py), evaluators,
 scripts/data/       scenario generation and severity labels, the action catalog,
                     per-scenario labels
 scripts/validation/ solver stress test, scenario sensitivity
-scripts/analysis/   run_health.py: training health and paired eval per run
+scripts/analysis/   run_health.py: training health and paired eval per run;
+                    seed_summary.py: one arm across its seeds
 figures/            fire_dashboard/: browse a scenario corpus in a browser
 data/networks/<net>/   <net>.inp, scenario_config.yaml, optional actuator_spec.yaml; not shipped
     configs/        training configs (env and reward, PPO, network)

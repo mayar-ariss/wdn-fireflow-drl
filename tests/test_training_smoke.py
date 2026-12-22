@@ -83,12 +83,13 @@ def test_the_buffer_holds_what_the_envs_returned(trained, tiny_cfg):
 
 @pytest.mark.slow
 def test_a_crashed_run_is_not_marked_complete(tiny_cfg, tmp_path, monkeypatch):
-    import scripts.train_ppo as train_ppo
+    import rl.ppo
+    from scripts import train_ppo
 
     def _boom(*args, **kwargs):
         raise RuntimeError("update failed")
 
-    monkeypatch.setattr(train_ppo, "ppo_update", _boom)
+    monkeypatch.setattr(rl.ppo, "ppo_update", _boom)
     cfg = copy.deepcopy(tiny_cfg)
     cfg["run"]["output_dir"] = str(tmp_path)
     with pytest.raises(RuntimeError, match="update failed"):

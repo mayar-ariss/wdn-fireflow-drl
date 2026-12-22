@@ -232,7 +232,7 @@ def test_truncation_bootstrap_fires_only_on_a_solver_failure():
 
     import numpy as np
     from rl.ppo import PPOConfig
-    from scripts.train_common import truncation_bootstrap
+    from rl.ppo import truncation_bootstrap
 
     def apply_fn(params, obs, train):
         return SimpleNamespace(value=np.full((len(obs), 1), 2.0))
@@ -255,7 +255,7 @@ def test_the_reward_clip_never_touches_a_terminal_row():
     """
     import numpy as np
     from rl.ppo import PPOConfig
-    from scripts.train_common import ReturnNormalizer
+    from rl.ppo import ReturnNormalizer
 
     norm = ReturnNormalizer(2, PPOConfig(normalize_returns=True, reward_clip=1.0))
     out = norm(np.array([-1e6, -1e6]), np.array([False, True]))   # env 0 live, env 1 dies

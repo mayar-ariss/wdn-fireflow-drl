@@ -98,8 +98,7 @@ def test_ppo_epochs_compile_the_update_once():
     import optax
 
     from rl.networks import ActorCriticMD, MLPTrunk
-    from rl.ppo import PPOConfig, make_ppo_update_step
-    from scripts.train_common import ppo_epochs
+    from rl.ppo import PPOConfig, make_ppo_update_step, ppo_epochs
 
     net = ActorCriticMD(encoder_fn=MLPTrunk(hidden_sizes=[16]), n_actuators=K, max_levels=L, action_nvec=(L,) * K)
     params = jax.jit(net.init)(jax.random.PRNGKey(0), jnp.zeros((1, OBS_DIM)))  # eager init: 2.5 s

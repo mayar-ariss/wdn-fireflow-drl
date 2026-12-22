@@ -46,11 +46,10 @@ import numpy as np
 from scripts.common import configure_logging, load_config
 from scripts.provenance import training_provenance
 from scripts.train_common import (
-    EpisodeStats, ReturnNormalizer, ScenarioCursor, apply_cli_overrides,
+    EpisodeStats, ScenarioCursor, apply_cli_overrides,
     assert_truncation_is_bootstrapped, build_optimizer, build_ppo_config, check_config_keys, finish_run,
-    load_scenario_split, parse_args, ppo_update, prepare_run, resolve_run_dir,
+    load_scenario_split, parse_args, prepare_run, resolve_run_dir,
     sample_train_scenarios, save_checkpoint, save_run_artifacts, scenario_hashes_for,
-    truncation_bootstrap,
 )
 from wds.paths import network_name_from_config
 
@@ -112,7 +111,7 @@ def main(argv=None) -> None:
     from rl.buffer import RolloutBufferMD
     from rl.model_factory import build_actor_critic_md, normalize_network_config
     from rl.networks import make_rollout_step_md, recompute_log_prob_and_entropy_md
-    from rl.ppo import make_ppo_update_step
+    from rl.ppo import ReturnNormalizer, make_ppo_update_step, ppo_update, truncation_bootstrap
     from wds.envs.catalog import MultiDiscreteActionCatalog
     from wds.envs.env import build_observation_map, catalog_path_from_config, make_env, stack_action_masks
     from wds.graph_spec import graph_spec_for_env
