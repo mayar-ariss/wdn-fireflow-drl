@@ -3,12 +3,12 @@
   1. Do-nothing over every train scenario -> ``dn_return``.
   2. A static posture arm (PRVs at design+delta, pumps 1.0, one write at t=0)
      over the do-nothing deaths -> ``rescuable`` (do-nothing died and the
-     posture ran the full horizon), used for the trainers' oversampling. A PDA
+     posture ran the full horizon), used for the trainer's oversampling. A PDA
      solver failure is undecidable: neither a death nor a rescue.
 
 Optional: only a config that sets ``scenarios.sampling`` reads the labels.
 Writes ``scenarios/train/scenario_labels.json`` next to the corpus so they travel
-together, stamped with the corpus hash: the trainers refuse labels of another
+together, stamped with the corpus hash: the trainer refuses labels of another
 corpus. Roughly an hour per network at 4 workers; run once per corpus.
 """
 from __future__ import annotations

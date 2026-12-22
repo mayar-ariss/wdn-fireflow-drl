@@ -73,7 +73,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         hinge_weight_floor_lps: float = 0.01,
         # True: a solver failure is a truncation (bootstrapped, no charge), not a death.
         # Needs a bootstrapping trainer, or crashing the solver scores 0 and beats
-        # surviving; the trainers refuse it without ``ppo.bootstrap_truncation``.
+        # surviving; the trainer refuses it without ``ppo.bootstrap_truncation``.
         solver_failure_is_truncation: bool = False,
         # Tanks start full: a project convention matching the verified design, not a
         # tunable. The key stays because every config carries it.

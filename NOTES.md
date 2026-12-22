@@ -136,10 +136,9 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 - Only `valve_settings` is scaled at source (clipped, `_PRV_OBS_RANGE` (10, 80)). Opt-in `env.observation_norm.enabled`
   (on in the previous network's config) maps each segment through `OBS_SEGMENT_RANGES` (`junction_service` (-5, 55): 25 m -> 0,
   55 m -> 1) and clips; it changes the MDP and is stamped as `observation_norm_fingerprint` (`"none"` when off).
-- Action: one categorical head per actuator over its catalog levels; level 0 holds the current setting. The track is
-  multi-discrete only (the continuous track, removed 2026-12-21, is in git history): every level can be screened
-  before deployment, the rate limit is a mask the policy sees, and a 2.5 m ladder does not reward setpoint precision a
-  PRV cannot hold.
+- Action: one categorical head per actuator over its catalog levels; level 0 holds the current setting. The levels are
+  discrete by choice: every level can be screened before deployment, the rate limit is a mask the policy sees, and a
+  2.5 m ladder does not reward setpoint precision a PRV cannot hold.
 - MD catalog: `specs/multi_discrete/` (pumps 0.85-1.0 by 0.05; PRVs a uniform 2.5 m ladder over design +-20 m, every
   gap within `valve_max_delta` 2.6), clipped to [2, 60] m. It drops isolators and open-by-design valves (above 60 m);
   PRVs are the only valves.
@@ -193,7 +192,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   sweep reseeded per pass (`collection.scenario_shuffle: false` keeps file order).
 - The trainer refuses any config key nothing reads (`check_config_keys`; `make_env` for `env`): misspelled, retired or in
   the wrong block, such as `ppo.gamma` (it lives under `learner`). `templates/train.yaml` lists every key.
-- GNN: `type: gnn | graph_gnn` both build the sum-aggregation `HEAGNNTrunk` (mean pool default, `pool: max`
+- GNN: `type: gnn | graph_gnn` both build the sum-aggregation `GNNTrunk` (mean pool default, `pool: max`
   available, always next to a learned attention pool); the trainer logs `describe_network_config`. Observation segments that list pumps/valves (speeds, settings, statuses) ride on their edges, and
   the policy head is one shared layer per actuator over its two end junctions and its own observations
   (`graph_spec.edges.actuator_ends`). The graph is built from the model in SI units (`wds.graph_spec`); the trainer
@@ -210,7 +209,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   (`compute_input_hash`), and no code. `find_completed_run` checks the base dir
   and its numeric forks; `resolve_run_dir` forks to `<name>_1` when the base exists. `--force` re-trains. A crash
   writes no `final.pkl` and no `.run_hash`; Ctrl-C writes `final.pkl` without marking done; `env.close()` always runs.
-  Judge a run by `logs/metrics.jsonl`, never by exit code and `final.pkl`. Neither trainer resumes: a re-run starts
+  Judge a run by `logs/metrics.jsonl`, never by exit code and `final.pkl`. The trainer does not resume: a re-run starts
   from scratch.
 - `training_provenance` (design fingerprint, model and corpus paths, `<split>_corpus_hash`) goes into
   `run_spec.contracts` and every checkpoint. `train_scenarios_hash` hashes the oversampled slot list: compare corpora

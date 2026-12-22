@@ -1,13 +1,11 @@
 """Graph Neural Network trunk for water distribution network control.
 
-``HEAGNNTrunk`` is a sum-aggregation message-passing GNN with residual
+``GNNTrunk`` is a sum-aggregation message-passing GNN with residual
 connections (``SumAggMessagePassingLayer``) over the junctions. Pumps and
 valves carry their observed setting and status on their edges. The summary is
 a pool, a learned attention pool, a per-node readout of the actuator- and
 tank-side junctions, and the non-junction observation segments; next to it the
 trunk returns each actuator's own features for a per-actuator policy head.
-
-Despite the ``HEA`` in its name, the trunk has no edge-type attention layer.
 """
 
 from __future__ import annotations
@@ -86,8 +84,8 @@ class SumAggMessagePassingLayer(nn.Module):
 # =============================================================================
 
 
-class HEAGNNTrunk(nn.Module):
-    """Sum-aggregation GNN trunk (see the module docstring for the name).
+class GNNTrunk(nn.Module):
+    """Sum-aggregation GNN trunk.
 
     Architecture:
         Flat obs → per-junction features (+ static node attributes),

@@ -2,7 +2,7 @@
 
 Architecture::
 
-    obs -> encoder trunk (MLPTrunk or rl.gnn.HEAGNNTrunk) -> embedding -> LayerNorm
+    obs -> encoder trunk (MLPTrunk or rl.gnn.GNNTrunk) -> embedding -> LayerNorm
               |                                                  |
               |                              +-------------------+-------------------+
               |                              |                                       |

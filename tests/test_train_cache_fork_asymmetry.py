@@ -6,7 +6,7 @@ base directory already exists, and `mark_done` then stamps the FORK. A check of
 -- matches an unforked config, because run #1 writes the base. But once the
 base is occupied by a DIFFERENT-hash run, the check and the marker point at
 different directories forever: every relaunch misses, re-runs, forks again,
-marks the new fork. The trainers therefore search the forks with
+marks the new fork. The trainer therefore searches the forks with
 `find_completed_run`.
 """
 from __future__ import annotations

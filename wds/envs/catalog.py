@@ -332,7 +332,7 @@ def write_setting(env: "EpanetControlEnv", actuator_id: str, actuator_type: int,
                   value: float) -> None:
     """Write one actuator setting to the live EPANET project.
 
-    Both action tracks share this writer so device conventions cannot drift:
+    Every command goes through here, so the device conventions live in one place:
 
     * pump -- ``EN_STATUS`` before ``EN_SETTING``, because opening resets SETTING
       to 1.0; ``value <= 0`` stops the pump.

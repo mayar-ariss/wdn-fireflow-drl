@@ -6,7 +6,7 @@ tree it was trained with. ``network.type`` selects the trunk::
 
     mlp        -> rl.networks.MLPTrunk(trunk_hidden)
     gnn / graph_gnn
-               -> rl.gnn.HEAGNNTrunk built from the graph spec (wds.graph_spec) and
+               -> rl.gnn.GNNTrunk built from the graph spec (wds.graph_spec) and
                   the observation map the caller passes (junction segments become node features;
                   segments listing pumps/valves become features of their edges
                   and of each actuator's policy head; the graph_spec critical_mask
@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 import jax.numpy as jnp
 import numpy as np
 
-from rl.gnn import HEAGNNTrunk
+from rl.gnn import GNNTrunk
 from rl.networks import ActorCriticMD, MLPTrunk
 
 logger = logging.getLogger(__name__)
@@ -208,7 +208,7 @@ def _assert_segment_alignment(
 
 def build_trunk(cfg: Dict[str, Any], actuator_ids: Sequence[str] | None = None, *,
                 graph_spec: Dict[str, Any] | None = None, observation_map: Dict[str, Any] | None = None):
-    """Encoder trunk (``MLPTrunk`` or ``HEAGNNTrunk``) from a normalized network config.
+    """Encoder trunk (``MLPTrunk`` or ``GNNTrunk``) from a normalized network config.
 
     A GNN needs the ``graph_spec`` and ``observation_map``, and ``actuator_ids``
     (action order) for its per-actuator output.
@@ -242,7 +242,7 @@ def build_trunk(cfg: Dict[str, Any], actuator_ids: Sequence[str] | None = None, 
     edge_obs_index = _link_obs_index(obs_map, graph_spec["edges"].get("edge_ids", []), links)
     actuator_obs_index = _link_obs_index(obs_map, actuator_ids, links)
 
-    return HEAGNNTrunk(
+    return GNNTrunk(
         segment_starts=segment_starts,
         segment_lengths=segment_lengths,
         n_nodes=len(node_ids),

@@ -81,7 +81,6 @@ def main(argv=None) -> None:
     network_name_from_config(cfg)  # network pin, before anything else runs
     space = (cfg.get("action_space") or {}).get("type", "multi_discrete")
     if space != "multi_discrete":
-        # a config written for the removed continuous track must not train as multi-discrete
         raise ValueError(f"action_space.type is {space!r}; only multi_discrete exists")
 
     # `scenarios:` comes in through `!include`, so a track's sampling override is

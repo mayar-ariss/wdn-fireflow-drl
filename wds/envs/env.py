@@ -175,7 +175,6 @@ class WDSEnv(gym.Env):
     def step(self, action):
         """Apply a ``(K,)`` level-index vector, advance one control interval."""
         action = np.asarray(action, dtype=np.int32)
-        # The core then steps with its noop action 0 (see EpanetControlEnv._apply_action).
         decode_and_apply(action, self.catalog, self.core)
         obs, reward, done, info = self.core.step()
 

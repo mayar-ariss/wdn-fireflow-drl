@@ -421,8 +421,7 @@ def main(argv=None) -> None:
 
     space = (run_spec.get("action_space") or {}).get("type")
     if space != "multi_discrete":
-        print(f"ERROR: run_spec action_space.type is {space!r}; only multi_discrete runs can be evaluated "
-              "(the continuous track was removed).")
+        print(f"ERROR: run_spec action_space.type is {space!r}; only multi_discrete runs can be evaluated.")
         return
 
     from wds.envs.catalog import MultiDiscreteActionCatalog

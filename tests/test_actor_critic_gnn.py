@@ -17,10 +17,10 @@ class TestActorCriticWithGNN:
     def test_readout_nodes_add_their_own_slots(self, dummy_graph_spec):
         """Each readout node keeps its own slot, so a change at one of them is
         not averaged away by the pool."""
-        from rl.gnn import HEAGNNTrunk
+        from rl.gnn import GNNTrunk
 
         e = dummy_graph_spec["edges"]
-        trunk = HEAGNNTrunk(
+        trunk = GNNTrunk(
             segment_starts=[0, 10], segment_lengths=[10, 10], n_nodes=10,
             senders=jnp.array(e["senders"]), receivers=jnp.array(e["receivers"]), edge_attr=jnp.array(e["edge_attr"]),
             node_attr=jnp.array(dummy_graph_spec["nodes"]["node_attr"]), gnn_hidden=32, message_passing_steps=2,
@@ -40,11 +40,11 @@ class TestActorCriticWithGNN:
         fire request, the attention slot carries that junction."""
         from flax.core import unfreeze
 
-        from rl.gnn import HEAGNNTrunk
+        from rl.gnn import GNNTrunk
 
         n, H = 60, 16
         chain = np.arange(n - 1)
-        trunk = HEAGNNTrunk(
+        trunk = GNNTrunk(
             segment_starts=[0, n], segment_lengths=[n, n], n_nodes=n,
             senders=jnp.asarray(np.r_[chain, chain + 1]), receivers=jnp.asarray(np.r_[chain + 1, chain]),
             edge_attr=None, node_attr=jnp.linspace(0, 1, n)[:, None],
@@ -110,7 +110,7 @@ class TestBuildActorCriticMD:
         normalize_network_config({"type": "mlp", "activation": "ReLU", "layer_norm": False, "use_node_attr": True})
 
     def test_build_gnn_network(self, dummy_graph_spec, dummy_obs_map):
-        from rl.gnn import HEAGNNTrunk
+        from rl.gnn import GNNTrunk
         from rl.model_factory import build_actor_critic_md
 
         network = build_actor_critic_md(
@@ -119,7 +119,7 @@ class TestBuildActorCriticMD:
             actuator_ids=list(dummy_graph_spec["edges"]["actuator_ends"]),
             graph_spec=dummy_graph_spec, observation_map=dummy_obs_map,
         )
-        assert isinstance(network.encoder_fn, HEAGNNTrunk)
+        assert isinstance(network.encoder_fn, GNNTrunk)
         assert network.encoder_fn.message_passing_steps == 2
         rng = jax.random.PRNGKey(42)
         obs = jax.random.normal(rng, (4, 20))
