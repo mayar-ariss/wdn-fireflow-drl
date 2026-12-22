@@ -7,8 +7,8 @@
 
 Optional: only a config that sets ``scenarios.sampling`` reads the labels.
 Writes ``scenarios/train/scenario_labels.json`` next to the corpus so they travel
-together, stamped with the corpus hash: the trainer refuses labels of another
-corpus. Roughly an hour per network at 4 workers; run once per corpus.
+together, stamped with the corpus hash and what decides survival (``label_stamp``):
+the trainer refuses labels made for another corpus, model, catalog or collapse rule. Roughly an hour per network at 4 workers; run once per corpus.
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))  # repo root first on sys.path
 
 from scripts.eval_baselines import evaluate_policy  # noqa: E402
 from scripts.paired_stats import survived  # noqa: E402
+from scripts.provenance import label_stamp  # noqa: E402
 
 
 def main(argv=None):
@@ -58,7 +59,7 @@ def main(argv=None):
             "rescuable": sid in rescued,
         }
     (path.parent / "scenario_labels.json").write_text(
-        json.dumps({"corpus_hash": scenario_list_hash(scenarios), "scenarios": labels}))
+        json.dumps({"corpus_hash": scenario_list_hash(scenarios), "made_with": label_stamp(cfg), "scenarios": labels}))
     n_resc = sum(1 for v in labels.values() if v["rescuable"])
     n_t3 = sum(1 for v in labels.values() if v["tier"] == 3)
     print(f"  labels: {len(deaths)} deaths, {n_resc} rescuable at {POSTURE_DELTA_M:+.1f} m, {n_t3} tier-3")

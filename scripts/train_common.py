@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 
 from scripts.common import apply_seed_override, resolve_num_workers
+from scripts.provenance import label_stamp
 from scripts.runs import compute_input_hash, find_completed_run, mark_done, runs_dir_for_config
 from wds.paths import (load_conveyance_labels, network_name_from_config, resolve_labels_path,
                        resolve_scenario_path)
@@ -243,7 +244,7 @@ def sample_train_scenarios(cfg: Dict[str, Any], scenarios: list) -> list:
     """``scenarios.sampling`` over the train corpus as loaded: the slot list.
 
     Labels come from ``scripts/data/compute_scenario_baselines.py`` and are
-    refused when computed from another corpus. ``tier_exclude`` drops the
+    refused when computed for another corpus, model, catalog or collapse rule. ``tier_exclude`` drops the
     physics-infeasible scenarios and ``oversample`` (default
     ``rescuable``) picks the label to boost. Without a sampling block
     the corpus comes back unchanged.
@@ -256,8 +257,13 @@ def sample_train_scenarios(cfg: Dict[str, Any], scenarios: list) -> list:
         # falling back to the full corpus would train a distribution the config does not name
         raise FileNotFoundError(f"scenarios.sampling needs labels at {p}; run "
                                 "scripts/data/compute_scenario_baselines.py for this corpus first")
-    labels = load_stamped(p, scenario_list_hash(scenarios))["scenarios"]
-    return apply_sampling(cfg, scenarios, labels, str(sampling.get("oversample", "rescuable")))
+    doc, now = load_stamped(p, scenario_list_hash(scenarios)), label_stamp(cfg)
+    made = doc.get("made_with") or {}
+    differ = [k for k in now if k not in made or made[k] != now[k]]
+    if differ:
+        raise ValueError(f"{p} was made with another {', '.join(differ)}: who survives may differ; run "
+                         "scripts/data/compute_scenario_baselines.py again with this config")
+    return apply_sampling(cfg, scenarios, doc["scenarios"], str(sampling.get("oversample", "rescuable")))
 
 
 def apply_sampling(cfg: Dict[str, Any], train_scenarios: list, labels: Dict[str, Any],

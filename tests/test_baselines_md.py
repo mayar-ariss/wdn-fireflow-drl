@@ -73,3 +73,15 @@ def test_sampling_labels(tiny_cfg, tmp_path, monkeypatch, stubbed):
     died = [int(s[-1]) for s, lab in labels.items() if lab["died"]]
     rescued = [int(s[-1]) for s, lab in labels.items() if lab["rescuable"]]
     assert (died, rescued) == (([1, 2, 3], [1]) if stubbed else ([1, 3], []))     # day 5 burns from step 5: never
+
+    # the trainer takes them under other reward weights, not under another rule for who dies
+    from scripts.train_common import sample_train_scenarios
+
+    env, specs = tiny_cfg["env"], load_scenarios(corpus)
+    cfg = {**tiny_cfg, "scenarios": {"train_path": str(corpus), "sampling": {
+        "labels_path": str(tmp_path / "scenario_labels.json"), "oversample": "died", "oversample_weight": 3}}}
+    for charge in (25.0, 30.0):
+        slots = sample_train_scenarios({**cfg, "env": {**env, "absorbing_charge_per_step": charge}}, specs)
+        assert len(slots) == 6 + 2 * len(died)
+    with pytest.raises(ValueError, match="another terminate_below_m:"):
+        sample_train_scenarios({**cfg, "env": {**env, "terminate_below_m": 10.0}}, specs)

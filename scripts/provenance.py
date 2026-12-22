@@ -209,17 +209,9 @@ def design_mismatch(a: str | None, b: str | None) -> str | None:
     return None
 
 
-def reward_fingerprint(env_cfg: Dict[str, Any]) -> str:
-    """Stable short hash of the reward-defining keys of an ``env`` block.
-
-    The scored junction set enters by content (:func:`customer_set_hash`).
-
-    An absent key stamps as the default the env actually runs with, so leaving
-    a key out and setting it to its default stamp alike.
-
-    Returned as ``"<keyset>:<payload>"``: a differing keyset means the two
-    stamps cannot be compared, which is reported apart from a reward mismatch.
-    """
+def _with_defaults(env_cfg: Dict[str, Any], keys) -> Dict[str, Any]:
+    """``keys`` of an ``env`` block; an absent one takes the default the env runs with, so
+    leaving a key out and setting it to its default stamp alike."""
     import inspect
 
     from wds.envs.epanet_control import EpanetControlEnv
@@ -227,7 +219,32 @@ def reward_fingerprint(env_cfg: Dict[str, Any]) -> str:
     defaults = {k: v.default for k, v in
                 inspect.signature(EpanetControlEnv.__init__).parameters.items()}
     defaults.update(reward_scale=1.0, reward_clip=None)   # WDSEnv's own defaults
-    payload = {k: env_cfg.get(k, defaults.get(k)) for k in REWARD_FINGERPRINT_KEYS}
+    return {k: env_cfg.get(k, defaults.get(k)) for k in keys}
+
+
+def label_stamp(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """What decides who survives in ``scenario_labels.json``: the model, the scored junctions,
+    the posture's levels and the settings that end a day. Reward weights do not, so arms
+    that differ in them share labels."""
+    from wds.envs.catalog import MultiDiscreteActionCatalog
+    from wds.envs.env import catalog_path_from_config
+
+    env = cfg["env"]
+    return {"design_fingerprint": design_fingerprint(env), "customer_set_sha": customer_set_hash(env),
+            "action_catalog_md_hash": MultiDiscreteActionCatalog.from_json(str(catalog_path_from_config(cfg))).hash(),
+            **_with_defaults(env, ("terminate_below_m", "pda_required_pressure", "pda_minimum_pressure",
+                                   "pda_pressure_exponent"))}
+
+
+def reward_fingerprint(env_cfg: Dict[str, Any]) -> str:
+    """Stable short hash of the reward-defining keys of an ``env`` block.
+
+    The scored junction set enters by content (:func:`customer_set_hash`).
+
+    Returned as ``"<keyset>:<payload>"``: a differing keyset means the two
+    stamps cannot be compared, which is reported apart from a reward mismatch.
+    """
+    payload = _with_defaults(env_cfg, REWARD_FINGERPRINT_KEYS)
     payload["customer_set_sha"] = customer_set_hash(env_cfg)
     keyset = hashlib.sha256(
         json.dumps(sorted(REWARD_FINGERPRINT_KEYS)).encode()).hexdigest()[:6]
