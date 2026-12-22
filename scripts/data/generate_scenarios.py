@@ -58,6 +58,7 @@ from wds.scenarios.scenario_spec import ScenarioSpec, canonical_json
 #: split -> seed offset; ids and seeds of a split never depend on the others' sizes.
 #: Checkpoints are chosen on ``val``, so ``eval`` stays unseen until the reported result.
 SPLIT_SEED_OFFSET = {"train": 0, "val": 30000, "eval": 10000, "stress": 20000}
+MAX_SPLIT = 10_000      # the gap between offsets: one more and train repeats the first eval fire
 
 
 def main() -> None:
@@ -69,6 +70,10 @@ def main() -> None:
     args = parser.parse_args()
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    gen, ep = cfg["generation"], cfg["episode"]
+    too_big = [s for s in SPLIT_SEED_OFFSET if int(gen[f"n_{s}"]) > MAX_SPLIT]
+    if too_big:
+        raise ValueError(f"{too_big}: a split of more than {MAX_SPLIT:,} scenarios repeats another split's fires")
     from wds.paths import ROOT, network_name_from_inp
     inp_path = ROOT / cfg["inp_path"]       # repo-relative, whatever the working directory
     if not inp_path.exists():
@@ -90,7 +95,6 @@ def main() -> None:
 
     from scripts.common import resolve_num_workers
     workers = resolve_num_workers(args.workers, mem_per_worker_mb=1500)    # a stress fire's hourly graphs peak ~1.5 GB
-    gen, ep = cfg["generation"], cfg["episode"]
     stamp = {"config_hash": config_hash(cfg),
              "generated_with": {"python": platform.python_version(), "numpy": np.__version__,
                                 "wntr": wntr.__version__},

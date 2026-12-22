@@ -87,7 +87,7 @@ Data lives under `data/` (the repo ships no network); the trainer writes to `run
 - The env divides injected fire by the demand pattern (floored at 0.05) and the demand multiplier, so EPANET applies
   the absolute flow. Scenario ids repeat across corpora; only content
   hashes tell corpora apart.
-- Corpus `data/networks/<net>/scenarios/{train,val,eval,stress}/`: split seed offsets 0 / 30000 / 10000 / 20000, `episode.horizon_steps`
+- Corpus `data/networks/<net>/scenarios/{train,val,eval,stress}/`: split seed offsets 0 / 30000 / 10000 / 20000 (so at most 10,000 scenarios a split, or two share fires), `episode.horizon_steps`
   steps of `episode.dt_minutes`, from `python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml`. The bytes
   do not depend on the worker count, or on the x86 machine: the generator keeps numpy and OpenBLAS off AVX-512, whose
   rounding can move a fire's burned area. The stress split replaces `fire` keys through `generation.stress_overrides` (top danger class,

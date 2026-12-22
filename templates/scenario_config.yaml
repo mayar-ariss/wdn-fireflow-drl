@@ -9,7 +9,7 @@ episode:
   dt_minutes: "<required: the model's hydraulic step, minutes>"
   horizon_steps: "<required: control steps per episode>"
 generation:
-  n_train: "<required: training scenarios>"
+  n_train: "<required: training scenarios, at most 10000>"
   n_val: 100                     # checkpoints are chosen on it
   n_eval: 300                    # the reported result only
   n_stress: 50
