@@ -10,8 +10,8 @@
   4. BFS: a head with no reachable non-design level over the surviving
      levels is removed.
 
-Writes action_catalog_md.json and build_report.json to
-data/networks/<net>/specs/multi_discrete/.
+The model, step length and horizon are the config's. Writes the catalog where the config reads
+it (``action_space.catalog_path``, or the network's specs/multi_discrete/) and build_report.json beside it.
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ import yaml  # noqa: E402
 
 from scripts.common import load_config  # noqa: E402
 from wds.envs.catalog import ACTUATOR_TYPE_PUMP, MultiDiscreteActionCatalog  # noqa: E402
+from wds.envs.env import catalog_path_from_config  # noqa: E402
 from wds.paths import network_name_from_config  # noqa: E402
 
 PUMP_LEVELS = [0.85, 0.90, 0.95, 1.0]
@@ -41,8 +42,8 @@ OPEN_BY_DESIGN_M = 60.0
 MIN_SAFE_M = 10.0
 
 
-def design_setpoints(net: str) -> dict[str, float]:
-    wn = wntr.network.WaterNetworkModel(str(ROOT / "data/networks" / net / f"{net}.inp"))
+def design_setpoints(inp: Path) -> dict[str, float]:
+    wn = wntr.network.WaterNetworkModel(str(inp))
     out = {}
     for vn in wn.valve_name_list:
         v = wn.get_link(vn)
@@ -51,9 +52,9 @@ def design_setpoints(net: str) -> dict[str, float]:
     return out
 
 
-def make_grids(net: str) -> tuple[dict[str, list[float]], list[str], dict]:
-    design = design_setpoints(net)
-    spec_path = ROOT / "data/networks" / net / "actuator_spec.yaml"
+def make_grids(inp: Path) -> tuple[dict[str, list[float]], list[str], dict]:
+    design = design_setpoints(inp)
+    spec_path = inp.with_name("actuator_spec.yaml")
     roles: dict[str, str] = {}
     if spec_path.exists():
         spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
@@ -78,8 +79,7 @@ def make_grids(net: str) -> tuple[dict[str, list[float]], list[str], dict]:
     return grids, list(excluded), {"design": design, "excluded": excluded}
 
 
-def build_catalog(net: str, grids: dict[str, list[float]], exclude: list[str]) -> MultiDiscreteActionCatalog:
-    inp = ROOT / "data/networks" / net / f"{net}.inp"
+def build_catalog(inp: Path, grids: dict[str, list[float]], exclude: list[str]) -> MultiDiscreteActionCatalog:
     return MultiDiscreteActionCatalog.build(
         str(inp), pump_levels=list(PUMP_LEVELS),
         prv_setpoints_by_id=grids, exclude_ids=list(exclude))
@@ -90,8 +90,8 @@ def screen(net: str, catalog: MultiDiscreteActionCatalog, cfg: dict) -> list[tup
     from wds.envs.env import make_env
 
     env = make_env(cfg, catalog=catalog)
-    scenario = {"scenario_id": f"screen_{net}", "seed": 0, "dt_minutes": 5,
-                "horizon_steps": 288, "demand": {"type": "none"},
+    scenario = {"scenario_id": f"screen_{net}", "seed": 0, "dt_minutes": cfg["env"]["dt_minutes"],
+                "horizon_steps": cfg["env"]["horizon_steps"], "demand": {"type": "none"},
                 "controls": {}, "fire": {}}
 
     def one_step(action):
@@ -164,22 +164,23 @@ def build(config: str) -> dict:
     net = network_name_from_config(cfg)
     limits = cfg["masking"]["rate_limits"]
     assert GRID_STEP_M <= limits["valve_max_delta"], (GRID_STEP_M, limits["valve_max_delta"])
-    grids, excluded, meta = make_grids(net)
-    catalog = build_catalog(net, grids, excluded)
+    inp = ROOT / cfg["env"]["inp_path"]
+    grids, excluded, meta = make_grids(inp)
+    catalog = build_catalog(inp, grids, excluded)
     lethal = screen(net, catalog, cfg)
     n_pruned = apply_lethal(catalog, lethal)
     dead, stats = reachability(catalog, meta["design"], limits)
     if dead:
         # rebuild without the dead heads, re-apply the same screen verdicts
-        catalog = build_catalog(net, {k: v for k, v in grids.items() if k not in dead},
+        catalog = build_catalog(inp, {k: v for k, v in grids.items() if k not in dead},
                                 excluded + [d for d in dead if d in grids])
         apply_lethal(catalog, lethal)
         dead2, stats = reachability(catalog, meta["design"], limits)
         assert not dead2, f"{net}: dead heads after removal pass: {dead2}"
 
-    out_dir = ROOT / "data/networks" / net / "specs" / "multi_discrete"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "action_catalog_md.json").write_text(
+    out = catalog_path_from_config(cfg)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(
         json.dumps(catalog.to_catalog_json(), indent=2, sort_keys=True))
 
     n_valid = int(catalog.valid_mask[:, 1:].sum())
@@ -194,7 +195,7 @@ def build(config: str) -> dict:
                  "clip": [SETPOINT_MIN_M, SETPOINT_MAX_M]},
         "catalog_hash": catalog.to_catalog_json().get("catalog_hash"),
     }
-    (out_dir / "build_report.json").write_text(json.dumps(report, indent=2))
+    out.with_name("build_report.json").write_text(json.dumps(report, indent=2))
     print(f"{net}: {catalog.n_actuators} heads, {n_valid} valid non-hold levels, "
           f"{n_pruned} screen-pruned, dead removed: {dead or 'none'}, "
           f"excluded: {list(meta['excluded']) or 'none'}")

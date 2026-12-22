@@ -53,7 +53,7 @@ Data lives under `data/` (the repo ships no network); the trainer writes to `run
   Detect a dead pump by flow, never by status (a pump at shutoff head reads OPEN with |Q| ~ 1e-8).
 - After a design change, in order, with `PYTHONIOENCODING=utf-8 PYTHONUTF8=1`: edit `specs/customer_junctions*.json`
   by hand if the junction set changed (no script writes it now; the removed onboarding script is in git history);
-  `build_catalog.py`; a new corpus if the junction set or coordinates moved, then
+  `build_catalog.py <training config>` (model, clock and output path are the config's); a new corpus if the junction set or coordinates moved, then
   `compute_scenario_baselines.py` if a config sets `scenarios.sampling`; new bars. Every bar, label, checkpoint and
   figure from the previous design is stale. The commands are in §8.
 
