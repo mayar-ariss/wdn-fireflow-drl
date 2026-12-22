@@ -231,7 +231,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 - `eval_policy.py --run-dir runs/<net>/<run> --baseline <bar>` replays the run's `run_spec.json` config on every
   scenario (`--scenario-set val|eval|stress|train`); `--checkpoint step_<N>.pkl` resolves bare names under the run dir and
   writes `eval_md_<set>_<N>.json`.
-- `paired_vs_baseline` compares `reward_fingerprint` (`<keyset>:<payload>`: a keyset difference means not comparable,
+- `load_baseline` compares `reward_fingerprint` (`<keyset>:<payload>`: a keyset difference means not comparable,
   a payload difference a different reward; the scored junction set enters by content), `design_fingerprint`
   (model bytes), `code_fingerprint` (`eval_stack_files()`:
   `common.py`, `provenance.py`, `paired_stats.py`, `episodes.py`, `eval_policy.py`, `eval_baselines.py` and `wds/envs/`,

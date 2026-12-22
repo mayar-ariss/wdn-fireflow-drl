@@ -147,7 +147,7 @@ def test_pairing_joins_by_scenario_id_not_position(eval_mod, tmp_path) -> None:
                 {"scenario_id": "e2", "episode_return": -5.0},
                 {"scenario_id": "e0", "episode_return": -80.0},
                 {"scenario_id": "e1", "episode_return": -40.0}]
-    out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
+    out = eval_mod.paired_vs_baseline(episodes, eval_mod.load_baseline(base, CFG["env"]), horizon=288)
     assert out["n_paired"] == 5
     # deltas are +10, +5, +5, +20, +10 -> mean 10.0, regardless of file order.
     # A positional pairing would have used the baseline order (e2, e0, e1) and
@@ -161,7 +161,7 @@ def test_pairing_reports_unmatched_episodes(eval_mod, tmp_path) -> None:
     base = _write_baseline(tmp_path, {f"e{i}": -100.0 for i in range(6)})
     episodes = ([{"scenario_id": f"e{i}", "episode_return": -90.0} for i in range(6)]
                 + [{"scenario_id": "ghost", "episode_return": 0.0}])
-    out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
+    out = eval_mod.paired_vs_baseline(episodes, eval_mod.load_baseline(base, CFG["env"]), horizon=288)
     assert out["n_paired"] == 6
     assert out["n_policy_episodes"] == 7
     assert out["n_unmatched"] == 1
@@ -173,15 +173,38 @@ def test_pairing_never_returns_a_silent_empty_dict(eval_mod, tmp_path, case) -> 
     exists'."""
     if case == "missing_file":
         out = eval_mod.paired_vs_baseline(
-            [{"scenario_id": "e0", "episode_return": 0.0}], CFG,
-            str(tmp_path / "nope.json"), horizon=288)
+            [{"scenario_id": "e0", "episode_return": 0.0}],
+            eval_mod.load_baseline(tmp_path / "nope.json", CFG["env"]), horizon=288)
     elif case == "no_episodes":
-        out = eval_mod.paired_vs_baseline([], CFG, "", horizon=288)
+        out = eval_mod.paired_vs_baseline([], {}, horizon=288)
     else:
         base = _write_baseline(tmp_path, {"e0": -1.0})
         out = eval_mod.paired_vs_baseline(
-            [{"scenario_id": "e0", "episode_return": 0.0}], CFG, str(base), horizon=288)
+            [{"scenario_id": "e0", "episode_return": 0.0}],
+            eval_mod.load_baseline(base, CFG["env"]), horizon=288)
     assert out.get("skipped"), out
+
+
+def test_a_baseline_of_another_reward_corpus_or_catalog_is_flagged(eval_mod, tmp_path) -> None:
+    from scripts.provenance import code_fingerprint, reward_fingerprint
+
+    rows = {"episode_details": [{"scenario_id": f"e{i}", "episode_return": -1.0} for i in range(5)]}
+    stamps = {"reward_fingerprint": reward_fingerprint(CFG["env"]), "scenario_corpus_hash": "sha256:a",
+              "code_fingerprint": code_fingerprint(*eval_mod._CODE_FILES), "action_catalog_md_hash": "sha256:c"}
+    bar, episodes = tmp_path / "bar.json", rows["episode_details"]
+
+    def warnings(policy="do_nothing", **changed):
+        bar.write_text(json.dumps({**stamps, **changed, "policies": {"do_nothing": rows, "static_posture": rows}}))
+        base = eval_mod.load_baseline(bar, CFG["env"], catalog_hash="sha256:c", corpus_hash="sha256:a")
+        return " ".join(eval_mod.paired_vs_baseline(episodes, base, horizon=288, policy=policy)["warnings"])
+
+    assert warnings() == ""
+    assert "REWARD GENERATION MISMATCH" in warnings(
+        reward_fingerprint=reward_fingerprint({**CFG["env"], "hinge_cap_m": 30.0}))
+    assert "SCENARIO CORPUS MISMATCH" in warnings(scenario_corpus_hash="sha256:b")
+    assert "CODE MISMATCH" in warnings(code_fingerprint="code:0")
+    assert "measured with other levels" in warnings("static_posture", action_catalog_md_hash="sha256:d")
+    assert "measured with other levels" not in warnings(action_catalog_md_hash="sha256:d")
 
 
 def test_eval_defaults_to_every_scenario(eval_mod, tmp_path, monkeypatch) -> None:
@@ -222,7 +245,7 @@ def test_baseline_convergence_failures_are_excluded_one_sidedly(eval_mod, tmp_pa
     episodes = ([{"scenario_id": f"e{i}", "episode_return": -25.0, **ok} for i in range(10)]
                 + [{"scenario_id": "bad0", "episode_return": -20.0, **ok},
                    {"scenario_id": "bad1", "episode_return": -20.0, **ok}])
-    out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
+    out = eval_mod.paired_vs_baseline(episodes, eval_mod.load_baseline(base, CFG["env"]), horizon=288)
 
     # raw mean is dragged up by the two broken references (+380 each)
     assert out["delta_mean"] == pytest.approx((10 * -5.0 + 2 * 380.0) / 12)
@@ -247,14 +270,14 @@ def test_a_policy_that_crashes_the_solver_is_not_called_better(eval_mod, tmp_pat
          "termination_reason": "horizon"} for i in range(8)]}}}))
     episodes = [{"scenario_id": f"e{i}", "episode_return": -1.1, "band_deficit_horizon": 21.9,
                  "termination_reason": "pda_failure"} for i in range(8)]
-    out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
+    out = eval_mod.paired_vs_baseline(episodes, eval_mod.load_baseline(base, CFG["env"]), horizon=288)
     assert out["clean"]["delta_mean"] > 0                       # the return alone says "better"
     assert headline(out)["delta_mean"] == pytest.approx(2.7 - 21.9)
     assert verdict_line(headline(out)).endswith("-> not crossed")
     # no band deficit: say why, never fall back to the return
     for e in episodes:
         del e["band_deficit_horizon"]
-    line = verdict_line(headline(eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)))
+    line = verdict_line(headline(eval_mod.paired_vs_baseline(episodes, eval_mod.load_baseline(base, CFG["env"]), horizon=288)))
     assert line.startswith("UNAVAILABLE") and "band_deficit_horizon" in line
 
 
@@ -264,7 +287,7 @@ def test_policy_convergence_failures_are_kept_and_counted(eval_mod, tmp_path) ->
     base = _write_baseline_with_failures(tmp_path, rows)
     episodes = [{"scenario_id": f"e{i}", "episode_return": -500.0, "min_pressure_m": 5.0,
                  "termination_reason": "pda_failure"} for i in range(8)]
-    out = eval_mod.paired_vs_baseline(episodes, CFG, str(base), horizon=288)
+    out = eval_mod.paired_vs_baseline(episodes, eval_mod.load_baseline(base, CFG["env"]), horizon=288)
     assert out["clean"]["n_paired"] == 8              # nothing dropped
     assert out["clean"]["delta_mean"] == pytest.approx(-480.0)
     assert out["convergence"]["policy_failures_kept"] == 8

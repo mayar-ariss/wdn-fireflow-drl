@@ -38,11 +38,8 @@ from scripts.provenance import (
     design_fingerprint, design_mismatch, reward_fingerprint, code_fingerprint, code_mismatch,
     training_provenance, provenance_drift, eval_stack_files
 )
-from scripts.runs import compute_input_hash, mark_done, resolve_checkpoint, should_skip
-from wds.paths import (
-    network_name_from_config,
-    resolve_scenario_path
-)
+from scripts.runs import compute_input_hash, mark_done, resolve_checkpoint, runs_dir_for_config, should_skip
+from wds.paths import resolve_scenario_path
 
 #: Stamped, never keyed (see `code_fingerprint`). Shared with eval_baselines.py
 #: so the paired stamps match.
@@ -57,56 +54,17 @@ _PER_EPISODE_KEYS = ("scenario_id", "episode_return", "episode_length", "band_fu
 _SEVERITY_KEYS = ("peak_draw_lps", "tier", "supply_ratio", "conveyance_limited")
 
 
-def default_baseline_path(cfg: Dict[str, Any]):
-    """``runs/<net>/baselines_md/baseline_results_md_full.json``, or None.
-
-    Relative to the repo root; the caller resolves it against :data:`ROOT`, since a
-    CWD-relative path would silently leave the paired block empty.
-    """
+def load_baseline(path: Path, env_cfg: Dict[str, Any], *, catalog_hash: str = "",
+                  corpus_hash: str = "") -> Dict[str, Any]:
+    """The rows of a ``baseline_results_md_full.json`` and whether its stamps match this
+    evaluation, for :func:`paired_vs_baseline`; ``{"skipped": why}`` when it cannot be read."""
+    if not path.exists():
+        return {"skipped": f"baseline not found: {path}"}
     try:
-        return Path("runs") / network_name_from_config(cfg) / "baselines_md" / "baseline_results_md_full.json"
-    except Exception:                                            # noqa: BLE001
-        return None
-
-
-def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any],
-                       baseline_path: str = "", catalog_hash: str = "",
-                       env_cfg: Dict[str, Any] | None = None,
-                       corpus_hash: str = "", *, horizon: int, policy: str = "do_nothing") -> Dict[str, Any]:
-    """Common-random-numbers comparison: policy return minus the return of the
-    baseline ``policy``, joined PER SCENARIO ID against its rows in a ``*_full.json``.
-
-    Pairing subtracts the scenario lottery, the dominant variance term, and
-    cannot compare different tier mixes as a difference of means can. The
-    baseline must be measured under the same reward; pass ``--baseline`` when
-    ``runs/<net>/baselines_md/`` holds another.
-
-    Never returns a silent ``{}``: when it cannot pair, it says why, so an
-    unpopulated block is visible instead of looking like "no baseline exists".
-    """
-    import json as _json
-    from pathlib import Path as _Path
-
-    if not episode_results:
-        return {"skipped": "no episodes"}
-    try:
-        net = network_name_from_config(cfg)
+        doc = json.loads(path.read_text())
+        policies = doc["policies"]
     except Exception as exc:                                    # noqa: BLE001
-        return {"skipped": f"cannot resolve network from config: {exc}"}
-
-    base = _Path(baseline_path) if baseline_path else default_baseline_path(cfg)
-    if base is None:
-        return {"skipped": "no baseline path could be resolved"}
-    if not base.exists():
-        return {"skipped": f"baseline not found: {base}"}
-    try:
-        doc = _json.loads(base.read_text())
-        if policy not in doc["policies"]:
-            return {"skipped": f"{base} has no {policy} rows; re-measure it with eval_baselines.py",
-                    "baseline_file": str(base)}
-        details = doc["policies"][policy].get("episode_details") or []
-    except Exception as exc:                                    # noqa: BLE001
-        return {"skipped": f"cannot read {base}: {exc}", "baseline_file": str(base)}
+        return {"skipped": f"cannot read {path}: {exc}", "baseline_file": str(path)}
 
     # The eval replays the run's frozen config while the bar used the config it was
     # given, so the rewards can differ. Warns rather than refuses.
@@ -114,9 +72,9 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any
     # Notes: harmless or uncheckable conditions (mostly absent stamps), kept out
     # of `warnings` so warnings stay worth reading.
     notes: list = []
-    want_rf = reward_fingerprint(env_cfg) if env_cfg is not None else None
+    want_rf = reward_fingerprint(env_cfg)
     got_rf = doc.get("reward_fingerprint")
-    if want_rf is not None and got_rf != want_rf:
+    if got_rf != want_rf:
         # "<keyset>:<payload>". A differing keyset (or no stamp) means the two
         # cannot be compared -- that is not evidence of a different reward.
         want_ks = want_rf.split(":")[0] if ":" in want_rf else None
@@ -132,7 +90,7 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any
                             "delta is meaningless")
     # The reward fingerprint does not cover the design; see `design_fingerprint`.
     _got_df = doc.get("design_fingerprint")
-    dm = design_mismatch(design_fingerprint(env_cfg or {}), _got_df)
+    dm = design_mismatch(design_fingerprint(env_cfg), _got_df)
     if dm:
         # An absent stamp is a note; only a detected difference is a warning.
         (notes if not _got_df else warnings).append(dm)
@@ -151,15 +109,41 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any
             f"scored {str(_got_ch)[:23]}.... Scenario ids are shared across corpora, so this "
             f"pairing joined rows that are not the same scenario. Re-measure the bar on "
             f"{doc.get('scenario_corpus_path') or 'this corpus'}.")
-    if catalog_hash and doc.get("action_catalog_md_hash") not in (None, catalog_hash):
+    got_cat = doc.get("action_catalog_md_hash")
+    return {"file": str(path), "policies": policies, "warnings": warnings, "notes": notes, "same_design": dm is None,
+            "catalog_differs": (f"action catalog differs: policy {catalog_hash[:16]} vs baseline {str(got_cat)[:16]}"
+                                if catalog_hash and got_cat not in (None, catalog_hash) else "")}
+
+
+def paired_vs_baseline(episode_results: List[Dict[str, Any]], base: Dict[str, Any], *, horizon: int,
+                       policy: str = "do_nothing") -> Dict[str, Any]:
+    """Common-random-numbers comparison: policy return minus the return of the
+    baseline ``policy``, joined PER SCENARIO ID against its rows in :func:`load_baseline`.
+
+    Pairing subtracts the scenario lottery, the dominant variance term, and
+    cannot compare different tier mixes as a difference of means can. The
+    baseline must be measured under the same reward; pass ``--baseline`` when
+    ``runs/<net>/baselines_md/`` holds another.
+
+    Never returns a silent ``{}``: when it cannot pair, it says why, so an
+    unpopulated block is visible instead of looking like "no baseline exists".
+    """
+    if not episode_results:
+        return {"skipped": "no episodes"}
+    if "skipped" in base:
+        return base
+    if policy not in base["policies"]:
+        return {"skipped": f"{base['file']} has no {policy} rows; re-measure it with eval_baselines.py",
+                "baseline_file": base["file"]}
+    details = base["policies"][policy].get("episode_details") or []
+    warnings, notes, msg = list(base["warnings"]), list(base["notes"]), base["catalog_differs"]
+    if msg:
         # The do-nothing bar is all-hold, so its only catalog dependence is the
         # head count, which matching designs fix: a note then, not a warning.
         # Not true of the other baselines, whose levels come from the catalog.
-        msg = (f"action catalog differs: policy {catalog_hash[:16]} vs "
-               f"baseline {str(doc.get('action_catalog_md_hash'))[:16]}")
         if policy != "do_nothing":
             warnings.append(msg + f" -- {policy} was measured with other levels; re-measure it")
-        elif dm is None:
+        elif base["same_design"]:
             notes.append(msg + " -- BENIGN here: the do-nothing bar is "
                          "all-hold and catalog-independent, and the design "
                          "fingerprints match so the head count agrees")
@@ -170,9 +154,9 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any
     ref = {str(e.get("scenario_id")): float(e.get("episode_return")) for e in details
            if e.get("scenario_id") is not None and e.get("episode_return") is not None}
     if not ref:
-        return {"skipped": f"{base} carries no per-episode returns "
+        return {"skipped": f"{base['file']} carries no per-episode returns "
                            "(re-run eval_baselines.py to get episode_details)",
-                "baseline_file": str(base)}
+                "baseline_file": base["file"]}
 
     tier_of = {str(e.get("scenario_id")): e.get("tier") for e in details}
     # A failed baseline episode is a broken reference that would hand the policy
@@ -193,8 +177,8 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any
     unmatched = len(episode_results) - len(deltas)
     if len(deltas) < 5:
         return {"skipped": f"only {len(deltas)} of {len(episode_results)} episodes "
-                           f"have a baseline twin in {base.name}",
-                "baseline_file": str(base), "n_baseline_episodes": len(ref)}
+                           f"have a baseline twin in {Path(base['file']).name}",
+                "baseline_file": base["file"], "n_baseline_episodes": len(ref)}
 
     # Per tier, because an aggregate can hide a reversal.
     per_tier = {}
@@ -230,7 +214,7 @@ def paired_vs_baseline(episode_results: List[Dict[str, Any]], cfg: Dict[str, Any
         **{k: v for k, v in paired_delta_stats(deltas).items()
            if k in ("n_paired", "delta_mean", "delta_ci_low", "delta_ci_high",
                     "delta_median", "win_rate")},
-        "baseline_file": str(base),
+        "baseline_file": base["file"],
     }
 
 
@@ -397,11 +381,9 @@ def main(argv=None) -> None:
     run_spec = json.loads(run_spec_path.read_text(encoding="utf-8"))
     cfg = run_spec.get("config", {})
 
-    # Resolve both before the fingerprint; the baseline against ROOT, not the CWD.
+    # Both before the fingerprint; the baseline from ROOT, not the CWD.
     ckpt_path = resolve_checkpoint(run_dir, args.checkpoint or None)
-    baseline_path = Path(args.baseline) if args.baseline else default_baseline_path(cfg)
-    if baseline_path is not None and not baseline_path.is_absolute():
-        baseline_path = ROOT / baseline_path
+    baseline_path = ROOT / (args.baseline or runs_dir_for_config(cfg) / "baselines_md" / "baseline_results_md_full.json")
 
     # The eval parameters and the bytes of the model, corpus and baseline are keyed, so
     # changing --n-episodes, rebuilding the model or re-measuring the bar re-runs.
@@ -410,7 +392,7 @@ def main(argv=None) -> None:
     eval_hash = hashlib.sha256(
         "|".join([compute_input_hash(cfg, run_dir / "config.yaml", ckpt_path,
                                      resolve_scenario_path(cfg, args.scenario_set),
-                                     *( [baseline_path] if baseline_path else [] )),
+                                     baseline_path),
                   str(args.n_episodes), args.scenario_set, str(finished)]).encode()
     ).hexdigest()[:16]
     if not args.force and should_skip(output_path, eval_hash, label=f"eval {run_dir.name}"):
@@ -466,7 +448,7 @@ def main(argv=None) -> None:
     _stored = (load_stamped(_sevfile, _corpus["scenario_corpus_hash"]).get("scenarios", {})
                if _sevfile.is_file() else {})
     for _sp in eval_scenarios:
-        _d = _sp.to_dict() if hasattr(_sp, "to_dict") else _sp
+        _d = _sp.to_dict()
         _sid = str(_d.get("scenario_id"))
         _sev[_sid] = {**scenario_severity(_d),
                       **{k: v for k, v in (_stored.get(_sid) or {}).items()
@@ -498,9 +480,9 @@ def main(argv=None) -> None:
         raise ValueError(f"the eval scenarios mix horizons {sorted(horizons)}; pair one corpus at a time")
     horizon = horizons.pop()
     # do-nothing is the bar; the static posture shows whether learning was needed to clear it
-    paired = {name: paired_vs_baseline(episodes, cfg, str(baseline_path) if baseline_path else "",
-                                       catalog_hash=catalog.hash(), env_cfg=cfg.get("env", {}),
-                                       corpus_hash=_corpus["scenario_corpus_hash"], horizon=horizon, policy=name)
+    base = load_baseline(baseline_path, cfg.get("env", {}), catalog_hash=catalog.hash(),
+                         corpus_hash=_corpus["scenario_corpus_hash"])
+    paired = {name: paired_vs_baseline(episodes, base, horizon=horizon, policy=name)
               for name in ("do_nothing", "static_posture")}
     output = {
         "run_dir": str(run_dir),
@@ -551,8 +533,9 @@ def main(argv=None) -> None:
         if (block.get("convergence") or {}).get("policy_failures_kept"):
             extra.append(f"  {block['convergence']['policy_failures_kept']} policy day(s) ended in a solver failure: "
                          "the band deficit counts the missing steps as worst, the return may not")
-        extra += [f"  WARNING: {w}" for w in block.get("warnings", [])]
-        extra += [f"  note: {n}" for n in block.get("notes", [])]
+    # both comparisons carry the file's messages; print each once
+    for label, key in (("WARNING", "warnings"), ("note", "notes")):
+        extra += [f"  {label}: {m}" for m in dict.fromkeys(m for b in paired.values() for m in b.get(key, []))]
     print_eval_summary(results, f"PPO {space}", args.scenario_set, extra_lines=extra)
 
 
