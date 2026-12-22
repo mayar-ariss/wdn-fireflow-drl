@@ -298,7 +298,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 | MD catalog | `python scripts/data/build_catalog.py <cfg>` |
 | Scenario corpus | `python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml` |
 | Sampling labels (optional) | `python scripts/data/compute_scenario_baselines.py --config <cfg>`, only for a config that sets `scenarios.sampling` (severity comes with the corpus) |
-| Checks | `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` (the env checks the reward settings when it is built) |
+| Checks | `python scripts/validation/convergence_stress_test.py --config <cfg> --n 300` (exits 1 on FAIL; the env checks the reward settings when it is built) |
 | Train | `python scripts/train_ppo.py --config <cfg> --num-envs 12 --seed <s>` |
 | Do-nothing bar | `python scripts/eval_baselines.py --config <cfg> --output-dir <dir>` |
 | Evaluate | `python scripts/eval_policy.py --run-dir runs/<net>/<run> --baseline <bar> [--checkpoint step_<N>.pkl] [--force]` |

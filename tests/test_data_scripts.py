@@ -50,3 +50,15 @@ def test_wind_is_asked_for_in_the_networks_time_zone(tmp_path):
 
     meta = fetch_wind(tmp_path, "X", [2020, 2020], "America/Los_Angeles", SimpleNamespace(get=get))
     assert asked["tz"] == meta["tz"] == "America/Los_Angeles" and (tmp_path / "wind.csv").exists()
+
+
+def test_a_failed_stress_test_exits_with_an_error(tiny_cfg, tmp_path, monkeypatch):
+    from scripts.validation import convergence_stress_test as st
+
+    (tmp_path / "cfg.yaml").write_text(yaml.safe_dump(tiny_cfg))
+    monkeypatch.setattr(st, "runs_dir_for_config", lambda cfg: tmp_path / "net")
+    argv = ["--config", str(tmp_path / "cfg.yaml"), "--n", "2"]
+    assert st.main(argv) == 0
+    monkeypatch.setattr(st, "run_episode", lambda env, spec, rng: {"scenario_id": "s", "converged": False, "error": "x"})
+    assert st.main(argv) == 1
+    assert json.loads((tmp_path / "net" / "stress_test_results.json").read_text())["n_errors"] == 2

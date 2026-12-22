@@ -396,8 +396,7 @@ def main(argv=None) -> None:
 
     space = (run_spec.get("action_space") or {}).get("type")
     if space != "multi_discrete":
-        print(f"ERROR: run_spec action_space.type is {space!r}; only multi_discrete runs can be evaluated.")
-        return
+        raise ValueError(f"run_spec action_space.type is {space!r}; only multi_discrete runs can be evaluated")
 
     from wds.envs.catalog import MultiDiscreteActionCatalog
     from wds.envs.env import catalog_path_from_config, make_env

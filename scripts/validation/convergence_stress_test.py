@@ -3,7 +3,7 @@
 
 Reports non-finite observations and returns, how each episode ended (PDA
 failure, invalid pressure, the pressure floor) and solver exceptions, and
-writes ``runs/stress_test_results.json``.
+writes ``runs/<net>/stress_test_results.json``. Exits 1 on a FAIL verdict.
 
 Usage:
     python scripts/validation/convergence_stress_test.py --config data/networks/<net>/configs/<run>.yaml --n 300
@@ -21,9 +21,9 @@ import time
 
 import numpy as np
 
-from scripts import ROOT
 from scripts.common import configure_logging, load_config
 from scripts.episodes import play_episode
+from scripts.runs import runs_dir_for_config
 from wds.paths import resolve_scenario_path
 from wds.scenarios.library import load_scenarios
 
@@ -53,13 +53,13 @@ def run_episode(env, spec, rng: np.random.Generator) -> dict:
     return row
 
 
-def main() -> None:
+def main(argv=None) -> int:
     configure_logging()
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True, help="data/networks/<net>/configs/<run>.yaml")
     parser.add_argument("--n", type=int, default=300, help="Number of scenarios")
     parser.add_argument("--seed", type=int, default=42)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     from wds.envs.env import make_env
 
@@ -126,7 +126,7 @@ def main() -> None:
     else:
         print(f"VERDICT: FAIL (convergence rate {convergence_rate:.1%})")
 
-    out_path = ROOT / "runs" / "stress_test_results.json"
+    out_path = runs_dir_for_config(cfg) / "stress_test_results.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps({
         "n_total": n_total, "n_converged": counts["converged"], "convergence_rate": convergence_rate,
@@ -134,7 +134,8 @@ def main() -> None:
         "n_pressure_invalid": counts["pressure_invalid"], "n_early_termination": counts["done_early"], "n_errors": n_errors,
     }, indent=2))
     print(f"\nResults saved to {out_path}")
+    return int(convergence_rate < 0.80)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
