@@ -103,17 +103,14 @@ def _get_available_memory_mb() -> float | None:
 
 _NOISY_LOGGERS = [
     "wntr",
-    "wntr.epanet",
-    "wntr.epanet.toolkit",
-    "wds",
-    "wds.scenarios.scenario_spec",
+    "wds.scenarios.scenario_spec",      # one line per scenario of a corpus in an older format
     "jax._src.xla_bridge",
     "jax._src.cloud_tpu_init",
 ]
 
 
 def silence_noisy_loggers() -> None:
-    """Suppress verbose WNTR, WDS and JAX backend logging. Call once at startup."""
+    """Suppress verbose WNTR and JAX backend logging. Call once at startup."""
     import warnings
     for name in _NOISY_LOGGERS:
         logging.getLogger(name).setLevel(logging.ERROR)
