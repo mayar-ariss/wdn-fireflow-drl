@@ -34,3 +34,19 @@ def test_the_catalog_is_built_from_the_configs_model_and_clock(tiny_cfg, tmp_pat
     assert levels["P"] == pytest.approx(bc.PUMP_LEVELS)
     lethal = [v for a, v, _ in report["screen_lethal"] if a == "V"]
     assert set(levels["V"]).isdisjoint(lethal) and 20.0 in levels["V"] and np.diff(levels["V"]).max() <= 2.6
+
+
+def test_wind_is_asked_for_in_the_networks_time_zone(tmp_path):
+    from types import SimpleNamespace
+
+    from scripts.data.fetch_landscape import fetch_wind
+
+    asked = {}
+
+    def get(url, params, timeout):
+        asked.update(params)
+        return SimpleNamespace(raise_for_status=lambda: None,
+                               text="station,valid,sknt,drct\nX,2020-10-15 13:00,5,180\nX,2020-10-15 14:00,M,M\n")
+
+    meta = fetch_wind(tmp_path, "X", [2020, 2020], "America/Los_Angeles", SimpleNamespace(get=get))
+    assert asked["tz"] == meta["tz"] == "America/Los_Angeles" and (tmp_path / "wind.csv").exists()

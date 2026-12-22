@@ -36,6 +36,7 @@ fire:
         wind_20ft_m_s: [8.0, 12.0]
     wind:
       station: "<required: ASOS station id nearest the network>"
+      tz: "<required: the network's time zone, e.g. America/Chicago>"   # ignition hours are local
       years: [2005, 2025]
       nearest: 50
     landscape:

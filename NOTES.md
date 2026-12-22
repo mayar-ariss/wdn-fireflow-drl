@@ -68,7 +68,7 @@ Data lives under `data/` (the repo ships no network); the trainer writes to `run
   Behave's Rothermel rate (`wds/fire/surface.py` matches compiled Behave to 1e-9); a building catches from the front
   with `structure_loss_prob` and lights buildings within 30 m by Hamada; each crop field burns as the CDL's crop leaves
   it (corn GR2, soybeans GR1, winter wheat not at all). The wind changes hourly, following a real fire-season record
-  at an ASOS station (`fire.chain.wind`); the front grows hour by hour from where it stood. The tier is drawn first (`tier_distribution` 0.5 /
+  at an ASOS station (`fire.chain.wind`, in the network's time zone `tz`); the front grows hour by hour from where it stood. The tier is drawn first (`tier_distribution` 0.5 /
   0.35 / 0.15) and is the day's fire-danger class (moisture D3L3 / D2L2 / D1L1, 20-ft wind 1-4 / 4-8 / 8-12 m/s), not
   a size. The ignition is uniform in the consumer box + 2 km, town included, among the pixels whose fire reaches a
   junction in time (the ellipse's conditioning: one reverse run at each step's fastest hour, then a forward check).

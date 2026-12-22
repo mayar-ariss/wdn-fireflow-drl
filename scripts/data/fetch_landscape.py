@@ -10,7 +10,7 @@ Writes, for the network's ignition box (fire-site bounding box grown by
     worldcover.tif     ESA WorldCover 2021 v200 land cover, on the same box at 10 m
     cdl.tif            USDA NASS Cropland Data Layer, the crop on each 30 m cell (same grid)
     buildings.geojson  every building footprint, EPSG:5070 metres
-    wind.csv           hourly ASOS wind at ``fire.chain.wind.station``, local time, in
+    wind.csv           hourly ASOS wind at ``fire.chain.wind.station``, in its ``tz``, in
                        Kentucky's fire seasons (15 Feb-30 Apr, 1 Oct-15 Dec; KRS 149.400)
     landscape.json     the services, the grid and each file's sha256
 
@@ -71,6 +71,8 @@ def main() -> None:
     from wds.paths import network_name_from_inp
 
     cfg = load_config(args.config)
+    w = cfg["fire"]["chain"]["wind"]
+    station, years, tz = w["station"], w["years"], w["tz"]      # before the downloads, not after
     inp = ROOT / cfg["inp_path"]
     out = ROOT / "data" / "networks" / network_name_from_inp(inp) / "landscape"
     wn = wntr.network.WaterNetworkModel(str(inp))
@@ -112,8 +114,7 @@ def main() -> None:
     meta["worldcover"] = fetch_worldcover(out, bbox)
     meta["cdl"] = fetch_cdl(out, bbox, int(cfg["fire"]["chain"]["landscape"]["cdl_year"]), requests)
     meta["buildings"] = fetch_buildings(out, bbox, requests)
-    w = cfg["fire"]["chain"]["wind"]
-    meta["wind"] = fetch_wind(out, w["station"], w["years"], requests)
+    meta["wind"] = fetch_wind(out, station, years, tz, requests)
     (out / "landscape.json").write_text(json.dumps(meta, indent=1) + "\n")
     print(f"OK: {out}")
 
@@ -181,15 +182,15 @@ def fetch_cdl(out: Path, bbox, year: int, requests) -> dict:
             "sha256": hashlib.sha256(tif.content).hexdigest()}
 
 
-def fetch_wind(out: Path, station: str, years, requests) -> dict:
+def fetch_wind(out: Path, station: str, years, tz: str, requests) -> dict:
     """``wind.csv``: ``station``'s routine hourly reports (knots; degrees the wind blows
-    from, 0 when calm) in local standard-or-daylight time, kept in the fire seasons."""
+    from, 0 when calm) in the local time of ``tz``, kept in the fire seasons."""
     import io
 
     import pandas as pd
 
     params = {"station": station, "data": ["sknt", "drct"], "year1": years[0], "month1": 1, "day1": 1,
-              "year2": years[1] + 1, "month2": 1, "day2": 1, "tz": "America/Chicago", "format": "onlycomma",
+              "year2": years[1] + 1, "month2": 1, "day2": 1, "tz": tz, "format": "onlycomma",
               "latlon": "no", "missing": "M", "trace": "T", "direct": "no", "report_type": 3}
     r = requests.get(ASOS, params=params, timeout=900)
     r.raise_for_status()
@@ -204,7 +205,7 @@ def fetch_wind(out: Path, station: str, years, requests) -> dict:
     d.to_csv(path, index=False)
     print(f"[*] wind {station} {years[0]}-{years[1]}: {len(d)} hourly reports in the fire seasons, "
           f"{d.sknt.isna().mean():.1%} without speed")
-    return {"source": f"ASOS {station} via Iowa Environmental Mesonet", "years": list(years), "n": int(len(d)),
+    return {"source": f"ASOS {station} via Iowa Environmental Mesonet", "years": list(years), "tz": tz, "n": int(len(d)),
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
