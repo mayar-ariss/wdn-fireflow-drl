@@ -287,8 +287,8 @@ class ScoringMixin:
         return np.asarray(indices, dtype=int)
 
     def _step_weights_lps(self) -> np.ndarray | None:
-        """Requested demand at THIS step per junction, L/s: base x pattern x
-        multiplier + fire request. ``None`` before the model is open."""
+        """Requested demand at THIS step per junction, L/s: base x pattern x multiplier,
+        less the share of burned services, + fire request. ``None`` before the model is open."""
         if self._base_demands_m3s is None or not self._junction_ids:
             return None
         base = np.asarray(self._base_demands_m3s, dtype=np.float64) * 1000.0
@@ -298,7 +298,7 @@ class ScoringMixin:
             t = int(round(self._t_sec / max(self.dt_minutes * 60.0, 1e-9)))
             t = max(0, min(t, self._junction_pattern_mults.shape[1] - 1))
             base = base * np.asarray(self._junction_pattern_mults[:, t], dtype=np.float64)
-        base = base * float(self._demand_multiplier)
+        base = base * float(self._demand_multiplier) * self._demand_scale
         w = np.maximum(base, 0.0)
         fire_by_j = self._fire_request_by_junction(self._step)
         if fire_by_j:

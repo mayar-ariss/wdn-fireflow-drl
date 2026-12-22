@@ -118,7 +118,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 
 - The objective is collapse avoidance by keeping pressures in band; fire is the disturbance. The hinge pays exactly that:
   `r = -w_b * sum_j w_j h(p_j) / sum_j w_j`, `h(p) = min(cap, max(0, 25 - p)) + min(cap, max(0, p - 55))`,
-  `w_j` = base + fire demand at the step (floor 0.01 L/s), cap 25 m. It is zero iff every scored junction is in band,
+  `w_j` = base + fire demand at the step, without the homes already burned (floor 0.01 L/s), cap 25 m. It is zero iff every scored junction is in band,
   so the design at a = 0 is the quiet-day argmax; fire enters through the weights. `band_fraction` and the fire
   delivery ratio are reported, never paid.
 - Absorbing charge: live raw reward is clipped to +-`step_penalty_clip` (default 30) and every early termination pays

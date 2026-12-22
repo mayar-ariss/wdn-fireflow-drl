@@ -112,3 +112,26 @@ def test_fire_leaks_refuse_another_emitter_exponent(tmp_path, exponent, refused)
             run()
     else:
         run()
+
+
+def test_the_reward_weights_are_the_demand_the_simulator_was_given(tiny_cfg):
+    """Burned homes stop drawing water, so they must stop counting in the reward."""
+    from wntr.epanet.util import EN
+
+    from wds.envs.env import make_env
+
+    env = make_env(tiny_cfg)
+    leak = {"junction": "J3", "start_step": 2, "end_step": 3, "coef_si": 1e-4, "n_services_lost": 3, "n_services": 4}
+    env.reset(options={"scenario": {
+        "scenario_id": "s", "dt_minutes": 5, "horizon_steps": 4,
+        "fire": {"mode": "profile", "bursts": [{"per_step_requested_lps": {"3": {"J1": 1.0}}}],
+                 "impacts": {"leaks": [leak]}}}})
+    core, j3 = env.core, []
+    for _ in range(3):
+        env.step([0, 0])
+        given = [core._q_to_si(core._tk.ENgetnodevalue(int(n), EN.BASEDEMAND)) * 1000 for n in core._junction_node_idx]
+        weights = core._step_weights_lps()
+        assert weights == pytest.approx(given, abs=1e-4)
+        j3.append(weights[3])
+    env.close()
+    assert j3 == pytest.approx([6.0, 1.5, 1.5], abs=1e-4)      # the leak is closed at step 3; the homes stay lost

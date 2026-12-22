@@ -161,8 +161,8 @@ Policies use an MLP or a sum-aggregation GNN trunk (`rl/model_factory.py`); with
 each actuator's head also reads the two junctions it sits between.
 
 The reward (the training config's `env` block) is the negative demand-weighted band deficit in
-metres: how far each consumer junction sits outside [25, 55] m, weighted by its base plus
-fire demand, under pressure-dependent analysis and on normalised observations. Artifacts
+metres: how far each consumer junction sits outside [25, 55] m, weighted by its base demand
+(burned homes excluded) plus fire demand, under pressure-dependent analysis and on normalised observations. Artifacts
 carry reward, design, corpus and code fingerprints, and the paired comparison against
 do-nothing warns when they disagree.
 

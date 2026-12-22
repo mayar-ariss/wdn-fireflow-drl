@@ -73,6 +73,7 @@ class _Stub:
     _junction_index = {"a": 0, "b": 1, "c": 2}
     _junction_pattern_mults = None
     _demand_multiplier = 1.0
+    _demand_scale = 1.0
 
     def __init__(self, base_lps, fire=None, customers=(0, 1, 2)):
         self._base_demands_m3s = np.asarray(base_lps, dtype=float) / 1000.0
