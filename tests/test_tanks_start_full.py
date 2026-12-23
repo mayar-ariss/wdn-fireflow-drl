@@ -17,3 +17,14 @@ def test_non_full_tank_modes_are_refused() -> None:
     for mode in ("random", "fixed", "inp"):
         with pytest.raises(ValueError, match="tanks start full"):     # raised before the INP is read
             EpanetControlEnv(inp_path="unused.inp", initial_tank_mode=mode)
+
+
+def test_a_day_starts_with_full_tanks(tmp_path) -> None:
+    """The model of ``_model`` holds 3 m of its 6 m."""
+    from tests.test_derived_specs import _model
+    from tests.test_input_checks import _core, _day
+
+    core = _core(tmp_path, _model())
+    _obs, info = core.reset_with_scenario(_day())
+    core.close()
+    assert info["tank_levels_m"] == pytest.approx([6.0], abs=1e-3)

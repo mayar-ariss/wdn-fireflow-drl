@@ -1,6 +1,7 @@
 """The simulator's own rules, each checked against what EPANET solves on the 4-junction model."""
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from tests.test_derived_specs import _model
@@ -57,3 +58,66 @@ def test_demand_the_env_would_misread_is_refused(tmp_path):
     wn.options.time.start_clocktime = 8 * 3600
     with pytest.raises(ValueError, match="START CLOCKTIME 8 h"):
         _core(tmp_path, wn).reset_with_scenario(_day())
+
+
+def test_a_closed_leak_stops_drawing(tmp_path):
+    """At coefficient 0 EPANET 2.2 keeps reporting the leak's last flow as demand."""
+    core, day = _core(tmp_path, _strong()), _day()
+    day["fire"]["impacts"] = {"leaks": [{"junction": "J3", "start_step": 1, "end_step": 3, "coef_si": 5e-4,
+                                         "n_services_lost": 0, "n_services": 1}]}
+    core.reset_with_scenario(day)
+    drawn = []
+    for _ in range(3):
+        core.step()
+        drawn.append(_drawn(core))
+    core.close()
+    assert drawn[0] > 7.0 and drawn[1] > 7.0 and drawn[2] == pytest.approx(6.0, rel=1e-3)
+
+
+def test_a_pump_without_power_stays_off_then_takes_the_last_command(tmp_path):
+    from wntr.epanet.util import EN
+
+    from wds.envs.catalog import ACTUATOR_TYPE_PUMP, write_setting
+
+    core, day = _core(tmp_path, _strong()), _day()
+    day["fire"]["impacts"] = {"pumps": [{"pump": "P", "start_step": 1, "end_step": 3}]}
+    core.reset_with_scenario(day)
+    seen = []
+    for command in (0.9, 0.95, None):       # the second comes while the power is out
+        if command:
+            write_setting(core, "P", ACTUATOR_TYPE_PUMP, command)
+        core.step()
+        link = core._link_index["P"]
+        seen.append((core._tk.ENgetlinkvalue(link, int(EN.STATUS)), core._tk.ENgetlinkvalue(link, int(EN.SETTING))))
+    core.close()
+    assert [on for on, _speed in seen] == [0.0, 0.0, 1.0]
+    assert seen[2][1] == pytest.approx(0.95)
+
+
+def test_the_ends_of_a_pump_or_valve_cannot_end_the_day(tmp_path):
+    """J1 is scored and feeds the PRV: its pressure is a solver artifact."""
+    wn = _strong()
+    wn.get_node("J1").elevation = 75.0
+    core = _core(tmp_path, wn)
+    core.terminate_below_m = 30.0
+    core.reset_with_scenario(_day())
+    _obs, _reward, done, info = core.step()
+    assert 0.0 < info["junction_pressure_m"][1] < 30.0 < info["junction_pressure_m"][3] and not done
+    core.terminate_below_m = info["junction_pressure_m"][3] + 5.0       # now J3 is below too
+    assert core.step()[2]
+    core.close()
+
+
+@pytest.mark.parametrize("bypass_head_m,open_levels", [(0.0, [1, 1, 3]), (1000.0, [4, 4, 4])])
+def test_a_changed_pump_waits_out_its_dwell_unless_pressure_is_low(tiny_cfg, bypass_head_m, open_levels):
+    """Two steps of rest after a change; in an emergency there is no wait, and twice the reach."""
+    from wds.envs.env import make_env
+
+    limits = {**tiny_cfg["masking"]["rate_limits"], "pump_dwell_steps": 2,
+              "emergency_bypass_head_m": bypass_head_m, "emergency_delta_multiplier": 2.0}
+    env = make_env({**tiny_cfg, "masking": {"rate_limits": limits}})
+    env.reset(options={"scenario": _day()})
+    move = int(np.flatnonzero(np.isclose(env.catalog.values[0], 0.95))[0])
+    seen = [int(env.step([level, 0])[-1]["action_mask"][0, 1:].sum()) for level in (move, 0, 0)]
+    env.close()
+    assert seen == open_levels
