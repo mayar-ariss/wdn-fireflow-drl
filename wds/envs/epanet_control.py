@@ -189,7 +189,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         self._base_demands_m3s: np.ndarray | None = None
         self._junction_index: Dict[str, int] = {}
 
-        # Cached demand pattern multipliers: shape (n_junctions, n_timesteps)
+        # Cached demand pattern multipliers: shape (n_junctions, n_pattern_periods)
         # Used to compensate fire demand injection so fire is absolute, not pattern-scaled
         self._junction_pattern_mults: np.ndarray | None = None
         # [OPTIONS] DEMAND MULTIPLIER; _write_modified_inp reads it from the .inp

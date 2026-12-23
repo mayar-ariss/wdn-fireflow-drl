@@ -4,14 +4,11 @@ demands, fire injection and the fire impact chain (leaks, pump power).
 from __future__ import annotations
 
 import json
-import logging
 from typing import Any, Dict
 
 import numpy as np
 
 from wds.scenarios.scenario_spec import ScenarioSpec
-
-logger = logging.getLogger(__name__)
 
 _PATTERN_FLOOR = 0.05
 """Minimum demand pattern multiplier.
@@ -149,10 +146,9 @@ class ScenarioMixin:
 
     def _pattern_column(self, t_sec: int) -> int:
         """The ``_junction_pattern_mults`` column EPANET uses in a solve at ``t_sec``: the
-        interval the clock is in. Not the step count, which ENnextH's extra stops at
-        tank events push ahead of the clock."""
-        col = int(t_sec) // (int(self._current.dt_minutes) * 60)
-        return min(col, self._junction_pattern_mults.shape[1] - 1)
+        pattern period the clock is in, counted from PATTERN START. Not the step count,
+        which ENnextH's extra stops at tank events push ahead of the clock."""
+        return (int(t_sec) + self._pattern_start_s) // self._pattern_step_s
 
     def _apply_fire_uplift(self, step: int, solve_t_sec: int) -> None:
         """Inject this step's fire demand (absolute L/s) into BASEDEMAND.
@@ -185,7 +181,7 @@ class ScenarioMixin:
             total_lps += v
 
         if self._junction_pattern_mults is not None:
-            uplift /= np.maximum(self._junction_pattern_mults[:, self._pattern_column(solve_t_sec)], _PATTERN_FLOOR)
+            uplift /= self._junction_pattern_mults[:, self._pattern_column(solve_t_sec)]
         # The demand multiplier applies to the base, not to the absolute fire.
         uplift /= max(float(self._demand_multiplier), 1e-9)
         self._write_base_demands(self._base_demands_m3s * self._demand_scale + uplift)
@@ -226,6 +222,14 @@ class ScenarioMixin:
         if rules or patterned:
             raise ValueError(f"{self.inp_path} would override the agent: [RULES] {rules[:5]}, pumps with a speed "
                              f"pattern {patterned[:5]}; remove them from the model")
+        several = [j for j, node in wn.junctions() if len(node.demand_timeseries_list) > 1]
+        if several:     # EPANET hands out one base demand per junction, so the rest would go uncounted
+            raise ValueError(f"{self.inp_path} gives {len(several)} junctions more than one demand category: "
+                             f"{several[:5]}; merge them into one demand and pattern")
+        if wn.options.time.start_clocktime:     # the fire's hours and the agent's clock count from midnight
+            raise ValueError(f"{self.inp_path} starts its day at START CLOCKTIME "
+                             f"{wn.options.time.start_clocktime / 3600:g} h, not at midnight; set it to 12 AM and "
+                             "move PATTERN START to match")
 
         dt_seconds = int(spec.dt_minutes) * 60
         wn.options.time.hydraulic_timestep = dt_seconds
@@ -269,57 +273,19 @@ class ScenarioMixin:
             if tank_max - tank_min > 0:
                 tank.init_level = tank_max
 
-        # Cache demand pattern multipliers so fire injection can divide them out.
-        n_steps = int(spec.horizon_steps) + 1
-        n_junctions = len(self._junction_ids)
-        pattern_mults = np.ones((n_junctions, n_steps), dtype=np.float64)
-        # Track which WNTR pattern objects need flooring (pattern_name → object)
-        _patterns_to_floor: dict[str, Any] = {}
-        # Pattern period in minutes (typically 60).
-        pattern_period_min = max(1, int(wn.options.time.pattern_timestep) // 60)
-
-        for i, jid in enumerate(self._junction_ids):
-            try:
-                junction = wn.get_node(jid)
-                if hasattr(junction, "demand_timeseries_list") and junction.demand_timeseries_list:
-                    # Get the first (primary) demand's pattern
-                    demand_ts = junction.demand_timeseries_list[0]
-                    pat_name = getattr(demand_ts, "pattern_name", None)
-                    if pat_name:
-                        pattern = wn.get_pattern(pat_name)
-                        if pattern is not None and hasattr(pattern, "multipliers"):
-                            mults = np.asarray(pattern.multipliers, dtype=np.float64)
-                            if len(mults) > 0:
-                                # Index pattern by physical time, not step index.
-                                for step in range(n_steps):
-                                    hour_idx = int(step * int(spec.dt_minutes) / pattern_period_min) % len(mults)
-                                    pattern_mults[i, step] = mults[hour_idx]
-                                _patterns_to_floor[pat_name] = pattern
-            except Exception:
-                # Keep default of 1.0 if pattern lookup fails
-                pass
-
-        # Apply pattern floor: ensures EPANET never multiplies BASEDEMAND by
-        # near-zero, and _apply_fire_uplift never divides by near-zero.
-        n_clamped = int(np.sum(pattern_mults < _PATTERN_FLOOR))
-        if n_clamped > 0:
-            logger.debug(
-                "Pattern floor %.4f applied: %d/%d entries clamped (%.1f%%)",
-                _PATTERN_FLOOR, n_clamped, pattern_mults.size,
-                100.0 * n_clamped / pattern_mults.size,
-            )
-        pattern_mults = np.maximum(pattern_mults, _PATTERN_FLOOR)
-        self._junction_pattern_mults = pattern_mults
-
-        # Write floored values back to WNTR pattern objects so the .inp file
-        # that EPANET reads has the same floored multipliers.
-        for pat_name, pattern in _patterns_to_floor.items():
-            try:
-                raw = np.asarray(pattern.multipliers, dtype=np.float64)
-                floored = np.maximum(raw, _PATTERN_FLOOR)
-                pattern.multipliers = floored.tolist()
-            except Exception:
-                pass
+        # The demand multipliers EPANET will use, one column per pattern period, for fire injection to
+        # divide out. Floored in the model too, so that both sides use the same numbers.
+        times = wn.options.time
+        self._pattern_start_s, self._pattern_step_s = int(times.pattern_start), int(times.pattern_timestep)
+        n_periods = self._pattern_column(times.duration) + 1
+        mults = []
+        for jid in self._junction_ids:
+            demands = wn.get_node(jid).demand_timeseries_list
+            pattern = demands[0].pattern if demands else None
+            if pattern is not None:
+                pattern.multipliers = np.maximum(pattern.multipliers, _PATTERN_FLOOR)
+            mults.append(np.resize(pattern.multipliers if pattern is not None else 1.0, n_periods))
+        self._junction_pattern_mults = np.array(mults)
 
         # Newer WNTR versions have no WaterNetworkModel.write_inpfile; use the module-level writer.
         wntr.network.io.write_inpfile(wn, out_inp, version=2.2)

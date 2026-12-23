@@ -25,7 +25,9 @@ Data lives under `data/` (the repo ships no network); the trainer writes to `run
     their patterns); nothing here regenerates it, and changing it makes a new model and stales every bar, label and
     run. The env runs it at the corpus's `dt_minutes` for `horizon_steps`, overwrites its duration, time steps and
     PDA options, removes its simple `[CONTROLS]`, and takes every pump and every PRV as an actuator, in file order. It
-    refuses `[RULES]` and pump speed patterns, which would override the agent. Fire leaks need
+    refuses `[RULES]` and pump speed patterns, which would override the agent, a junction with several demand
+    categories, of which EPANET hands out one, and a `START CLOCKTIME` other than midnight, from which the fire's
+    hours and the agent's clock count. Fire leaks need
     `[OPTIONS] EMITTER EXPONENT 0.5`: EPANET applies one exponent to every emitter, so the env refuses another once a
     leak starts.
   - `scenario_config.yaml` and `configs/<run>.yaml`, copied from `templates/` and filled in.
@@ -85,8 +87,8 @@ Data lives under `data/` (the repo ships no network); the trainer writes to `run
   (`EpanetControlEnv._apply_impacts`); a de-powered pump's command is held in `catalog.write_setting` and restored.
   EPANET 2.2 keeps reporting a zeroed emitter's last flow in `EN.DEMAND`, so isolation writes a 1e-9 coefficient and
   resets restore emitters before `ENinitH`.
-- The env divides injected fire by the demand pattern (floored at 0.05) and the demand multiplier, so EPANET applies
-  the absolute flow. Scenario ids repeat across corpora; only content
+- The env divides injected fire by the demand pattern (floored at 0.05, read from `PATTERN START`) and the demand
+  multiplier, so EPANET applies the absolute flow. Scenario ids repeat across corpora; only content
   hashes tell corpora apart. They are computed from the content on every load, never read from the file.
 - Corpus `data/networks/<net>/scenarios/{train,val,eval,stress}/`: split seed offsets 0 / 30000 / 10000 / 20000 (so at most 10,000 scenarios a split, or two share fires), `episode.horizon_steps`
   steps of `episode.dt_minutes`, from `python scripts/data/generate_scenarios.py --config data/networks/<net>/scenario_config.yaml`. The bytes

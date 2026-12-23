@@ -130,7 +130,8 @@ def conveyance_labels(specs: Iterable[Any], inp_path: str | Path,
 
     @lru_cache(maxsize=None)
     def demand_lps(dt_s: int, n_steps: int):        # [step, pumped junction]
-        return wntr.metrics.expected_demand(wn, 0, n_steps * dt_s, dt_s)[pumped].to_numpy() * 1000.0
+        start = int(wn.options.time.pattern_start)      # WNTR leaves it out
+        return wntr.metrics.expected_demand(wn, start, start + n_steps * dt_s, dt_s)[pumped].to_numpy() * 1000.0
 
     out: Dict[str, Any] = {}
     for spec in specs:

@@ -103,7 +103,8 @@ def test_the_volumes_behind_the_label(tmp_path):
     from wds.scenarios.severity import conveyance_labels
 
     wn = _model()
-    wn.add_pattern("half", [0.5])
+    wn.add_pattern("half", [9.0, 0.5])
+    wn.options.time.pattern_start = 3600        # the day begins in the second hour of the pattern
     wn.get_node("J2").demand_timeseries_list[0].pattern_name = "half"
     wntr.network.write_inpfile(wn, str(tmp_path / "m.inp"))
     day = _day()

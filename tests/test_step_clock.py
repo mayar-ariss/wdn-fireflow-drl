@@ -39,8 +39,9 @@ def test_patterns_follow_the_clock_across_tank_events(tmp_path):
         assert core._step_weights_lps()[1] == pytest.approx(solved, rel=1e-3), (step, core._t_sec)
         assert info["fire_flow_served_ratio"] == pytest.approx(1.0, rel=1e-3), (step, core._t_sec)
         mults, t = core._junction_pattern_mults[1], core._t_sec
-        counter_wrong += mults[step] != mults[t // 300]
-        rounding_wrong += mults[round(t / 300)] != mults[t // 300]
+        solved = mults[core._pattern_column(t)]
+        counter_wrong += mults[core._pattern_column(step * 300)] != solved
+        rounding_wrong += mults[core._pattern_column(round(t / 300) * 300)] != solved
     core.close()
     assert counter_wrong and rounding_wrong, "the tank events missed the pattern changes: nothing was tested"
 
