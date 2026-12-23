@@ -88,6 +88,8 @@ def test_the_catalog_builder_tells_pumps_by_type_not_by_name(inp):
     from scripts.data.build_catalog import reachability
     from wds.envs.catalog import MultiDiscreteActionCatalog
 
+    # EPANET reads section titles in any case
+    (inp / "m.inp").write_text((inp / "m.inp").read_text().replace("[PUMPS]", "[Pumps]").replace("[VALVES]", "[valves]"))
     catalog = MultiDiscreteActionCatalog.build(str(inp / "m.inp"), pump_levels=[0.85, 0.9, 0.95, 1.0],
                                                prv_setpoints_by_id={"V": [15.0, 17.5, 20.0, 22.5, 25.0]})
     dead, stats = reachability(catalog, {"V": 20.0}, {"pump_max_delta": 0.06, "valve_max_delta": 2.6})

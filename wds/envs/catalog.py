@@ -210,13 +210,15 @@ class MultiDiscreteActionCatalog:
         Returns:
             A :class:`MultiDiscreteActionCatalog` instance.
         """
-        pump_ids, valve_specs = _parse_actuators_from_inp(inp_path)
+        import wntr
 
+        from wds.envs.epanet_scenario import observed_ids
+
+        ids = observed_ids(wntr.network.WaterNetworkModel(str(inp_path)))
         # Isolator PRVs sit at sentinel setpoints, so any grid move would be drastic.
         excl = set(exclude_ids or [])
-        sorted_pumps = sorted(p for p in pump_ids if p not in excl)
-        prv_ids = sorted(v["id"] for v in valve_specs
-                         if v["type"].upper() == "PRV" and v["id"] not in excl)
+        sorted_pumps = sorted(set(ids["pumps"]) - excl)
+        prv_ids = sorted(set(ids["prvs"]) - excl)
 
         actuator_ids: List[str] = []
         actuator_types_list: List[int] = []
@@ -288,40 +290,6 @@ class MultiDiscreteActionCatalog:
             "max_levels": self.max_levels,
             "actuators": actuators,
         }
-
-
-def _parse_actuators_from_inp(inp_path: str) -> tuple[List[str], List[Dict[str, str]]]:
-    """Parse pump IDs and valve specs from an EPANET INP file.
-
-    Args:
-        inp_path: Path to the ``.inp`` file.
-
-    Returns:
-        Tuple of ``(pump_ids, valve_specs)`` where ``valve_specs`` is a list
-        of ``{"id": ..., "type": ...}`` dicts.
-    """
-    sections: Dict[str, List[List[str]]] = {"[PUMPS]": [], "[VALVES]": []}
-    current = None
-    for raw in Path(inp_path).read_text().splitlines():
-        line = raw.strip()
-        if not line or line.startswith(";"):
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            current = line
-            continue
-        if current not in sections:
-            continue
-        parts = line.split()
-        if parts:
-            sections[current].append(parts)
-
-    pump_ids = [row[0] for row in sections["[PUMPS]"]]
-    valves = []
-    for row in sections["[VALVES]"]:
-        vtype = row[4] if len(row) > 4 else ""
-        valves.append({"id": row[0], "type": vtype})
-
-    return pump_ids, valves
 
 
 # =============================================================================

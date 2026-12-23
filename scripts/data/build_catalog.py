@@ -30,6 +30,7 @@ import yaml  # noqa: E402
 from scripts.common import load_config  # noqa: E402
 from wds.envs.catalog import ACTUATOR_TYPE_PUMP, PRV_SETPOINT_RANGE_M, MultiDiscreteActionCatalog  # noqa: E402
 from wds.envs.env import catalog_path_from_config  # noqa: E402
+from wds.envs.epanet_scenario import observed_ids  # noqa: E402
 from wds.paths import network_name_from_config  # noqa: E402
 
 PUMP_LEVELS = [0.85, 0.90, 0.95, 1.0]
@@ -42,12 +43,7 @@ MIN_SAFE_M = 10.0
 
 def design_setpoints(inp: Path) -> dict[str, float]:
     wn = wntr.network.WaterNetworkModel(str(inp))
-    out = {}
-    for vn in wn.valve_name_list:
-        v = wn.get_link(vn)
-        if str(getattr(v, "valve_type", "")).upper() == "PRV":
-            out[vn] = float(v.initial_setting)
-    return out
+    return {v: float(wn.get_link(v).initial_setting) for v in observed_ids(wn)["prvs"]}
 
 
 def make_grids(inp: Path) -> tuple[dict[str, list[float]], list[str], dict]:
