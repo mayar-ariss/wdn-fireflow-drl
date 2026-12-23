@@ -226,12 +226,7 @@ class ScoringMixin:
             node_idx = int(self._junction_node_idx[idx])
 
             # Actual delivered demand from EPANET (m³/s → L/s)
-            try:
-                actual_demand_m3s = self._q_to_si(
-                    float(self._tk.ENgetnodevalue(node_idx, int(EN.DEMAND))))
-            except Exception:
-                actual_demand_m3s = 0.0
-            actual_demand_lps = actual_demand_m3s * 1000.0
+            actual_demand_lps = self._q_to_si(float(self._tk.ENgetnodevalue(node_idx, int(EN.DEMAND)))) * 1000.0
             # EN.DEMAND includes emitter outflow; a chain leak here is not fire flow
             leak_c = self._leak_coef_si.get(str(jid), 0.0)
             if leak_c:

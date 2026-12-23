@@ -36,12 +36,8 @@ class ScenarioMixin:
     def _cache_base_demands(self) -> None:
         from wntr.epanet.util import EN
 
-        base = np.zeros((self._junction_node_idx.shape[0],), dtype=np.float64)
-        for i, node_idx in enumerate(self._junction_node_idx):
-            try:
-                base[i] = float(self._tk.ENgetnodevalue(int(node_idx), int(EN.BASEDEMAND)))
-            except Exception:
-                base[i] = 0.0
+        base = np.array([self._tk.ENgetnodevalue(int(i), int(EN.BASEDEMAND)) for i in self._junction_node_idx],
+                        dtype=np.float64)
         self._written_demands = base     # native units, what the open project holds
         # EN.BASEDEMAND is native (GPM); convert once so the attribute really is m3/s.
         self._base_demands_m3s = self._q_to_si(base)

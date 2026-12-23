@@ -156,7 +156,8 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 - `wds.envs.catalog.write_setting` gives a PRV `EN_SETTING` only (`STATUS=OPEN` stops it regulating) and a pump STATUS
   before SETTING. The model is in GPM units: toolkit values convert to SI exactly once; WNTR writes convert themselves.
 - A solver failure (`pda_failure`) is a toolkit error or EPANET warning 1, an unbalanced solve, which WNTR does not
-  raise. It outranks the pressure gates, since the pressures it leaves are not a collapse.
+  raise. It outranks the pressure gates, since the pressures it leaves are not a collapse. Any other toolkit call that
+  fails raises and stops the run.
 - `terminated` = `pressure_invalid`, `pda_failure` or `terminate_below_m` (0 m); `truncated` = the horizon,
   or a solver failure under `solver_failure_is_truncation` (no charge). The trainer folds truncated into done and GAE
   zeroes the bootstrap there. With `ppo.bootstrap_truncation: true` the trainer adds `gamma * V(final_obs)`

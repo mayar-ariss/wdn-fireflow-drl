@@ -121,3 +121,34 @@ def test_a_changed_pump_waits_out_its_dwell_unless_pressure_is_low(tiny_cfg, byp
     seen = [int(env.step([level, 0])[-1]["action_mask"][0, 1:].sum()) for level in (move, 0, 0)]
     env.close()
     assert seen == open_levels
+
+
+@pytest.mark.parametrize("when,call,code", [
+    ("reset", "ENgetcount", "CONTROLCOUNT"), ("reset", "ENgetnodevalue", "BASEDEMAND"),
+    ("reset", "ENgetlinkvalue", "SETTING"), ("reset", "ENsetlinkvalue", "STATUS"),
+    ("step", "ENgetnodevalue", "HEAD"), ("step", "ENgetnodevalue", "DEMAND"),
+    ("step", "ENgetlinkvalue", "SETTING"), ("step", "ENgetlinkvalue", "STATUS")])
+def test_one_failed_epanet_call_stops_the_run(tmp_path, monkeypatch, when, call, code):
+    """Hidden, it read as an empty tank, a closed valve or a junction with no demand."""
+    from wntr.epanet.toolkit import ENepanet
+    from wntr.epanet.util import EN
+
+    from wds.envs.env import build_observation_map
+
+    real, failed = getattr(ENepanet, call), []
+
+    def broken(self, *args):
+        if (not failed and int(getattr(EN, code)) in args[-2:]
+                and ("link" not in call or args[0] == self.ENgetlinkindex("V"))):
+            failed.append(args)
+            raise RuntimeError("no such value")
+        return real(self, *args)
+
+    core = _core(tmp_path, _strong())
+    core.observation_map = build_observation_map(tmp_path / "m.inp")
+    if when == "step":
+        core.reset_with_scenario(_day(5.0))
+    monkeypatch.setattr(ENepanet, call, broken)
+    with pytest.raises(RuntimeError, match="no such value"):
+        core.step() if when == "step" else core.reset_with_scenario(_day(5.0))
+    core.close()

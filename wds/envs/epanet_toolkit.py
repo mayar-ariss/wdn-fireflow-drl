@@ -6,7 +6,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import os
-from typing import Dict, List, Tuple
+from typing import List, Tuple
 
 import numpy as np
 
@@ -114,12 +114,8 @@ class ToolkitMixin:
         controls = dict(spec.controls or {})
         disable_controls = bool(controls.get("disable_epanet_controls", True))
         if disable_controls:
-            try:
-                nctrl = int(self._tk.ENgetcount(EN.CONTROLCOUNT))
-                for i in range(nctrl, 0, -1):
-                    self._tk.ENdeletecontrol(int(i))
-            except Exception:
-                pass
+            for i in range(int(self._tk.ENgetcount(EN.CONTROLCOUNT)), 0, -1):
+                self._tk.ENdeletecontrol(i)
 
         # Cache junction node indices in WNTR junction order
         self._junction_node_idx = np.asarray(
@@ -180,126 +176,34 @@ class ToolkitMixin:
     # ---------------- initial actuator state ----------------
 
     def _get_actuator_settings(self) -> Tuple[np.ndarray, np.ndarray]:
-        """Get current pump speeds and valve settings as arrays.
-
-        Returns:
-            Tuple of (pump_speeds, valve_settings) as numpy arrays.
-            pump_speeds: (n_pumps,) array of speed settings (0-1 for relative speed)
-            valve_settings: (n_valves,) array of settings (PRV setpoint in m)
-        """
-        if self._tk is None:
-            return np.array([], dtype=np.float32), np.array([], dtype=np.float32)
+        """Current pump speeds (relative, 0 when closed) and PRV setpoints (m)."""
         from wntr.epanet.util import EN
 
-        # _ensure_initial_actuator_state has cached every index the model has;
-        # a link missing from the model raises KeyError below and reads 0.0.
-        pump_speeds = []
-        for pid in self._pump_ids:
-            try:
-                idx = self._link_index[pid]
-                status = float(self._tk.ENgetlinkvalue(idx, int(EN.STATUS)))
-                setting = float(self._tk.ENgetlinkvalue(idx, int(EN.SETTING)))
-                # If pump is closed (status=0), treat speed as 0
-                pump_speeds.append(setting if status > 0 else 0.0)
-            except Exception:
-                pump_speeds.append(0.0)
+        def read(link_id: str, code) -> float:
+            return float(self._tk.ENgetlinkvalue(self._link_index[link_id], int(code)))
 
-        valve_settings = []
-        for vid in self._valve_ids:
-            try:
-                idx = self._link_index[vid]
-                # Toolkit gives native psi; the observation normalises against a metre range.
-                setting = self._p_to_si(float(self._tk.ENgetlinkvalue(idx, int(EN.SETTING))))
-                valve_settings.append(setting)
-            except Exception:
-                valve_settings.append(0.0)
-
-        return (
-            np.array(pump_speeds, dtype=np.float32),
-            np.array(valve_settings, dtype=np.float32),
-        )
+        speeds = [read(p, EN.SETTING) if read(p, EN.STATUS) > 0 else 0.0 for p in self._pump_ids]
+        setpoints = [self._p_to_si(read(v, EN.SETTING)) for v in self._valve_ids]
+        return np.array(speeds, dtype=np.float32), np.array(setpoints, dtype=np.float32)
 
     def _ensure_initial_actuator_state(self) -> None:
-        """
-        Ensure actuators are in a sane, controllable state after controls removal.
-
-        - Open all controlled pumps and set speed=1.0
-        - Open all controlled valves (leave settings as in INP)
-        """
-        if self._tk is None:
-            return
+        """Open every pump at full speed and every PRV at its .inp setting."""
         from wntr.epanet.util import EN
 
-        pumps, valves = self._pump_ids, self._valve_ids
-
-        valve_set = set(valves)
-        _prev_valve_setting: Dict[str, float] = {}
-
-        # Cache indices + open everything
-        for lid in pumps + valves:
-            if lid not in self._link_index:
-                try:
-                    self._link_index[lid] = int(self._tk.ENgetlinkindex(lid))
-                except Exception:
-                    # If ID mismatch, leave it uncached.
-                    continue
-            idx = self._link_index[lid]
-            # Save the INP setting before forcing the link open: an open PRV is in
-            # bypass, and re-applying the setting below returns it to active.
-            if lid in valve_set:
-                try:
-                    _prev_valve_setting[lid] = float(
-                        self._tk.ENgetlinkvalue(idx, int(EN.SETTING)))
-                except Exception:
-                    pass
-            # Force open
-            try:
-                self._tk.ENsetlinkvalue(idx, int(EN.STATUS), 1.0)
-            except Exception:
-                pass
-
-        # Pumps at full speed
-        for pid in pumps:
-            if pid not in self._link_index:
-                continue
-            idx = self._link_index[pid]
-            try:
-                # Set STATUS first: opening a link resets its SETTING to 1.0.
-                self._tk.ENsetlinkvalue(idx, int(EN.STATUS), 1.0)
-                self._tk.ENsetlinkvalue(idx, int(EN.SETTING), 1.0)
-            except Exception:
-                pass
-
-        # Restore the INP setting so a regulating valve leaves bypass. Deliberately
-        # unconverted: raw psi in, raw psi out; converting one side would break it.
-        for vid in valves:
-            if vid not in self._link_index:
-                continue
-            prev = _prev_valve_setting.get(vid)
-            if prev is not None:
-                try:
-                    self._tk.ENsetlinkvalue(self._link_index[vid], int(EN.SETTING), float(prev))
-                except Exception:
-                    pass
+        for link_id in self._pump_ids + self._valve_ids:
+            idx = self._link_index[link_id] = int(self._tk.ENgetlinkindex(link_id))
+            # STATUS resets SETTING, and an open PRV is in bypass until its setting is written again,
+            # so read a PRV's first. Native units in and out.
+            setting = 1.0 if link_id in self._pump_ids else float(self._tk.ENgetlinkvalue(idx, int(EN.SETTING)))
+            self._tk.ENsetlinkvalue(idx, int(EN.STATUS), 1.0)
+            self._tk.ENsetlinkvalue(idx, int(EN.SETTING), setting)
 
     def _read_link_status(self, link_ids: List[str]) -> np.ndarray:
-        """Read binary open/closed status for a list of links (pumps or valves).
-
-        Returns:
-            (n_links,) float32 array with 1.0 = open, 0.0 = closed.
-        """
-        if self._tk is None or not link_ids:
-            return np.zeros(len(link_ids), dtype=np.float32)
+        """1.0 for each open link (pump or valve), 0.0 for each closed one."""
         from wntr.epanet.util import EN
 
-        out = np.zeros(len(link_ids), dtype=np.float32)
-        for i, lid in enumerate(link_ids):
-            try:  # a link missing from the model raises KeyError and reads 0.0
-                idx = self._link_index[lid]
-                out[i] = 1.0 if float(self._tk.ENgetlinkvalue(idx, int(EN.STATUS))) > 0 else 0.0
-            except Exception:
-                pass
-        return out
+        return np.array([self._tk.ENgetlinkvalue(self._link_index[i], int(EN.STATUS)) > 0 for i in link_ids],
+                        dtype=np.float32)
 
     def _read_junction_pressures(self) -> np.ndarray:
         raw = self._read_junction_pressures_raw()
@@ -370,17 +274,9 @@ class ToolkitMixin:
             return None
         from wntr.epanet.util import EN
 
-        out = np.empty((self._tank_node_idx.shape[0],), dtype=np.float32)
-        for i, node_idx in enumerate(self._tank_node_idx):
-            try:
-                # HEAD is native (feet under GPM); _tank_elevations is already SI.
-                head = self._h_to_si(
-                    float(self._tk.ENgetnodevalue(int(node_idx), int(EN.HEAD))))
-                elev = float(self._tank_elevations[i])
-                out[i] = head - elev
-            except Exception:
-                out[i] = 0.0
-        return out
+        # HEAD is native (feet under GPM); _tank_elevations is already SI.
+        head = np.array([self._tk.ENgetnodevalue(int(i), int(EN.HEAD)) for i in self._tank_node_idx])
+        return (self._h_to_si(head) - self._tank_elevations).astype(np.float32)
 
     def _compute_tank_level_fracs(self, tank_levels: np.ndarray | None) -> np.ndarray | None:
         """Compute tank levels as fraction of usable capacity."""
