@@ -152,3 +152,19 @@ def test_one_failed_epanet_call_stops_the_run(tmp_path, monkeypatch, when, call,
     with pytest.raises(RuntimeError, match="no such value"):
         core.step() if when == "step" else core.reset_with_scenario(_day(5.0))
     core.close()
+
+
+def test_the_agent_can_tell_every_valve_level_apart(tmp_path):
+    from wds.envs.catalog import ACTUATOR_TYPE_PRV, write_setting
+    from wds.envs.env import build_observation_map
+
+    core = _core(tmp_path, _strong())
+    core.observation_map = build_observation_map(tmp_path / "m.inp")
+    core.reset_with_scenario(_day())
+    at = next(f["index"] for f in core.observation_map["features"] if f["name"] == "valve_settings/V")
+    seen = []
+    for setpoint_m in (2.0, 9.25, 31.0, 60.0):
+        write_setting(core, "V", ACTUATOR_TYPE_PRV, setpoint_m)
+        seen.append(core._build_observation(core._read_junction_pressures())[at])
+    core.close()
+    assert seen == pytest.approx([-1.0, -0.75, 0.0, 1.0], abs=1e-4)

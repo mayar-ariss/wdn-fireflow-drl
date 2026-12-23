@@ -16,12 +16,10 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 from wds.scenarios.scenario_spec import ScenarioSpec, coerce_scenario
+from wds.envs.catalog import PRV_SETPOINT_RANGE_M
 from wds.envs.epanet_scenario import ScenarioMixin
 from wds.envs.epanet_scoring import ScoringMixin
 from wds.envs.epanet_toolkit import ToolkitMixin
-
-#: PRV setpoint range (m) the valve_settings segment is normalised against.
-_PRV_OBS_RANGE = (10.0, 80.0)
 
 
 # --------------- observation normalization helpers ---------------
@@ -514,7 +512,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         put("pump_status", self._read_link_status(self._pump_ids))
 
         # -- 7. valve_settings (_valve_ids holds PRVs only) ---------------------
-        put("valve_settings", _normalize_linear_obs(valve_settings, *_PRV_OBS_RANGE))
+        put("valve_settings", _normalize_linear_obs(valve_settings, *PRV_SETPOINT_RANGE_M))
 
         # -- 8. valve_status (binary) -------------------------------------------
         put("valve_status", self._read_link_status(self._valve_ids))

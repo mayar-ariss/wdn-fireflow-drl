@@ -28,15 +28,13 @@ import wntr  # noqa: E402
 import yaml  # noqa: E402
 
 from scripts.common import load_config  # noqa: E402
-from wds.envs.catalog import ACTUATOR_TYPE_PUMP, MultiDiscreteActionCatalog  # noqa: E402
+from wds.envs.catalog import ACTUATOR_TYPE_PUMP, PRV_SETPOINT_RANGE_M, MultiDiscreteActionCatalog  # noqa: E402
 from wds.envs.env import catalog_path_from_config  # noqa: E402
 from wds.paths import network_name_from_config  # noqa: E402
 
 PUMP_LEVELS = [0.85, 0.90, 0.95, 1.0]
 GRID_STEP_M = 2.5
 GRID_SPAN_M = 20.0
-SETPOINT_MIN_M = 2.0    # never offer the backflow edge (0 m outlet)
-SETPOINT_MAX_M = 60.0   # cap + 5
 ISOLATOR_SENTINEL_M = 200.0  # any design setpoint above this is an inert isolator
 OPEN_BY_DESIGN_M = 60.0
 MIN_SAFE_M = 10.0
@@ -72,7 +70,7 @@ def make_grids(inp: Path) -> tuple[dict[str, list[float]], list[str], dict]:
             excluded[vid] = f"open-by-design (design {d:.0f} m); engagement ladders sever the network"
             continue
         n = int(round(GRID_SPAN_M / GRID_STEP_M))
-        grid = sorted({round(min(max(d + k * GRID_STEP_M, SETPOINT_MIN_M), SETPOINT_MAX_M), 3)
+        grid = sorted({round(float(np.clip(d + k * GRID_STEP_M, *PRV_SETPOINT_RANGE_M)), 3)
                        for k in range(-n, n + 1)})
         assert any(abs(g - round(d, 3)) < 1e-6 for g in grid), (vid, d, grid)
         grids[vid] = grid
@@ -192,7 +190,7 @@ def build(config: str) -> dict:
         "dead_heads_removed": dead,
         "reachability": stats,
         "grid": {"step_m": GRID_STEP_M, "span_m": GRID_SPAN_M,
-                 "clip": [SETPOINT_MIN_M, SETPOINT_MAX_M]},
+                 "clip": list(PRV_SETPOINT_RANGE_M)},
         "catalog_hash": catalog.to_catalog_json().get("catalog_hash"),
     }
     out.with_name("build_report.json").write_text(json.dumps(report, indent=2))

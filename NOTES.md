@@ -138,7 +138,7 @@ The env block lives in the training config (`templates/train.yaml`). The previou
   `junction_fire_request` (L/s). A run saves its map; evaluation uses that copy.
 - `validate_observation_contract` raises at the first reset when a run's saved map does not match the model it is
   evaluated on (fill sites truncate silently): a run trained before the model changed cannot be evaluated on it.
-- Only `valve_settings` is scaled at source (clipped, `_PRV_OBS_RANGE` (10, 80)). Opt-in `env.observation_norm.enabled`
+- Only `valve_settings` is scaled at source (clipped, `PRV_SETPOINT_RANGE_M` (2, 60), the levels' own range). Opt-in `env.observation_norm.enabled`
   (on in the previous network's config) maps each segment through `OBS_SEGMENT_RANGES` (`junction_service` (-5, 55): 25 m -> 0,
   55 m -> 1) and clips; it changes the MDP and is stamped as `observation_norm_fingerprint` (`"none"` when off).
 - Action: one categorical head per actuator over its catalog levels; level 0 holds the current setting. The levels are

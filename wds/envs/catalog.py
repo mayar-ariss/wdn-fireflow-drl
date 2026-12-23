@@ -25,6 +25,10 @@ ACTUATOR_TYPE_PRV = 3
 
 HOLD_INDEX = 0
 
+#: Setpoints (m) a PRV level may take, and the range the agent's valve input is scaled on.
+#: 2: never offer the backflow edge (0 m outlet). 60: the band's cap + 5.
+PRV_SETPOINT_RANGE_M = (2.0, 60.0)
+
 _TYPE_NAME = {ACTUATOR_TYPE_PUMP: "pump", ACTUATOR_TYPE_PRV: "prv"}
 _TYPE_CODE = {"pump": ACTUATOR_TYPE_PUMP, "prv": ACTUATOR_TYPE_PRV}
 
@@ -419,6 +423,6 @@ def make_posture_action(catalog: MultiDiscreteActionCatalog, inp_path: str | Pat
     action = make_max_action(catalog)
     for k, aid in enumerate(catalog.actuator_ids):
         if int(catalog.actuator_types[k]) != ACTUATOR_TYPE_PUMP and action[k]:
-            target = min(max(float(wn.get_link(str(aid)).initial_setting) + prv_delta_m, 2.0), 60.0)
+            target = np.clip(float(wn.get_link(str(aid)).initial_setting) + prv_delta_m, *PRV_SETPOINT_RANGE_M)
             action[k] = np.nanargmin(np.where(catalog.valid_mask[k], np.abs(catalog.values[k] - target), np.nan))
     return action
