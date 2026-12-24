@@ -293,9 +293,8 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 - In Git Bash `pgrep` does not see Windows processes, and a `nohup ... &` launched from a tool call is reaped. Use the
   tool's background mechanism or a completion sentinel, give long loops a heartbeat file, and after a kill confirm the
   worker and its parent loop are both gone. A check for an output file cannot tell a dead process from a slow one.
-- Some tests assert on source text (`inspect.getsource` in `test_structural_fixes.py`, `test_scenario_corpus_pin.py`)
-  and break on renames. `test_scenario_corpus_pin.py` globs every config at collection, so a config deleted mid-run
-  fails it; re-run before diagnosing.
+- `test_scenario_corpus_pin.py` globs every config at collection, so a config deleted mid-run fails it; re-run before
+  diagnosing.
 
 ## 8. Entry points
 
@@ -313,4 +312,5 @@ The env block lives in the training config (`templates/train.yaml`). The previou
 | Diagnostics | optimiser health `python scripts/analysis/run_health.py --run-glob "runs/<net>/*"` |
 | Corpus browser | `python figures/fire_dashboard/make_dashboard.py --config data/networks/<net>/scenario_config.yaml` |
 
-Tests: `python -m pytest -q` from the repo root with the `wdsrl` conda python (`pyproject.toml` sets `pythonpath = ["."]`).
+Tests: `python -m pytest -q` from the repo root, in the environment of [README.md](README.md#installation) (`pyproject.toml`
+sets `pythonpath = ["."]`).

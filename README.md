@@ -52,9 +52,8 @@ reads today ([NOTES.md §2](NOTES.md#2-network-model-and-data) has the build ord
 
 Episodes start with the tanks full. The actuator design is produced outside this repository.
 
-Only consumer junctions (`J-*`) are scored; the other junctions of an actuated model are pump
-flanges (`I-Pump-*`) and the split nodes each actuator sits between (`MA_*`, `MB_*`). A fire
-can be placed at any junction except the ends of pump and PRV links.
+Only the junctions named in `specs/customer_junctions*.json` are scored; junction names mean
+nothing to the code. A fire can be placed at any junction except the ends of pump and PRV links.
 
 ## Demand
 
@@ -179,11 +178,11 @@ pip install -r requirements-lock.txt && pip install -e . --no-deps
 python -m pytest -q
 ```
 
-Core dependencies: JAX, Flax, Optax, Orbax, Gymnasium, WNTR (which bundles the EPANET
-toolkit), NumPy, SciPy, pandas, PyYAML, Matplotlib, and rasterio and pyproj for the fire
-landscape. Run every command from the repository root. NOTES.md covers the
-Windows encoding settings ([§7](NOTES.md#7-operational-pitfalls)) and thread caps for
-training runs sharing a machine ([§5](NOTES.md#5-training)).
+Core dependencies: JAX, Flax, Optax, Gymnasium, WNTR (which bundles the EPANET toolkit),
+NumPy, SciPy, pandas, PyYAML, and rasterio, pyproj and requests for the fire landscape.
+Run every command from the repository root. NOTES.md covers the Windows encoding settings
+([§7](NOTES.md#7-operational-pitfalls)) and thread caps for training runs sharing a machine
+([§5](NOTES.md#5-training)).
 
 ## Repository layout
 
@@ -244,5 +243,3 @@ This project builds on the following open-source software:
   github.com/google/flax.
 - **Optax**, for the optimisers: DeepMind et al. (2020). The DeepMind JAX ecosystem.
   github.com/google-deepmind.
-
-The related literature on deep RL for water networks is indexed in `references/README.md`.
