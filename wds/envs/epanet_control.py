@@ -91,7 +91,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         self._current: ScenarioSpec | None = None
 
         self.service_pressure_min_m = float(service_pressure_min_m)
-        self._per_junction_thresholds: np.ndarray | None = None
         self.terminate_below_m = (
             float(terminate_below_m) if terminate_below_m is not None else None
         )
@@ -178,9 +177,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         self._valve_ids: List[str] = []
 
         # Fire metrics
-        self.fire_req_total_lps: float = 0.0
         self.fire_delivery_ratio: float = 0.0
-        self.fire_pressure_min_m: float = 0.0
         self.fire_injected_total_lps: float = 0.0
 
         # Baseline demands for per-step burst injection (m3/s)
@@ -194,7 +191,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         self._demand_multiplier = 1.0
 
         # Pressure guard state (set per read)
-        self._reset_pressure_guard()
+        self._pressure_invalid = False
 
         if customer_junctions_path is None:
             raise ValueError(
@@ -242,14 +239,11 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
             self._link_index = {}
             self._pump_ids = []
             self._valve_ids = []
-        self.fire_req_total_lps = 0.0
         self.fire_delivery_ratio = 0.0
-        self.fire_pressure_min_m = 0.0
         self.fire_injected_total_lps = 0.0
         # Clear per-episode scoring state, or the model-reuse fast path carries the
         # previous episode's values into this reset's info.
         self.fire_active = False
-        self.negative_pressure_count = 0
         self.tank_min_level_frac = 1.0
         self.band_fraction = 0.0
         self.band_deficit_m = 0.0
@@ -260,7 +254,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         self._customer_idx = None
         self._terminate_junction_idx = None
         self._prev_tank_levels = None  # For observation delta segment
-        self._reset_pressure_guard()
+        self._pressure_invalid = False
 
         # Reject scenario schema fields this env does not implement (supply-side
         # failures, demand randomisation, the 'junctions' fire mode).
@@ -271,7 +265,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
             # from the last episode's, which can settle a scenario into the other
             # equilibrium. ENinitH does not restore the base demands fire injection
             # mutates, hence the explicit restore.
-            self._model_reuse_count = int(getattr(self, "_model_reuse_count", 0)) + 1
             # emitters first: ENinitH seeds emitter flows from the coefficients it sees
             self._clear_impacts()
             self._tk.ENinitH(10)
@@ -318,8 +311,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
         # reports real metrics rather than defaults.
         if pressures.size and self._customer_idx is not None and self._customer_idx.size:
             self._compute_reward_from_pressures(pressures)
-        info = self._build_info(obs_pressures=pressures)
-        return obs, info
+        return obs, self._build_info(pressures)
 
     def step(self):
         """Advance one control step. Actuation is written by the wrapper
@@ -386,10 +378,7 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
             done = True
         else:
             self._rc_pda_failure = 0.0
-        info = self._build_info(obs_pressures=pressures)
-        info["pda_convergence_failure"] = self._pda_convergence_failure
-        if self._pressure_invalid:
-            info["pressure_invalid_penalty"] = float(self._rc_pressure_invalid)
+        info = self._build_info(pressures)
         if self.terminate_below_m is not None and isinstance(info, dict):
             # Service junctions only (see _compute_terminate_junction_idx).
             _t_idx = getattr(self, "_terminate_junction_idx", None)
@@ -415,7 +404,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
             "pda_convergence_failure": float(getattr(self, "_rc_pda_failure", 0.0)),
             "early_termination": float(info.get("terminate_penalty", 0.0)),
         }
-        info["reward_total"] = float(reward)
 
         # Solver failure first: the pressures it leaves are not a collapse.
         if done:
@@ -427,7 +415,6 @@ class EpanetControlEnv(ToolkitMixin, ScenarioMixin, ScoringMixin):
                 info["termination_reason"] = "terminate_below_m"
             else:
                 info["termination_reason"] = "horizon"
-            info["episode_step"] = int(self._step)
         return obs, reward, done, info
 
     def close(self) -> None:

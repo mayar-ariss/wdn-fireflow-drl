@@ -138,10 +138,6 @@ class WDSEnv(gym.Env):
     def max_levels(self) -> int:
         return self.catalog.max_levels
 
-    @property
-    def service_pressure_min_m(self) -> float:
-        return float(self.core.service_pressure_min_m)
-
     # ---------------------------------------------------------------- gym API
     def reset(self, *, seed: int | None = None, options: Dict[str, Any] | None = None):
         """Reset the simulator.
@@ -157,7 +153,6 @@ class WDSEnv(gym.Env):
             obs, info = self.core.reset_with_scenario(scenario)
         else:
             obs, info = self.core.reset(seed=seed)
-        info = self._finish_info(info)
         settings = self._read_current_settings()
         self.masker.reset(settings)
         info["action_mask"] = self.masker.apply(settings)
@@ -177,13 +172,7 @@ class WDSEnv(gym.Env):
         action = np.asarray(action, dtype=np.int32)
         decode_and_apply(action, self.catalog, self.core)
         obs, reward, done, info = self.core.step()
-
-        raw = float(reward)
-        scaled = raw * self.reward_scale
-        info.setdefault("reward_raw", raw)
-        info["reward_total"] = scaled
-        info = self._finish_info(info)
-
+        scaled = float(reward) * self.reward_scale
         settings = self._read_current_settings()
         min_p = info.get("service_min_pressure_m")
         emergency = min_p is not None and float(min_p) < self.masker.cfg.emergency_bypass_head_m
@@ -200,12 +189,6 @@ class WDSEnv(gym.Env):
         self.core.close()
 
     # ------------------------------------------------------------- internals
-    def _finish_info(self, info: Dict[str, Any]) -> Dict[str, Any]:
-        """Service-floor bookkeeping the core does not stamp itself."""
-        info = dict(info or {})
-        info.setdefault("service_threshold_m", self.service_pressure_min_m)
-        return info
-
     def _read_current_settings(self) -> np.ndarray:
         """Current actuator settings in the catalog's units (SI for PRVs)."""
         from wntr.epanet.util import EN

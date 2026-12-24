@@ -21,17 +21,9 @@ class ScoringMixin:
         if pressures.size == 0:
             return 0.0
 
-        service = self._compute_service_metrics(pressures)
-        violation_frac = float(service["service_violation_frac"])  # below floor
-
-        # two-sided band: also count service junctions above the cap
-        if self._customer_idx is not None and self._customer_idx.size > 0:
-            cust = pressures[self._customer_idx]
-        else:
-            cust = pressures
-        above_cap_frac = (
-            float((cust > float(self.service_pressure_max_m)).mean()) if cust.size else 0.0
-        )
+        cust = pressures[self._customer_idx]
+        violation_frac = float((cust < self.service_pressure_min_m).mean())
+        above_cap_frac = float((cust > self.service_pressure_max_m).mean())
         # Reported band compliance: the two-sided count fraction (a diagnostic)
         self.band_fraction = max(0.0, 1.0 - violation_frac - above_cap_frac)
         # the demand-weighted band DEFICIT (metres, >= 0): the reward and the
@@ -40,15 +32,8 @@ class ScoringMixin:
         self._rc_in_band = -float(self.in_band_bonus_weight) * float(self.band_deficit_m)
         reward = self._rc_in_band
 
-        # fire delivery diagnostics (not paid: the fire enters through the hinge weights)
-        fire_metrics = self._compute_fire_delivery_metrics(pressures, self._step)
-        self.fire_req_total_lps = float(fire_metrics.get("fire_req_total_lps", 0.0))
-        self.fire_delivery_ratio = float(fire_metrics.get("fire_flow_served_ratio", 0.0))
-        self.fire_pressure_min_m = float(fire_metrics.get("fire_pressure_min_m", 0.0))
-
-        # diagnostics kept without a price: negative service pressures
-        # (the termination gate + absorbing charge own this constraint)
-        self.negative_pressure_count = int((cust < 0.0).sum())
+        # not paid: the fire enters through the hinge weights
+        self.fire_delivery_ratio = self._fire_delivery_ratio(pressures, self._step)
 
         # tank level fraction: computed unconditionally -- the evaluators read
         # info["tank_min_level_frac"]
@@ -65,155 +50,40 @@ class ScoringMixin:
 
         return float(reward)
 
-    def _compute_service_metrics(self, pressures: np.ndarray) -> Dict[str, float]:
-        """Compute service constraint metrics using per-junction thresholds.
-
-        Per-junction thresholds are required; ``_load_per_junction_thresholds``
-        sets them to the flat ``service_pressure_min_m`` floor.
-
-        Raises:
-            RuntimeError: If per-junction thresholds are not loaded.
-
-        Returns:
-            Dict with service_min_pressure_m, service_deficit_mean_m,
-            service_violation_count, service_violation_frac.
-        """
-        if self._per_junction_thresholds is None:
-            raise RuntimeError(
-                "Service pressure thresholds are REQUIRED but not built. "
-                "Ensure _load_per_junction_thresholds() runs after junction IDs are known."
-            )
-
-        # Select values and corresponding thresholds
-        if self._customer_idx is not None and self._customer_idx.size > 0:
-            vals = pressures[self._customer_idx]
-            thresholds = self._per_junction_thresholds[self._customer_idx]
-        else:
-            vals = pressures
-            thresholds = self._per_junction_thresholds
-
-        if vals.size == 0:
-            return {
-                "service_min_pressure_m": 0.0,
-                "service_deficit_mean_m": 0.0,
-                "service_deficit_sum_m": 0.0,
-                "service_violation_count": 0.0,
-                "service_violation_frac": 0.0,
-            }
-
-        # Compute deficits: per-junction thresholds
-        deficits = np.maximum(0.0, thresholds - vals.astype(np.float64))
-        deficits = np.minimum(deficits, 50.0)  # Cap extreme deficits
-        min_p = float(np.min(vals))
-        mean_def = float(np.mean(deficits))
-        sum_def = float(np.sum(deficits))
-
-        # Count violations: pressure below its junction-specific threshold
-        violation_count = int(np.sum(vals < thresholds))
-        violation_frac = float(violation_count / max(1, vals.size))
-
+    def _build_info(self, pressures: np.ndarray) -> Dict[str, Any]:
+        cust = pressures[self._customer_idx].astype(np.float64)
+        floor = self.service_pressure_min_m
         return {
-            "service_min_pressure_m": min_p,
-            "service_deficit_mean_m": mean_def,
-            "service_deficit_sum_m": sum_def,
-            "service_violation_count": float(violation_count),
-            "service_violation_frac": violation_frac,
-        }
-
-
-    def _build_info(self, *, obs_pressures: np.ndarray | None) -> Dict[str, Any]:
-        pressures = obs_pressures if obs_pressures is not None else self._read_junction_pressures()
-        service_metrics = self._compute_service_metrics(pressures)
-
-        info: Dict[str, Any] = {
-            "t_sec": int(self._t_sec),
             "junction_pressure_m": pressures,
-            **service_metrics,
-            "fire_active": bool(getattr(self, "fire_active", False)),
-            "fire_req_total_lps": float(self.fire_req_total_lps),
-            "fire_flow_served_ratio": float(self.fire_delivery_ratio),
-            "fire_pressure_min_m": float(self.fire_pressure_min_m),
+            # the scored junctions against the service floor; a deficit counts for at most 50 m
+            "service_min_pressure_m": float(cust.min()),
+            "service_deficit_sum_m": float(np.clip(floor - cust, 0.0, 50.0).sum()),
+            "service_violation_count": float((cust < floor).sum()),
+            "fire_active": self.fire_active,
+            "fire_flow_served_ratio": self.fire_delivery_ratio,
             "fire_injected_total_lps": float(self.fire_injected_total_lps),
-            # fire.impacts (wds/fire/chain.py); zero for scenarios without them
-            "leak_total_lps": float(sum(
-                c * np.sqrt(max(float(pressures[self._junction_index[j]]), 0.0))
-                for j, c in self._leak_coef_si.items()) * 1000.0),
-            "n_pumps_out": len(self._pumps_out),
             # band-deficit endpoint (present on reset info too, so evaluators that score
             # the reset step read a number rather than a default)
-            "band_deficit_m": float(getattr(self, "band_deficit_m", 0.0)),
-            "hinge_cap_m": float(self.hinge_cap_m),
-            # Emergency constraint metrics
-            "negative_pressure_count": int(getattr(self, "negative_pressure_count", 0)),
-            "tank_min_level_frac": float(getattr(self, "tank_min_level_frac", 1.0)),
+            "band_deficit_m": float(self.band_deficit_m),
+            "hinge_cap_m": self.hinge_cap_m,
+            "tank_min_level_frac": self.tank_min_level_frac,
+            "scenario_id": self._current.scenario_id,
         }
-        # Add comprehensive tank metrics if tanks exist
-        if self._tank_ids:
-            tank_levels = self._read_tank_levels()
-            if tank_levels is not None:
-                info["tank_levels_m"] = tank_levels.copy()
-                tank_fracs = self._compute_tank_level_fracs(tank_levels)
-                if tank_fracs is not None:
-                    info["tank_mean_level_frac"] = float(tank_fracs.mean())
-                # Compute total usable volume remaining
-                if self._tank_max_levels is not None and self._tank_min_levels is not None:
-                    usable_capacity = self._tank_max_levels - self._tank_min_levels
-                    current_usable = tank_levels - self._tank_min_levels
-                    # Rough volume estimate (assumes cylindrical tanks - actual volume needs diameter)
-                    info["tank_total_usable_level_m"] = float(np.sum(np.maximum(0, current_usable)))
-                    info["tank_total_max_usable_level_m"] = float(np.sum(usable_capacity))
-        info["pressure_clip_count"] = int(self._pressure_clip_count)
-        info["pressure_invalid"] = bool(self._pressure_invalid)
-        if self._pressure_invalid:
-            info["pressure_invalid_reason"] = str(self._pressure_invalid_reason)
-            info["pressure_invalid_value_m"] = float(self._pressure_invalid_value)
-            if self._pressure_invalid_index is not None and self._pressure_invalid_index < len(self._junction_ids):
-                info["pressure_invalid_junction_id"] = str(
-                    self._junction_ids[self._pressure_invalid_index]
-                )
 
-        if self._current is not None:
-            info["scenario_id"] = self._current.scenario_id
-
-        return info
-
-    def _compute_fire_delivery_metrics(
-        self, pressures: np.ndarray, step: int
-    ) -> Dict[str, float]:
-        """Compute fire delivery metrics by proportional attribution.
+    def _fire_delivery_ratio(self, pressures: np.ndarray, step: int) -> float:
+        """Share of this step's fire request that is delivered, 0 to 1 (0 without a fire).
 
         PDA curtails base and fire demand alike, so the fire delivered is
         EN.DEMAND x fire / (base x pat(t) + fire). Post-curtailment pressure
         cannot measure delivery (it settles near p_req and reads ~1.0), and
         ``actual - base`` goes negative when the base is curtailed.
-
-        Args:
-            pressures: Junction pressure array (m).
-            step: Current simulation step.
-
-        Returns:
-            Dict with fire_req_total_lps (L/s), fire_flow_served_ratio (0 to 1)
-            and fire_pressure_min_m (minimum pressure at fire junctions, m).
         """
         fire_by_j = self._fire_request_by_junction(step)
         if not fire_by_j:
-            return {
-                "fire_req_total_lps": 0.0,
-                "fire_flow_served_ratio": 0.0,
-                "fire_pressure_min_m": 0.0,
-            }
+            return 0.0
 
-        req_total = float(np.sum([float(v) for v in fire_by_j.values()])) if fire_by_j else 0.0
+        req_total = float(np.sum([float(v) for v in fire_by_j.values()]))
         idx_map = self._junction_index
-
-        # Compute pressure metrics (useful for debugging and reward function)
-        min_p = float("inf")
-        for jid in fire_by_j.keys():
-            idx = idx_map.get(str(jid))
-            if idx is None or idx >= pressures.shape[0]:
-                continue
-            p = float(pressures[idx])
-            min_p = min(min_p, p)
 
         from wntr.epanet.util import EN
 
@@ -264,13 +134,7 @@ class ScoringMixin:
 
         eps = 1e-6
         ratio = prov_total / (req_total + eps) if req_total > 0.0 else 0.0
-        ratio = float(np.clip(ratio, 0.0, 1.0))
-
-        return {
-            "fire_req_total_lps": float(req_total),
-            "fire_flow_served_ratio": ratio,
-            "fire_pressure_min_m": float(min_p if np.isfinite(min_p) else 0.0),
-        }
+        return float(np.clip(ratio, 0.0, 1.0))
 
     def _compute_customer_indices(self) -> np.ndarray:
         idx = self._junction_index
@@ -378,25 +242,3 @@ class ScoringMixin:
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise ValueError(
                 f"customer_junctions_path {path}: cannot read its 'junction_ids' list ({exc!r})") from exc
-
-    def _load_per_junction_thresholds(self) -> None:
-        """Build the service-pressure threshold array (flat floor).
-
-        Customer junctions get ``service_pressure_min_m``; non-customer junctions
-        (actuator I/O nodes) get ``+inf`` as a sentinel. Runs once junction IDs
-        are known; idempotent.
-        """
-        flat = float(self.service_pressure_min_m)
-
-        if self._junction_ids:
-            customer_set = set(self._customer_ids) if self._customer_ids else set()
-            thresholds = np.array(
-                [
-                    flat if jid in customer_set else float("inf")
-                    for jid in self._junction_ids
-                ],
-                dtype=np.float32,
-            )
-            self._per_junction_thresholds = thresholds
-        else:
-            self._per_junction_thresholds = None

@@ -25,6 +25,7 @@ def test_a_day_starts_with_full_tanks(tmp_path) -> None:
     from tests.test_input_checks import _core, _day
 
     core = _core(tmp_path, _model())
-    _obs, info = core.reset_with_scenario(_day())
+    core.reset_with_scenario(_day())
+    levels = core._read_tank_levels()
     core.close()
-    assert info["tank_levels_m"] == pytest.approx([6.0], abs=1e-3)
+    assert levels == pytest.approx([6.0], abs=1e-3)

@@ -256,9 +256,6 @@ class ScenarioMixin:
         self._pump_ids = ids["pumps"]
         self._valve_ids = ids["prvs"]
 
-        # Load per-junction pressure thresholds
-        self._load_per_junction_thresholds()
-
         # Record tank ids and start each tank FULL, at max_level (tank geometry
         # is read from the toolkit in _open_toolkit, in the .inp's native units)
         self._tank_ids = ids["tanks"]

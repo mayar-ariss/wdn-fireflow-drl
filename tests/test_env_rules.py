@@ -168,3 +168,17 @@ def test_the_agent_can_tell_every_valve_level_apart(tmp_path):
         seen.append(core._build_observation(core._read_junction_pressures())[at])
     core.close()
     assert seen == pytest.approx([-1.0, -0.75, 0.0, 1.0], abs=1e-4)
+
+
+def test_only_scored_junctions_count_and_an_impossible_pressure_ends_the_day(tmp_path, monkeypatch):
+    core = _core(tmp_path, _strong())           # J1 and J3 are scored
+    core.reset_with_scenario(_day())
+    now = np.array([5.0, 15.0, 5.0, 30.0], dtype=np.float32)
+    monkeypatch.setattr(core, "_read_junction_pressures_raw", lambda: now)
+    _obs, _reward, done, info = core.step()
+    assert not done and [info[k] for k in ("service_min_pressure_m", "service_deficit_sum_m", "service_violation_count",
+                                           "band_fraction")] == [15.0, 10.0, 1.0, 0.5]
+    now[0] = np.nan
+    _obs, _reward, done, info = core.step()
+    core.close()
+    assert done and info["termination_reason"] == "pressure_invalid" and info["reward_components"]["pressure_invalid"] < 0

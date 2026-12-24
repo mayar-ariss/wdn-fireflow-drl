@@ -228,39 +228,11 @@ class ToolkitMixin:
         return self._p_to_si(out)
 
     def _sanitize_pressures(self, pressures: np.ndarray) -> np.ndarray:
-        if pressures.size == 0:
-            self._reset_pressure_guard()
-            return pressures
-
+        """Finite, clipped pressures; sets ``_pressure_invalid`` when one was NaN, infinite or absurd."""
         raw = pressures.astype(np.float64, copy=False)
-        finite_mask = np.isfinite(raw)
-        abs_mask = np.abs(raw) > _PRESSURE_HARD_INVALID_ABS
-        invalid_mask = (~finite_mask) | abs_mask
-
-        if np.any(invalid_mask):
-            idx = int(np.flatnonzero(invalid_mask)[0])
-            val = raw[idx]
-            self._pressure_invalid = True
-            self._pressure_invalid_index = idx
-            self._pressure_invalid_value = float(val) if np.isfinite(val) else float("nan")
-            if not np.isfinite(val):
-                self._pressure_invalid_reason = "nan_or_inf"
-            else:
-                self._pressure_invalid_reason = "abs_gt_hard"
-        else:
-            self._pressure_invalid = False
-            self._pressure_invalid_reason = None
-            self._pressure_invalid_index = None
-            self._pressure_invalid_value = None
-
-        clip_lo, clip_hi = _PRESSURE_CLIP_LO, _PRESSURE_CLIP_HI
-        sanitized = np.nan_to_num(raw, nan=clip_lo, neginf=clip_lo, posinf=clip_hi)
-        clipped = np.clip(sanitized, clip_lo, clip_hi).astype(np.float32)
-
-        clip_mask = (~finite_mask) | (raw < clip_lo) | (raw > clip_hi)
-        self._pressure_clip_count = int(np.count_nonzero(clip_mask))
-
-        return clipped
+        self._pressure_invalid = bool((~np.isfinite(raw) | (np.abs(raw) > _PRESSURE_HARD_INVALID_ABS)).any())
+        finite = np.nan_to_num(raw, nan=_PRESSURE_CLIP_LO, neginf=_PRESSURE_CLIP_LO, posinf=_PRESSURE_CLIP_HI)
+        return np.clip(finite, _PRESSURE_CLIP_LO, _PRESSURE_CLIP_HI).astype(np.float32)
 
     def _read_tank_levels(self) -> np.ndarray | None:
         """Read current tank levels (m) as HEAD - ELEVATION.
@@ -286,10 +258,3 @@ class ToolkitMixin:
         usable = self._tank_max_levels - self._tank_min_levels
         current = tank_levels - self._tank_min_levels
         return np.clip(current / np.maximum(usable, 1e-6), 0.0, 1.0)
-
-    def _reset_pressure_guard(self) -> None:
-        self._pressure_invalid = False
-        self._pressure_invalid_reason = None
-        self._pressure_invalid_index = None
-        self._pressure_invalid_value = None
-        self._pressure_clip_count = 0

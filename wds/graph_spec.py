@@ -2,7 +2,7 @@
 
 Nodes are the junctions, in observation order; every pipe, pump and valve between two
 junctions is an edge, stored in both directions. Features are scaled to [0, 1] (the
-elevation change to [-1, 1]) so none swamps the messages; raw values sit beside them.
+elevation change to [-1, 1]) so none swamps the messages.
 """
 from __future__ import annotations
 
@@ -110,30 +110,20 @@ def build_graph_spec(wn, junction_ids: Sequence[str], customer_ids: Sequence[str
     return {
         "nodes": {
             "node_ids": junction_ids,
-            "n_nodes": len(junction_ids),
-            "ordering": "inp_order",
             "critical_mask": [i in critical for i in range(len(junction_ids))],
             "node_attr_names": ["elevation_norm", "base_demand_norm", "degree_norm", "proximity_to_tank",
                                 "proximity_to_pump", "proximity_to_valve", "is_customer"],
             "node_attr": [[round(v, 6) for v in row] for row in zip(*node_cols)],
-            "node_attr_raw": {"elevation_m": elevation, "base_demand_m3s": base_demand, "degree": degree,
-                              "hops_to_tank": hops["tank"], "hops_to_pump": hops["pump"],
-                              "hops_to_valve": hops["valve"]},
         },
         "edges": {
-            "n_edges": len(senders),
             "senders": senders,
             "receivers": receivers,
-            "edge_type": kinds,
             "edge_ids": edge_ids,
             "edge_attr_names": ["length_norm", "diameter_norm", "roughness_norm", "is_pipe", "is_pump",
                                 "is_valve", "head_loss_coef_norm", "elev_diff_norm"],
             "edge_attr": [[round(v, 6) for v in row] for row in zip(*edge_cols)],
-            "edge_type_map": {"pipe": 0, "pump": 1, "valve": 2},
             "actuator_ends": actuator_ends,
-            "bidirectional": True,
         },
-        "node_id_to_index": index,
     }
 
 
