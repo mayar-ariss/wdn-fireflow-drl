@@ -114,6 +114,17 @@ def test_a_corpus_is_the_same_on_any_number_of_workers(corpus_config):
     assert len(set(ids)) == 8                      # no split repeats another's fires
 
 
+def test_a_pruned_level_leaves_the_catalog_with_one_hash(tiny_cfg, tmp_path):
+    """The file and the reloaded catalog no longer hold the pruned value."""
+    from wds.envs.catalog import MultiDiscreteActionCatalog
+
+    catalog = MultiDiscreteActionCatalog.from_json(tiny_cfg["action_space"]["catalog_path"])
+    whole = catalog.hash()
+    catalog.valid_mask[1, 2] = False
+    (tmp_path / "cat.json").write_text(json.dumps(catalog.to_catalog_json()))
+    assert MultiDiscreteActionCatalog.from_json(str(tmp_path / "cat.json")).hash() == catalog.hash() != whole
+
+
 def test_the_sweep_pairs_each_arm_with_the_base(tmp_path, monkeypatch):
     """3 of 4 days survive in the base arm, 1 of 4 with 3 engines: collapse is up by a half."""
     import pandas as pd

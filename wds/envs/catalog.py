@@ -279,7 +279,9 @@ class MultiDiscreteActionCatalog:
                 if j == HOLD_INDEX:
                     levels.append({"index": j, "value": None})
                 else:
-                    levels.append({"index": j, "value": round(float(self.values[k, j]), 8)})
+                    # a pruned level is saved without its value, so it is hashed without it (NaN) too
+                    value = round(float(self.values[k, j]), 8) if self.valid_mask[k, j] else float("nan")
+                    levels.append({"index": j, "value": value})
             actuators.append({
                 "id": self.actuator_ids[k],
                 "type": _TYPE_NAME[int(self.actuator_types[k])],
