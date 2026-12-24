@@ -142,6 +142,12 @@ def main() -> None:
     inp = ROOT / cfg["inp_path"]
     net = network_name_from_inp(inp)
     scen_root = Path(args.scenarios) if args.scenarios else ROOT / "data" / "networks" / net / "scenarios"
+    asked = args.splits.split(",")
+    if unknown := set(asked) - set(SPLIT_SEED_OFFSET):
+        ap.error(f"--splits: unknown {sorted(unknown)}; choose from {', '.join(SPLIT_SEED_OFFSET)}")
+    asked = [s for s in asked if (scen_root / s / "scenarios.jsonl").exists()]
+    if not asked:
+        ap.error(f"no scenarios.jsonl under {scen_root} for --splits {args.splits}")
     chain = cfg["fire"]["chain"]
     dt_s = float(cfg["episode"]["dt_minutes"]) * 60.0
     horizon = int(cfg["episode"]["horizon_steps"])
@@ -177,10 +183,8 @@ def main() -> None:
     splits, tiers = {}, {}
     workers = resolve_num_workers(args.workers, mem_per_worker_mb=1500)    # a stress fire's hourly graphs peak ~1.5 GB
     with ProcessPoolExecutor(max_workers=workers, initializer=_init, initargs=(state,)) as pool:
-        for split in [s for s in args.splits.split(",") if s in SPLIT_SEED_OFFSET]:
+        for split in asked:
             path = scen_root / split / "scenarios.jsonl"
-            if not path.exists():
-                continue
             fire_cfg = copy.deepcopy(cfg["fire"])
             if split == "stress":
                 _deep_update(fire_cfg, cfg["generation"].get("stress_overrides") or {})

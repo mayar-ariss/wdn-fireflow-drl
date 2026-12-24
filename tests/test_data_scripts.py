@@ -114,6 +114,43 @@ def test_a_corpus_is_the_same_on_any_number_of_workers(corpus_config):
     assert len(set(ids)) == 8                      # no split repeats another's fires
 
 
+@pytest.mark.slow
+def test_the_fire_dashboard_replays_a_corpus_and_refuses_a_misspelled_split(corpus_config, tmp_path, monkeypatch, capsys):
+    from concurrent.futures import ThreadPoolExecutor
+
+    import rasterio
+
+    from figures.fire_dashboard import make_dashboard as md
+    from scripts.data import generate_scenarios as gs
+
+    corpus = corpus_config("corpus", 1)
+    cfg = yaml.safe_load((tmp_path / "s.yaml").read_text())
+    folder = tmp_path / cfg["fire"]["chain"]["landscape"]["dir"]
+    folder.mkdir()
+    with rasterio.open(folder / "worldcover.tif", "w", driver="GTiff", height=60, width=60, count=1, dtype="uint8",
+                       transform=rasterio.Affine(40, 0, 0, 0, -40, 2400)) as dst:
+        dst.write(np.full((1, 60, 60), 30, np.uint8))         # WorldCover's grass
+    monkeypatch.setattr(md, "_landscape", gs._landscape)
+    monkeypatch.setattr(md, "ProcessPoolExecutor", ThreadPoolExecutor)      # a new process would lose the fake landscape
+
+    def page(splits):
+        monkeypatch.setattr("sys.argv", ["make_dashboard.py", "--config", str(tmp_path / "s.yaml"), "--scenarios", str(corpus),
+                                         "--splits", splits, "--out", str(tmp_path / "page"), "--workers", "1"])
+        md.main()
+
+    page("eval,stress")
+    text = (tmp_path / "page" / "fires.js").read_text()
+    data = json.loads(text.removeprefix("window.FIRES=").removesuffix(";\n"))
+    assert {k: len(v) for k, v in data["splits"].items()} == {"eval": 1, "stress": 1}
+    assert all(len(row) == len(data["cols"]) for rows in data["splits"].values() for row in rows)
+    assert (tmp_path / "page" / "index.html").exists()
+    (corpus / "val" / "scenarios.jsonl").unlink()
+    for splits, message in (("eval,stres", "unknown ['stres']"), ("val", "no scenarios.jsonl")):
+        with pytest.raises(SystemExit):
+            page(splits)
+        assert message in capsys.readouterr().err
+
+
 def test_a_pruned_level_leaves_the_catalog_with_one_hash(tiny_cfg, tmp_path):
     """The file and the reloaded catalog no longer hold the pruned value."""
     from wds.envs.catalog import MultiDiscreteActionCatalog
